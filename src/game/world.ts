@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Track, TRACK_WIDTH, SKIP_X, makeFrame, type Theme } from './track';
+import { Track, TRACK_WIDTH, SKIP_X, makeFrame, type Theme, type Fork } from './track';
 
 export const WALL_H = 2.6;
 export const FOG_COLOR = 0x050818;
@@ -463,30 +463,31 @@ function skyTexture(): THREE.CanvasTexture {
 export class World {
   readonly group = new THREE.Group();
   readonly pads: Pad[] = [];
+  /** Boostplattor på sidovägar. */
+  readonly branchPads = new Map<Fork, Pad[]>();
   private sky: THREE.Mesh;
   private beacons!: THREE.Points;
   private t = 0;
   private stars: THREE.Points;
   private padTex: THREE.CanvasTexture;
-  private wallTexL: THREE.CanvasTexture;
-  private wallTexR: THREE.CanvasTexture;
 
   readonly theme: Theme;
   private skyFollow: THREE.Object3D[] = [];
   private sea: THREE.Mesh | null = null;
   private pbr: THREE.MeshStandardMaterial[] = [];
-  private roadMat: THREE.MeshStandardMaterial | null = null;
+  private roadMats: THREE.MeshStandardMaterial[] = [];
+  private wallTex: Array<[THREE.CanvasTexture, THREE.CanvasTexture]> = [];
   private roadBase = { rough: 0.85, env: 0.5 };
   private skyBase = new THREE.Color(0xffffff);
 
   /** Blöt väg: blankare, mer reflektion och mörkare asfalt. */
   setWet(w: number): void {
-    const m = this.roadMat;
-    if (!m) return;
-    m.roughness = this.roadBase.rough * (1 - 0.72 * w);
-    m.envMapIntensity = this.roadBase.env * (1 + 1.3 * w);
-    m.color.setScalar(1 - 0.3 * w);
-    m.metalness = Math.min(0.8, m.userData.metal + 0.3 * w);
+    for (const m of this.roadMats) {
+      m.roughness = this.roadBase.rough * (1 - 0.72 * w);
+      m.envMapIntensity = this.roadBase.env * (1 + 1.3 * w);
+      m.color.setScalar(1 - 0.3 * w);
+      m.metalness = Math.min(0.8, m.userData.metal + 0.3 * w);
+    }
   }
 
   /** Mulen himmel under regn. */
@@ -512,7 +513,8 @@ export class World {
     const n = track.n;
     const f = makeFrame();
 
-    // --- väg + väggar ---
+    const buildRoad = (track: Track): void => {
+    const n = track.n;
     const roadPos: number[] = [];
     const roadUv: number[] = [];
     const roadNrm: number[] = [];
@@ -528,7 +530,7 @@ export class World {
       for (const h of track.holes) if (i >= Math.ceil(h.s0 / track.ds) && i < Math.floor(h.s1 / track.ds)) return h.side;
       return 0;
     };
-    const SEG = n; // sluten slinga: sista segmentet binder ihop med första
+    const SEG = track.open ? n - 1 : n; // sluten slinga: sista segmentet binder ihop med första
     for (let i = 0; i <= SEG; i++) {
       const k = i % n;
       const px = track.pos[rt(k)], py = track.pos[rt(k) + 1], pz = track.pos[rt(k) + 2];
@@ -573,7 +575,7 @@ export class World {
         : { map: asp.map, emissiveMap: roadTex, emissive: 0xffffff, emissiveIntensity: 1, roughnessMap: asp.rough, roughness: 0.85, metalness: 0.45, bumpMap: asp.bump, bumpScale: 1.6, envMapIntensity: 0.9 },
     );
     this.pbr.push(roadMat);
-    this.roadMat = roadMat;
+    this.roadMats.push(roadMat);
     this.roadBase = { rough: roadMat.roughness, env: roadMat.envMapIntensity };
     roadMat.userData.metal = roadMat.metalness;
     const road = new THREE.Mesh(roadGeo, roadMat);
@@ -599,10 +601,11 @@ export class World {
       m.frustumCulled = false;
       g.add(m);
     };
-    this.wallTexL = wallTexture();
-    this.wallTexR = wallTexture();
-    mkWall(wallL, day ? pal.barL : 0xff2bd6, this.wallTexL);
-    mkWall(wallR, day ? pal.barR : 0x19e6ff, this.wallTexR);
+    const wtl = wallTexture();
+    const wtr = wallTexture();
+    this.wallTex.push([wtl, wtr]);
+    mkWall(wallL, day ? pal.barL : 0xff2bd6, wtl);
+    mkWall(wallR, day ? pal.barR : 0x19e6ff, wtr);
 
     // --- solida skyddsbarriärer (jersey-profil) längs kanterna ---
     {
@@ -622,9 +625,9 @@ export class World {
           const uv: number[] = [];
           const ix: number[] = [];
           let c = 0;
-          for (let i = 0; i < n; i++) {
+          for (let i = 0; i < (track.open ? n - 1 : n); i++) {
             const hw = track.half[i];
-            const j = (i + 1) % n;
+            const j = track.open ? i + 1 : (i + 1) % n;
             const hs = holeQuad(i);
             if (gapQuad(i) || hs === side) continue;
             const hj = track.half[j];
@@ -674,6 +677,9 @@ export class World {
       make(-1);
       make(1);
     }
+    };
+    buildRoad(track);
+    for (const fk of track.forks) buildRoad(fk.track);
 
     // --- bågar ---
     const archParts: THREE.BufferGeometry[] = [];
@@ -747,6 +753,8 @@ export class World {
     const padList: Array<[number, number]> = PAD_SPEC.map(([fr, x]) => [fr * L, x] as [number, number]).filter(([s]) => !blocked(s));
     // boostplattor strax före varje hopp (fart för att klara gapet)
     for (const gp of track.gaps) padList.push([gp.s0 - 95, 0], [gp.s0 - 150, -6], [gp.s0 - 150, 6]);
+    // lågvägen (huvudbanan genom förgreningen) belönas med boostplattor
+    for (const fk of track.forks) padList.push([fk.sa + 200, 0], [fk.sb - 260, 0]);
     for (const [s, x] of padList) {
       this.pads.push({ s, x });
       track.frameAt(s, f);
@@ -756,6 +764,70 @@ export class World {
         .makeBasis(f.right, f.tan, f.up)
         .setPosition(f.pos.clone().addScaledVector(f.right, x).addScaledVector(f.up, 0.08));
       g.add(mesh);
+    }
+
+    // skyltbryggor vid avfarten: vänster = dalen (orange, nedåt), höger = bron (cyan, uppåt)
+    for (const fk of track.forks) {
+      const chev = (up: boolean, color: string): THREE.CanvasTexture => {
+        const c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 160;
+        const x = c.getContext('2d')!;
+        x.strokeStyle = color;
+        x.lineWidth = 16;
+        x.lineJoin = 'miter';
+        x.shadowColor = color;
+        x.shadowBlur = 22;
+        for (let k = 0; k < 3; k++) {
+          const y = (up ? 120 - k * 34 : 36 + k * 34);
+          x.beginPath();
+          x.moveTo(60, up ? y + 26 : y - 26);
+          x.lineTo(128, y);
+          x.lineTo(196, up ? y + 26 : y - 26);
+          x.stroke();
+        }
+        return new THREE.CanvasTexture(c);
+      };
+      const signMat = (up: boolean, color: string) => new THREE.MeshBasicMaterial({ map: chev(up, color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const lowMat = signMat(false, '#ff9a1f');
+      const highMat = signMat(true, '#19e6ff');
+      const signGeo = new THREE.PlaneGeometry(10, 6.2);
+      const mk = (sOff: number, left: THREE.Material, right: THREE.Material, color: number) => {
+        track.frameAt(fk.sa + sOff, f);
+        const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
+        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color }));
+        gate.matrixAutoUpdate = false;
+        gate.matrix.copy(basis);
+        g.add(gate);
+        for (const [mat, x] of [[left, -6.5 * fk.side], [right, 6.5 * fk.side]] as Array<[THREE.Material, number]>) {
+          const sg = new THREE.Mesh(signGeo, mat);
+          sg.matrixAutoUpdate = false;
+          sg.matrix.copy(basis).multiply(new THREE.Matrix4().makeTranslation(x, 7.8, 0.2));
+          g.add(sg);
+        }
+      };
+      mk(-90, lowMat, highMat, 0xffffff);
+      mk(-260, lowMat, highMat, 0xff9a1f);
+    }
+
+    // boostplattor på sidovägar (före varje hopp)
+    for (const fk of track.forks) {
+      const bp: Pad[] = [];
+      const lenB = fk.track.length;
+      // plattor vid inkörningen och efter det smala partiet belönar den som tar bron rent
+      const bridgePads: Array<[number, number]> = [[90, 0], [lenB * 0.74, 0]];
+      for (const gp of fk.track.gaps) bridgePads.push([gp.s0 - 95, 0], [gp.s0 - 150, -6], [gp.s0 - 150, 6]);
+      {
+        for (const [s, x] of bridgePads) {
+          bp.push({ s, x });
+          fk.track.frameAt(s, f);
+          const mesh = new THREE.Mesh(padGeo, padMat);
+          mesh.matrixAutoUpdate = false;
+          mesh.matrix.makeBasis(f.right, f.tan, f.up).setPosition(f.pos.clone().addScaledVector(f.right, x).addScaledVector(f.up, 0.08));
+          g.add(mesh);
+        }
+      }
+      this.branchPads.set(fk, bp);
     }
 
     // --- varningsmarkörer: hoppkanter och hål ---
@@ -1235,6 +1307,14 @@ export class World {
       sy.push(track.pos[i * 3 + 1]);
       sz.push(track.pos[i * 3 + 2]);
     }
+    // sidovägar (broar) ska också hållas fria från byggnader
+    for (const fk of track.forks) {
+      for (let i = 0; i < fk.track.n; i += 3) {
+        sx.push(fk.track.pos[i * 3]);
+        sy.push(fk.track.pos[i * 3 + 1]);
+        sz.push(fk.track.pos[i * 3 + 2]);
+      }
+    }
     let placed = 0;
     for (let tries = 0; tries < count * 40 && placed < count; tries++) {
       const i = Math.floor(r() * sx.length);
@@ -1286,8 +1366,10 @@ export class World {
     for (const o of this.skyFollow) o.position.copy(camPos).add(o.userData.off as THREE.Vector3);
     if (this.sea) this.sea.position.set(Math.round(camPos.x / 200) * 200, this.sea.position.y, Math.round(camPos.z / 200) * 200);
     this.padTex.offset.y -= dt * 0.9;
-    this.wallTexL.offset.x += dt * 0.6;
-    this.wallTexR.offset.x -= dt * 0.6;
+    for (const [l, r] of this.wallTex) {
+      l.offset.x += dt * 0.6;
+      r.offset.x -= dt * 0.6;
+    }
     (this.beacons.material as THREE.PointsMaterial).opacity = 0.55 + 0.45 * Math.sin(this.t * 3);
     this.t += dt;
   }

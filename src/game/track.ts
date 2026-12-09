@@ -26,6 +26,40 @@ export interface TrackDef {
   skips?: Array<[number, number]>;
   /** Vridning: banan rullar `angle` rad mellan control[a] och control[b] (±2π = hel korkskruv, annars hålls vinkeln och rullas tillbaka efter b). Valfri mjuk inrullning `ease` (enheter). */
   rolls?: Array<[number, number, number, number?]>;
+  /** Öppen bana (sidoväg): spline från första till sista kontrollpunkten, ingen slinga. */
+  open?: boolean;
+  /** Sidoväg: vägbredden växer från halva till hel över dessa sträckor [start, slut] (enheter). */
+  taper?: [number, number];
+  /** Förgreningar: sidovägar som lämnar och ansluter till huvudbanan. */
+  forks?: ForkDef[];
+}
+
+export interface ForkDef {
+  /** Kontrollpunkt i huvudbanan där vägen delar sig / ansluter igen. */
+  a: number;
+  b: number;
+  /** Vilken halva av huvudvägen sidovägen utgår från (+1 höger, −1 vänster). */
+  side: 1 | -1;
+  /** Sidovägens kontrollpunkter (råa enheter, som `control`). */
+  control: Array<[number, number, number]>;
+  /** Hoppen/smala partier på sidovägen, index i `control`. */
+  jumps?: Array<[number, number]>;
+  narrows?: Array<[number, number, number]>;
+  /** Längd (enheter) där huvudvägens halva saknas vid delning/anslutning. */
+  hole?: number;
+  /** Sidoväg: avstånd från vägens mitt till sidovägens mitt vid delning (enheter). */
+  x0?: number;
+  /** Längd (enheter) där sidovägen växer från halv till hel bredd. */
+  taper?: number;
+}
+
+export interface Fork {
+  sa: number;
+  sb: number;
+  side: 1 | -1;
+  x0: number;
+  hole: number;
+  track: Track;
 }
 
 export interface Roll {
@@ -68,7 +102,9 @@ export function makeFrame(): Frame {
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 export class Track {
-  readonly n = SAMPLES;
+  readonly n: number;
+  readonly open: boolean;
+  readonly forks: Fork[] = [];
   readonly length: number;
   readonly ds: number;
   readonly pos: Float32Array;
@@ -88,16 +124,18 @@ export class Track {
   readonly half: Float32Array;
 
   constructor(readonly def: TrackDef) {
-    const n = this.n;
+    const open = (this.open = !!def.open);
     const curve = new THREE.CatmullRomCurve3(
       def.control.map((p) => new THREE.Vector3(p[0] * def.scale, p[1] * def.scale, p[2] * def.scale)),
-      true,
+      !open,
       'centripetal',
     );
-    curve.arcLengthDivisions = 6000;
+    curve.arcLengthDivisions = open ? 2000 : 6000;
     this.length = curve.getLength();
-    this.ds = this.length / n;
-    const pts = curve.getSpacedPoints(n);
+    const n = (this.n = open ? Math.max(40, Math.ceil(this.length / 4) + 1) : SAMPLES);
+    this.ds = open ? this.length / (n - 1) : this.length / n;
+    const pts = curve.getSpacedPoints(open ? n - 1 : n);
+    const wi = (i: number) => (open ? Math.max(0, Math.min(n - 1, i)) : ((i % n) + n) % n);
     // närmaste samplingspunkt till en kontrollpunkt (för tunnel/hopp/hål)
     const nearest = (ci: number) => {
       const c = def.control[ci];
@@ -119,6 +157,15 @@ export class Track {
     for (const [a, b] of def.skips ?? []) this.skips.push({ s0: nearest(a), s1: nearest(b) });
     for (const [a, b, side] of def.holes ?? []) this.holes.push({ s0: nearest(a), s1: nearest(b), side });
     this.half = new Float32Array(n).fill(TRACK_WIDTH / 2);
+    if (def.taper) {
+      const [t0, t1] = def.taper;
+      const sm = (u: number) => u * u * (3 - 2 * u);
+      for (let i = 0; i < n; i++) {
+        const s = i * this.ds;
+        const e = Math.min(t0 > 0 ? sm(Math.min(1, s / t0)) : 1, t1 > 0 ? sm(Math.min(1, (this.length - s) / t1)) : 1);
+        this.half[i] = (TRACK_WIDTH / 2) * (0.5 + 0.5 * e);
+      }
+    }
     const EASE = 55;
     for (const [a, b, f] of def.narrows ?? []) {
       const s0 = nearest(a), s1 = nearest(b);
@@ -159,8 +206,8 @@ export class Track {
     const flatR = new Float32Array(n * 3);
 
     for (let i = 0; i < n; i++) {
-      const a = pts[(i - 1 + n) % n];
-      const b = pts[(i + 1) % n];
+      const a = pts[wi(i - 1)];
+      const b = pts[wi(i + 1)];
       T.subVectors(b, a).normalize();
       R.crossVectors(T, WORLD_UP).normalize();
       this.pos.set([pts[i].x, pts[i].y, pts[i].z], i * 3);
@@ -171,8 +218,8 @@ export class Track {
     // Krökning
     const raw = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const p = ((i - 1 + n) % n) * 3;
-      const q = ((i + 1) % n) * 3;
+      const p = wi(i - 1) * 3;
+      const q = wi(i + 1) * 3;
       const dx = this.tan[q] - this.tan[p];
       const dy = this.tan[q + 1] - this.tan[p + 1];
       const dz = this.tan[q + 2] - this.tan[p + 2];
@@ -181,7 +228,7 @@ export class Track {
     const W = 14;
     for (let i = 0; i < n; i++) {
       let sum = 0;
-      for (let j = -W; j <= W; j++) sum += raw[(i + j + n) % n];
+      for (let j = -W; j <= W; j++) sum += raw[wi(i + j)];
       this.curv[i] = sum / (2 * W + 1);
     }
 
@@ -201,6 +248,26 @@ export class Track {
       const nr = new THREE.Vector3().crossVectors(T, nu).normalize();
       this.up.set([nu.x, nu.y, nu.z], i * 3);
       this.right.set([nr.x, nr.y, nr.z], i * 3);
+    }
+
+    // förgreningar: sidovägar som egna öppna banor
+    for (const fk of def.forks ?? []) {
+      const sa = nearest(fk.a), sb = nearest(fk.b);
+      const hole = fk.hole ?? 50;
+      const branch = new Track({
+        id: def.id,
+        nameKey: def.nameKey,
+        subKey: def.subKey,
+        theme: def.theme,
+        scale: def.scale,
+        control: fk.control,
+        open: true,
+        taper: [fk.taper ?? 70, fk.taper ?? 70],
+        jumps: fk.jumps,
+        narrows: fk.narrows,
+      });
+      this.holes.push({ s0: sa, s1: sa + hole, side: fk.side }, { s0: sb - hole, s1: sb, side: fk.side });
+      this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch });
     }
   }
 
@@ -237,8 +304,8 @@ export class Track {
   pitchAt(s: number): number {
     const u = this.wrap(s) / this.ds;
     const i = Math.floor(u) % this.n;
-    const a = ((i - 1 + this.n) % this.n) * 3 + 1;
-    const b = ((i + 1) % this.n) * 3 + 1;
+    const a = this.wi(i - 1) * 3 + 1;
+    const b = this.wi(i + 1) * 3 + 1;
     return (this.pos[b] - this.pos[a]) / (2 * this.ds);
   }
   /** Halv vägbredd vid s. */
@@ -246,7 +313,7 @@ export class Track {
     const u = this.wrap(s) / this.ds;
     const f = Math.floor(u);
     const k = u - f;
-    return this.half[f % this.n] * (1 - k) + this.half[(f + 1) % this.n] * k;
+    return this.half[this.wi(f)] * (1 - k) + this.half[this.wi(f + 1)] * k;
   }
   /** Om s ligger över ett hopp: andel u (0..1) och bågens höjd H. */
   gapAt(s: number): { u: number; H: number; s0: number; len: number } | null {
@@ -279,7 +346,12 @@ export class Track {
     return null;
   }
 
+  private wi(i: number): number {
+    return this.open ? Math.max(0, Math.min(this.n - 1, i)) : ((i % this.n) + this.n) % this.n;
+  }
+
   wrap(s: number): number {
+    if (this.open) return Math.max(0, Math.min(this.length - 1e-4, s));
     return ((s % this.length) + this.length) % this.length;
   }
 
@@ -287,8 +359,8 @@ export class Track {
     const u = this.wrap(s) / this.ds;
     const f = Math.floor(u);
     const t = u - f;
-    const i0 = (f % this.n) * 3;
-    const i1 = ((f + 1) % this.n) * 3;
+    const i0 = this.wi(f) * 3;
+    const i1 = this.wi(f + 1) * 3;
     const l = (arr: Float32Array, v: THREE.Vector3) =>
       v.set(
         arr[i0] + (arr[i1] - arr[i0]) * t,
@@ -306,6 +378,6 @@ export class Track {
     const u = this.wrap(s) / this.ds;
     const f = Math.floor(u);
     const t = u - f;
-    return this.curv[f % this.n] * (1 - t) + this.curv[(f + 1) % this.n] * t;
+    return this.curv[this.wi(f)] * (1 - t) + this.curv[this.wi(f + 1)] * t;
   }
 }

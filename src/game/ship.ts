@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Track, Frame, makeFrame, type Skip } from './track';
+import { Track, Frame, makeFrame, type Skip, type Fork } from './track';
 import type { ItemId } from './items';
 import { SHIPS, buildShipModel, DEFAULT_TRAITS, type ShipDef, type ShipStats, type ShipTraits } from './shipmodels';
 
@@ -93,6 +93,10 @@ export class Ship {
   });
 
   s = 0;
+  /** Sidoväg: om skeppet kör på en förgrening är `s`/`x` lokala för den vägen. */
+  fork: Fork | null = null;
+  /** Varvbas (varv × banlängd) medan skeppet är på en sidoväg. */
+  base = 0;
   x = 0;
   vx = 0;
   speed = 0;
@@ -193,7 +197,14 @@ export class Ship {
     this.body.scale.setScalar(def.scale);
   }
 
+  /** Framsteg längs huvudbanan (sidovägar normaliseras) – för placering, gummiband och varvlinjen. */
+  get prog(): number {
+    const f = this.fork;
+    return f ? this.base + f.sa + (this.s / f.track.length) * (f.sb - f.sa) : this.s;
+  }
+
   reset(s: number, x = 0): void {
+    this.fork = null;
     this.s = s;
     this.x = x;
     this.vx = 0;

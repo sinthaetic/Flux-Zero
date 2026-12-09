@@ -29,6 +29,8 @@ export class AiDriver {
   private ramUntil = 0;
   private skipSeen: object | null = null;
   private takeSkip = false;
+  private forkSeen: object | null = null;
+  private takeFork = false;
   private padTargetBlocks = false;
   private ramX = 0;
 
@@ -94,7 +96,7 @@ export class AiDriver {
 
     // väja för skepp precis framför
     for (const o of others) {
-      if (o === me) continue;
+      if (o === me || o.fork !== me.fork) continue;
       let d = o.s - me.s;
       d = ((((d + L / 2) % L) + L) % L) - L / 2;
       if (d > 0 && d < 28 && Math.abs(o.x - me.x) < 4.5) {
@@ -105,7 +107,7 @@ export class AiDriver {
     // ibland: knuffa en granne mot kanten
     if (this.clock > this.ramUntil && me.koT <= 0 && me.invuln <= 0 && Math.random() < cfg.aggr * dt) {
       for (const o of others) {
-        if (o === me || o.koT > 0) continue;
+        if (o === me || o.koT > 0 || o.fork !== me.fork) continue;
         let d = o.s - me.s;
         d = ((((d + L / 2) % L) + L) % L) - L / 2;
         if (Math.abs(d) < 7 && Math.abs(o.x - me.x) < 9 && Math.abs(o.x) > 3) {
@@ -128,6 +130,19 @@ export class AiDriver {
     // hål i vägen: håll dig på hela halvan
     const hole = track.holeAhead(me.s, 380);
     if (hole) target = -hole.side * 6.5;
+    // förgrening: välj väg (slumpas en gång per avfart) och håll rätt fil
+    let fk = null as (typeof track.forks)[number] | null;
+    for (const f of track.forks) {
+      let d = f.sa - w;
+      if (d < -L / 2) d += L;
+      if (d > -8 && d < 320) fk = f;
+    }
+    if (fk !== this.forkSeen) {
+      this.forkSeen = fk;
+      this.takeFork = fk !== null && Math.random() < 0.3 + cfg.skip * 0.6;
+    }
+    if (fk && this.takeFork && me.speed > 110) target = fk.side * 7;
+    else if (fk) target = -fk.side * 6;
 
     // styrning: önskad sidohastighet + kompensation för centrifugalkraft
     const k = track.curvatureAt(me.s + me.speed * 0.25);
@@ -143,7 +158,7 @@ export class AiDriver {
     else if (straight && me.energy > 0.6 && Math.random() < cfg.boost * dt * 0.5) this.boostUntil = this.clock + 1.2 + Math.random();
 
     // gummiband
-    let ahead = (playerS - me.s) / 450;
+    let ahead = (playerS - me.prog) / 450;
     ahead = Math.max(-1, Math.min(1, ahead));
     const scale = this.skill + ahead * cfg.rubber * (ahead > 0 ? 1 : 0.7);
 

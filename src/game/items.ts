@@ -195,7 +195,8 @@ export class ItemSystem {
   /** Spelaren (eller AI) trycker på knappen. */
   use(ship: Ship, ships: Ship[]): void {
     const item = ship.item;
-    if (!item || ship.koT > 0) return;
+    if (!item || ship.koT > 0 || ship.fork) return; // föremål fungerar inte på sidovägar
+    ships = ships.filter((o) => !o.fork);
     ship.item = null;
     ship.itemT = 0;
     const L = this.track.length;
@@ -288,7 +289,8 @@ export class ItemSystem {
     }
   }
 
-  update(dt: number, ships: Ship[], player: Ship): void {
+  update(dt: number, allShips: Ship[], player: Ship): void {
+    const ships = allShips.some((o) => o.fork) ? allShips.filter((o) => !o.fork) : allShips;
     this.t += dt;
     const L = this.track.length;
     // plattor

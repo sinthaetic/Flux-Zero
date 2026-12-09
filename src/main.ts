@@ -320,6 +320,9 @@ game.events = {
     audio.boostSfx();
     ui.banner(t(id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
   },
+  route: (onBridge) => {
+    ui.banner(t(onBridge ? 'routeBridge' : 'routeValley'), onBridge ? 'gold' : undefined);
+  },
   fell: () => {
     audio.hitSfx();
     ui.banner(t('fellOff'), 'hot');

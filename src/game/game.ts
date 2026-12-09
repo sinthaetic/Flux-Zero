@@ -32,6 +32,8 @@ export interface GameEvents {
   itemUsed(item: ItemId): void;
   itemHit(item: ItemId): void;
   itemScored(item: ItemId): void;
+  /** Spelaren passerar en avfart: true = tog sidovägen. */
+  route(side: boolean): void;
   fell(): void;
   hitWall(): void;
   boost(): void;
@@ -327,7 +329,7 @@ export class Game {
   get place(): number {
     if (this.finalPlace) return this.finalPlace;
     let p = 1;
-    for (const r of this.rivals) if (r.ship.s > this.ship.s) p++;
+    for (const r of this.rivals) if (r.ship.prog > this.ship.prog) p++;
     return p;
   }
 
@@ -397,7 +399,6 @@ export class Game {
       return;
     }
     const ship = this.ship;
-    const track = this.track;
 
     if (this.state === 'paused') {
       this.render(0);
@@ -415,11 +416,11 @@ export class Game {
         this.state = 'racing';
         this.events.go?.();
       }
-      ship.update(dt, track, 0, false, this.world.pads, { drive: false });
+      this.stepShip(ship, dt, 0, false, { drive: false });
       this.updateRivals(dt, false);
     } else if (this.state === 'racing') {
-      const prevS = ship.s;
-      const r = ship.update(dt, track, this.controls.steer(dt), this.controls.boost(), this.world.pads, { brake: this.controls.brake() });
+      const prevS = ship.prog;
+      const r = this.stepShip(ship, dt, this.controls.steer(dt), this.controls.boost(), { brake: this.controls.brake() });
       this.clock += dt * 1000;
       if (r.hitWall) {
         this.cam.addShake(1);
@@ -452,35 +453,76 @@ export class Game {
     } else {
       // meny / efter mål: autopilot
       const cruise = this.state === 'finished' ? 95 : 105;
-      ship.update(dt, track, ship.autopilotSteer(), false, this.world.pads, { cruise });
+      this.stepShip(ship, dt, ship.autopilotSteer(), false, { cruise });
       this.updateRivals(dt, true);
       this.collide(dt);
     }
     this.render(dt);
   }
 
+  /** Banan skeppet kör på just nu (huvudbanan eller en sidoväg). */
+  private trackOf(sh: Ship): Track {
+    return sh.fork ? sh.fork.track : this.track;
+  }
+
+  private padsOf(sh: Ship): ReadonlyArray<{ s: number; x: number }> {
+    return sh.fork ? this.world.branchPads.get(sh.fork) ?? [] : this.world.pads;
+  }
+
+  /** Uppdaterar ett skepp på rätt bana och hanterar övergång vid delning/anslutning. */
+  private stepShip(sh: Ship, dt: number, steer: number, boost: boolean, opts: Parameters<Ship['update']>[5] = {}): ReturnType<Ship['update']> {
+    const prev = sh.s;
+    const r = sh.update(dt, this.trackOf(sh), steer, boost, this.padsOf(sh), opts);
+    const fk = sh.fork;
+    if (fk) {
+      // anslutning: sidovägens slut → tillbaka på huvudbanan
+      if (sh.s >= fk.track.length - 0.5) {
+        sh.s = sh.base + fk.sb + (sh.s - fk.track.length);
+        sh.x = Math.max(-11, Math.min(11, sh.x + fk.side * fk.x0));
+        sh.fork = null;
+      }
+    } else if (sh.koT <= 0) {
+      const L = this.track.length;
+      const base = Math.floor(prev / L) * L;
+      for (const f of this.track.forks) {
+        if (sh === this.ship && prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side <= 0) this.events.route?.(false);
+        // delning: den som passerar avfarten i sidovägens fil hamnar på sidovägen
+        if (prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side > 0) {
+          sh.fork = f;
+          if (sh === this.ship) this.events.route?.(true);
+          sh.base = base;
+          const hw = f.track.halfAt(0) - 1.5;
+          sh.s = Math.max(0.05, sh.s - base - f.sa);
+          sh.x = Math.max(-hw, Math.min(hw, sh.x - f.side * f.x0));
+          break;
+        }
+      }
+    }
+    return r;
+  }
+
   private updateRivals(dt: number, drive: boolean): void {
     const all = [this.ship, ...this.rivals.map((r) => r.ship)];
     for (const r of this.rivals) {
       if (!drive) {
-        r.ship.update(dt, this.track, 0, false, this.world.pads, { drive: false });
+        this.stepShip(r.ship, dt, 0, false, { drive: false });
         continue;
       }
-      const o = r.ai.update(dt, r.ship, all, this.track, this.world.pads, this.ship.s);
-      r.ship.update(dt, this.track, o.steer, o.boost, this.world.pads, { brake: o.brake, scale: o.scale });
+      const o = r.ai.update(dt, r.ship, all, this.trackOf(r.ship), this.padsOf(r.ship), this.ship.prog);
+      this.stepShip(r.ship, dt, o.steer, o.boost, { brake: o.brake, scale: o.scale });
     }
   }
 
   /** Skepp mot skepp: massbaserade sidoknuffar. Tung/bostande skepp knuffar hårt – nära kanten flyger den andre ur banan. */
   private collide(dt: number): void {
-    const L = this.track.length;
     const all = [this.ship, ...this.rivals.map((r) => r.ship)];
     this.bumpCd = Math.max(0, this.bumpCd - dt);
     for (let i = 0; i < all.length; i++) {
       for (let j = i + 1; j < all.length; j++) {
         const a = all[i];
         const b = all[j];
-        if (a.koT > 0 || b.koT > 0 || a.invuln > 0 || b.invuln > 0) continue;
+        if (a.koT > 0 || b.koT > 0 || a.invuln > 0 || b.invuln > 0 || a.fork !== b.fork) continue;
+        const L = this.trackOf(a).length;
         let ds = a.s - b.s;
         ds = ((((ds + L / 2) % L) + L) % L) - L / 2; // >0: a framför b
         if (Math.abs(ds) > 4.4) continue;
@@ -514,9 +556,9 @@ export class Game {
   private checkLines(prevS: number, dt: number): void {
     const L = this.track.length;
     const a = Math.floor(prevS / L);
-    const b = Math.floor(this.ship.s / L);
+    const b = Math.floor(this.ship.prog / L);
     if (b <= a) return;
-    const into = (this.ship.s - b * L) / Math.max(1, this.ship.speed); // s sedan linjen
+    const into = (this.ship.prog - b * L) / Math.max(1, this.ship.speed); // s sedan linjen
     const tCross = this.clock - into * 1000;
     void dt;
     this.lapIndex = b;
@@ -531,7 +573,7 @@ export class Game {
     if (b >= LAPS) {
       this.state = 'finished';
       let place = 1;
-      for (const r of this.rivals) if (r.ship.s >= LAPS * L) place++;
+      for (const r of this.rivals) if (r.ship.prog >= LAPS * L) place++;
       this.finalPlace = place;
       this.events.lap?.(b, lapMs, isBest);
       this.events.finish?.(tCross - this.raceStart, [...this.lapTimes], place);
@@ -552,9 +594,9 @@ export class Game {
   }
 
   private render(dt: number): void {
-    const f = this.ship.place(this.track);
-    for (const r of this.rivals) r.ship.place(this.track);
-    this.cam.update(dt, this.ship, this.track, f, this.state === 'menu' || this.state === 'finished');
+    const f = this.ship.place(this.trackOf(this.ship));
+    for (const r of this.rivals) r.ship.place(this.trackOf(r.ship));
+    this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished');
     this.streaks.update(dt, this.ship.speed, this.ship.boostK);
     this.world.update(dt, this.cam.camera.position);
     this.updateWeather(dt);
@@ -566,7 +608,7 @@ export class Game {
   private updateWeather(dt: number): void {
     const w = this.weather;
     const tn = this.track.tunnel;
-    const s = this.ship.s;
+    const s = this.ship.prog;
     const inTunnel = !!tn && s > tn[0] - 8 && s < tn[1] + 8;
     const ships = this.allShips();
     for (const sh of ships) sh.wet = w.wet;

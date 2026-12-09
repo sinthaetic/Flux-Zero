@@ -1,4 +1,4 @@
-import type { TrackDef } from './track';
+import type { TrackDef, ForkDef } from './track';
 
 type P = [number, number, number];
 
@@ -7,6 +7,7 @@ function turtle() {
   const pts: P[] = [[0, 0, 0]];
   let x = 0, y = 0, z = 0, th = 0;
   const marks: Record<string, number> = {};
+  const heads: Record<string, number> = {};
   const api = {
     fwd(len: number, dy = 0) {
       const n = Math.max(1, Math.ceil(len / 90));
@@ -36,6 +37,7 @@ function turtle() {
     },
     mark(name: string) {
       marks[name] = pts.length - 1;
+      heads[name] = th;
       return api;
     },
     /** Hopp: vägen saknas över `len` enheter. */
@@ -55,13 +57,32 @@ function turtle() {
       return api.mark(name + 'b');
     },
     end() {
-      return { pts, marks, x, y, z, th };
+      return { pts, marks, heads, x, y, z, th };
     },
   };
   return api;
 }
 
-type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]> };
+const SCALE = { neon: 1.6 };
+
+type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[] };
+
+/** Rak bro mellan två punkter (för en sidoväg som går över dalen): sidoförskjutning håller sig vid kanten och tonar ut. */
+function bridge(pa: P, pb: P, side: 1 | -1, x0: number, taper: number, step = 40): { control: P[]; n: number } {
+  const dx = pb[0] - pa[0], dz = pb[2] - pa[2];
+  const D = Math.hypot(dx, dz);
+  const n = Math.max(4, Math.round(D / step));
+  const rx = -dz / D, rz = dx / D;
+  const sm = (u: number) => u * u * (3 - 2 * u);
+  const control: P[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = (D * i) / n;
+    const e = Math.min(sm(Math.min(1, t / taper)), sm(Math.min(1, (D - t) / taper)));
+    const off = side * x0 * (1 - e);
+    control.push([pa[0] + (dx * i) / n + rx * off, pa[1] + ((pb[1] - pa[1]) * i) / n, pa[2] + (dz * i) / n + rz * off]);
+  }
+  return { control, n };
+}
 
 /** Neonstaden: tekniskt stadskvarter – hopp, hål, esser, kikaner och två hårnålar. */
 function neonControl(): Built {
@@ -96,9 +117,11 @@ function neonControl(): Built {
     .turn(1, 180, 42, -5)
     .mark('k1b')
     .fwd(250, 12)
-    .fwd(170, -90)
+    .mark('f1a')
+    .fwd(170, -150)
     .fwd(80)
-    .fwd(377, 90)
+    .fwd(377, 150)
+    .mark('f1b')
     .turn(-1, 90, 80)
     .fwd(90)
     .hole(140, 'h2')
@@ -118,6 +141,12 @@ function neonControl(): Built {
     narrows: [[m.n1a, m.n1b, 0.6], [m.n2a, m.n2b, 0.68]],
     skips: [[m.k1a, m.k1b]],
     rolls: [[m.r1a, m.r1b, Math.PI * 2]],
+    // Dalen: huvudvägen störtdyker ned i dalen, sidovägen är en bro rakt över (höger fil vid avfarten)
+    forks: [(() => {
+      const br = bridge(r.pts[m.f1a], r.pts[m.f1b], 1, 6.5 / SCALE.neon, 70 / SCALE.neon);
+      const ia = Math.round(br.n * 0.44);
+      return { a: m.f1a, b: m.f1b, side: 1 as const, control: br.control, jumps: [[ia, ia + 2]] as Array<[number, number]>, narrows: [[ia + 4, ia + 8, 0.62]] as Array<[number, number, number]>, hole: 55, x0: 6.5, taper: 70 };
+    })()],
   };
 }
 
@@ -235,7 +264,7 @@ const NEON = neonControl();
 const SUN = sunControl();
 
 export const TRACKS: TrackDef[] = [
-  { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips, rolls: NEON.rolls },
+  { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips, rolls: NEON.rolls, forks: NEON.forks },
   { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes, narrows: SUN.narrows, skips: SUN.skips },
   { id: 'dusk', nameKey: 'trackDusk', subKey: 'trackDuskSub', theme: 'dusk', scale: 1.7, control: DUSK.control, tunnel: DUSK.tunnel, jumps: DUSK.jumps, holes: DUSK.holes, narrows: DUSK.narrows, skips: DUSK.skips, rolls: DUSK.rolls },
 ];
