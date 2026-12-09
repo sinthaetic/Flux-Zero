@@ -1,6 +1,7 @@
 import { LAPS } from '../config';
 import { t, LANGS } from '../strings';
 import { SHIPS, type ShipDef } from '../game/shipmodels';
+import { TRACKS } from '../game/tracks';
 import { fmtTime } from '../data/format';
 import type { ScoreEntry } from '../data/leaderboard';
 import { isAndroid, isIOS } from '../env';
@@ -23,7 +24,7 @@ export interface Actions {
   openShips(): void;
   shipStep(dir: number): void;
   saveScore(name: string): void;
-  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'lang' | 'ship' | 'diff', value: string | number | boolean): void;
+  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
   copyLink(): void;
   dismissInApp(): void;
 }
@@ -246,13 +247,16 @@ export class UI {
   }
 
   // ---------- Skärmar ----------
-  showMenu(bestMs: number): void {
+  showMenu(bestMs: number, trackId = 'neon'): void {
     const s = this.open(
       'menu',
       'menu',
       `<div class="menu-main">
          <h1 class="logo">${wordmark()}</h1>
          <p class="tag">${t('tagline')}</p>
+         <div class="track-pick" role="group" aria-label="${t('track')}">
+           ${TRACKS.map((k) => `<button class="tp ${k.id === trackId ? 'on' : ''}" data-track="${k.id}" aria-pressed="${k.id === trackId}"><b>${t(k.nameKey)}</b><span>${t(k.subKey)}</span></button>`).join('')}
+         </div>
          <button class="btn primary big" data-act="start">${t('start')}</button>
          <div class="row">
            <button class="btn" data-act="ships">${t('ship')}</button>
@@ -265,6 +269,7 @@ export class UI {
        </div>`,
     );
     this.wire(s);
+    s.querySelectorAll<HTMLButtonElement>('.tp').forEach((b) => b.addEventListener('click', () => this.a.setting('track', b.dataset.track!)));
   }
 
   showLeaderboard(entries: ScoreEntry[], highlightTs?: number): void {

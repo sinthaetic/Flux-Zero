@@ -15,9 +15,17 @@ export interface LeaderboardStore {
 
 const MAX = 10;
 
+let currentTrack = 'neon';
+/** Topplistor är per bana. Första banan behåller de gamla nycklarna. */
+export function setLeaderboardTrack(id: string): void {
+  currentTrack = id;
+}
+const keyFor = (base: string) => (currentTrack === 'neon' ? base : `${base}.${currentTrack}`);
+const trackQ = () => (currentTrack === 'neon' ? '' : `&track=eq.${currentTrack}`);
+
 export class LocalStore implements LeaderboardStore {
   private read(): ScoreEntry[] {
-    return load<ScoreEntry[]>('scores', []);
+    return load<ScoreEntry[]>(keyFor('scores'), []);
   }
   async top(n = MAX): Promise<ScoreEntry[]> {
     return this.read().sort((a, b) => a.ms - b.ms).slice(0, n);
@@ -28,7 +36,7 @@ export class LocalStore implements LeaderboardStore {
   }
   async submit(e: ScoreEntry): Promise<void> {
     const all = [...this.read(), e].sort((a, b) => a.ms - b.ms).slice(0, 50);
-    save('scores', all);
+    save(keyFor('scores'), all);
   }
 }
 
@@ -42,7 +50,7 @@ export class SupabaseStore implements LeaderboardStore {
     return { apikey: this.key, Authorization: `Bearer ${this.key}`, 'Content-Type': 'application/json' };
   }
   async top(n = MAX): Promise<ScoreEntry[]> {
-    const r = await fetch(`${this.url}/rest/v1/scores?select=name,ms,ts&order=ms.asc&limit=${n}`, { headers: this.headers() });
+    const r = await fetch(`${this.url}/rest/v1/scores?select=name,ms,ts&order=ms.asc&limit=${n}${trackQ()}`, { headers: this.headers() });
     if (!r.ok) throw new Error('leaderboard fetch failed');
     return (await r.json()) as ScoreEntry[];
   }
@@ -51,7 +59,7 @@ export class SupabaseStore implements LeaderboardStore {
     return t.length < MAX || ms < t[t.length - 1].ms;
   }
   async submit(e: ScoreEntry): Promise<void> {
-    const r = await fetch(`${this.url}/rest/v1/scores`, { method: 'POST', headers: this.headers(), body: JSON.stringify(e) });
+    const r = await fetch(`${this.url}/rest/v1/scores`, { method: 'POST', headers: this.headers(), body: JSON.stringify(currentTrack === 'neon' ? e : { ...e, track: currentTrack }) });
     if (!r.ok) throw new Error('leaderboard submit failed');
   }
 }

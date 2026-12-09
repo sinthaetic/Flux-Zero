@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { LAPS } from '../config';
-import { Track } from './track';
-import { World, FOG_COLOR } from './world';
+import { Track, type TrackDef } from './track';
+import { TRACKS } from './tracks';
+import { World, THEMES } from './world';
 import { Ship } from './ship';
 import { SHIPS, type ShipDef } from './shipmodels';
 import { AiDriver, type Difficulty } from './ai';
@@ -52,8 +53,11 @@ const LIVERIES: Array<Partial<ShipDef> & { number: string }> = [
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly track = new Track();
-  readonly world: World;
+  track: Track;
+  world: World;
+  private hemi = new THREE.HemisphereLight();
+  private sunLight = new THREE.DirectionalLight();
+  private worldQuality: 'high' | 'low';
   readonly ship = new Ship();
   readonly rivals: Racer[] = [];
   difficulty: Difficulty = 'normal';
@@ -90,7 +94,7 @@ export class Game {
   private fastFor = 0;
   private quality: Quality = 'auto';
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
     const dpr = window.devicePixelRatio || 1;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -102,17 +106,12 @@ export class Game {
     this.post = new Post(this.renderer);
     this.pixelRatioCap = Math.min(dpr, 2);
     this.pixelRatio = this.pixelRatioCap;
-    this.renderer.setClearColor(FOG_COLOR);
-    this.scene.fog = new THREE.Fog(FOG_COLOR, 60, 950);
-    this.scene.background = new THREE.Color(FOG_COLOR);
-
-    this.world = new World(this.track, dpr >= 3 ? 'low' : 'high');
+    this.worldQuality = dpr >= 3 ? 'low' : 'high';
+    this.track = new Track(def);
+    this.world = new World(this.track, this.worldQuality);
     this.scene.add(this.world.group);
-
-    this.scene.add(new THREE.HemisphereLight(0x8aa8ff, 0x301050, 1.6));
-    const sun = new THREE.DirectionalLight(0xff7ad9, 1.4);
-    sun.position.set(-0.4, 0.8, 0.5);
-    this.scene.add(sun);
+    this.scene.add(this.hemi, this.sunLight);
+    this.applyTheme();
 
     this.scene.add(this.ship.group);
     this.scene.add(this.ship.underglow);
@@ -124,6 +123,39 @@ export class Game {
     this.resize();
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
+  }
+
+  private applyTheme(): void {
+    const th = THEMES[this.track.def.theme];
+    this.renderer.setClearColor(th.fog);
+    this.scene.fog = new THREE.Fog(th.fog, th.near, th.far);
+    this.scene.background = new THREE.Color(th.fog);
+    this.hemi.color.setHex(th.hemiSky);
+    this.hemi.groundColor.setHex(th.hemiGround);
+    this.hemi.intensity = th.hemiI;
+    this.sunLight.color.setHex(th.sun);
+    this.sunLight.intensity = th.sunI;
+    this.sunLight.position.set(...th.sunPos);
+    this.post.setDay(this.track.def.theme === 'day');
+  }
+
+  /** Byt bana: bygger om världen och lägger tillbaka alla skepp i menyläge. */
+  loadTrack(def: TrackDef): void {
+    if (def.id === this.track.def.id) return;
+    this.scene.remove(this.world.group);
+    this.world.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose?.();
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+      else mat?.dispose?.();
+    });
+    this.track = new Track(def);
+    this.world = new World(this.track, this.worldQuality);
+    this.scene.add(this.world.group);
+    this.applyTheme();
+    this.lapTimes = [];
+    this.toMenu();
   }
 
   setQuality(q: Quality): void {

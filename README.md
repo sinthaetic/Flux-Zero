@@ -39,7 +39,7 @@ Tips: lägg till på hemskärmen (iPhone: Dela → Lägg till på hemskärmen ·
 ```
 src/strings.ts        All UI-text (engelska + svenska, auto efter telefonens språk). Lägg till språk här.
 src/main.ts           Flöde: meny → kalibrering → nedräkning → race → resultat
-src/game/track.ts     Bana (spline + ramar + bankning)      world.ts  väg, väggar, stad, bågar, plattor
+src/game/track.ts     Bana (spline + ramar + bankning)      tracks.ts banor som data (Neonstaden, Solkusten)   world.ts  väg, väggar, stad/kust, tunnel, bågar, plattor
 src/game/ship.ts      Skeppsfysik + modell                  camera.ts följ-kamera, FOV, skak     fx.ts ljusstreck   post.ts bloom + aberration + vinjett (av på Grafik: Låg, stängs av automatiskt om bildrutorna blir långsamma)
 src/input.ts          Lutning (iOS-tillstånd, kalibrering), knappar, tangentbord
 src/audio/audio.ts    Motorljud + effekter (Web Audio)      music.ts  mp3 med crossfade
@@ -48,6 +48,13 @@ src/ui/ui.ts, style.css  Alla skärmar och HUD
 public/audio/         Lägg musik här (se README där)
 scripts/make-assets.mjs  Genererar platshållarikoner + og-bild
 ```
+
+## Banor och skepp
+
+- Banor är data i `src/game/tracks.ts` (kontrollpunkter, skala, tema `night`/`day`, ev. tunnel). Solkusten ritas med en liten "sköldpadda" (rakor, högersvängar, vänstersvängar med höjdändring). Lägg till en bana = lägg till en post i `TRACKS` + strängar i `strings.ts`.
+- Topplista och bästa varv är per bana (första banan behåller de gamla nycklarna). För Supabase: lägg till kolumnen `track text` i `scores` för banor utöver den första.
+- Skepp och deras värden (1–10: topfart, acceleration, styrning, skrov) finns i `src/game/shipmodels.ts`. Värdena styr fysiken i `ship.ts` (fart, grepp, vikt/knuffar).
+- Krockar: sidoknuffar efter vikt. En hård knuff mot kanten flyger skeppet ur banan; det dyker upp igen efter ca 1,5 s med skydd och blinkande ljusstråle.
 
 ## Musik
 

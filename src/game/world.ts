@@ -1,9 +1,25 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Track, TRACK_WIDTH, makeFrame } from './track';
+import { Track, TRACK_WIDTH, makeFrame, type Theme } from './track';
 
 export const WALL_H = 2.6;
 export const FOG_COLOR = 0x050818;
+
+export interface ThemeCfg {
+  fog: number;
+  near: number;
+  far: number;
+  hemiSky: number;
+  hemiGround: number;
+  hemiI: number;
+  sun: number;
+  sunI: number;
+  sunPos: [number, number, number];
+}
+export const THEMES: Record<Theme, ThemeCfg> = {
+  night: { fog: FOG_COLOR, near: 60, far: 950, hemiSky: 0x8aa8ff, hemiGround: 0x301050, hemiI: 1.6, sun: 0xff7ad9, sunI: 1.4, sunPos: [-0.4, 0.8, 0.5] },
+  day: { fog: 0xbcdcf4, near: 160, far: 2100, hemiSky: 0xd8ecff, hemiGround: 0x9a7a55, hemiI: 1.9, sun: 0xfff0d0, sunI: 2.1, sunPos: [-0.5, 0.7, 0.45] },
+};
 const HALF = TRACK_WIDTH / 2;
 
 export interface Pad {
@@ -96,6 +112,75 @@ function roadTexture(): THREE.CanvasTexture {
       g.fillStyle = `rgba(120,160,255,${Math.random() * 0.08})`;
       g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
     }
+  });
+}
+
+function roadTextureDay(): THREE.CanvasTexture {
+  return canvasTex(512, 512, (g) => {
+    g.fillStyle = '#323646';
+    g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 2600; i++) {
+      const b = 40 + Math.random() * 50;
+      g.fillStyle = `rgba(${b},${b},${b + 10},${Math.random() * 0.35})`;
+      g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+    }
+    // sidostreck + kantsten (röd/vit)
+    g.fillStyle = '#f4f4f4';
+    g.fillRect(36, 0, 8, 512);
+    g.fillRect(468, 0, 8, 512);
+    for (let y = 0; y < 512; y += 64) {
+      g.fillStyle = (y / 64) % 2 ? '#ffffff' : '#ff5a3a';
+      g.fillRect(0, y, 22, 64);
+      g.fillRect(490, y, 22, 64);
+    }
+    // mittstreck och körfält
+    g.fillStyle = '#ffd23a';
+    for (let y = 0; y < 512; y += 128) g.fillRect(250, y + 16, 12, 64);
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    for (let y = 0; y < 512; y += 96) {
+      g.fillRect(128 - 3, y + 8, 6, 36);
+      g.fillRect(384 - 3, y + 8, 6, 36);
+    }
+  });
+}
+
+function skyTextureDay(): THREE.CanvasTexture {
+  return canvasTex(8, 512, (g) => {
+    const grad = g.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, '#2a6fd0');
+    grad.addColorStop(0.3, '#5aa0ea');
+    grad.addColorStop(0.46, '#a9d2f5');
+    grad.addColorStop(0.5, '#eaf5ff');
+    grad.addColorStop(0.505, '#bcdcf4');
+    grad.addColorStop(1, '#9ec8e8');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 8, 512);
+  });
+}
+
+function seaTexture(): THREE.CanvasTexture {
+  return canvasTex(256, 256, (g) => {
+    g.fillStyle = '#1b86b8';
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 140; i++) {
+      g.strokeStyle = `rgba(255,255,255,${0.05 + Math.random() * 0.18})`;
+      g.lineWidth = 1 + Math.random() * 2;
+      const x = Math.random() * 256, y = Math.random() * 256, l = 8 + Math.random() * 26;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + l, y + (Math.random() - 0.5) * 3);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(10,70,120,0.25)';
+    for (let i = 0; i < 20; i++) g.fillRect(Math.random() * 256, Math.random() * 256, 30 + Math.random() * 40, 10 + Math.random() * 14);
+  });
+}
+
+function dashTexture(): THREE.CanvasTexture {
+  return canvasTex(8, 64, (g) => {
+    g.clearRect(0, 0, 8, 64);
+    g.fillStyle = '#fff';
+    g.fillRect(0, 6, 8, 36);
   });
 }
 
@@ -243,8 +328,14 @@ export class World {
   private wallTexL: THREE.CanvasTexture;
   private wallTexR: THREE.CanvasTexture;
 
+  readonly theme: Theme;
+  private skyFollow: THREE.Object3D[] = [];
+  private sea: THREE.Mesh | null = null;
+
   constructor(readonly track: Track, quality: 'high' | 'low') {
     const g = this.group;
+    const theme = (this.theme = track.def.theme);
+    const day = theme === 'day';
     const L = track.length;
     const n = track.n;
     const f = makeFrame();
@@ -284,7 +375,7 @@ export class World {
     roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
     roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
     roadGeo.setIndex(idx);
-    const roadTex = roadTexture();
+    const roadTex = day ? roadTextureDay() : roadTexture();
     roadTex.anisotropy = quality === 'high' ? 8 : 4;
     const road = new THREE.Mesh(roadGeo, new THREE.MeshBasicMaterial({ map: roadTex }));
     road.frustumCulled = false;
@@ -301,7 +392,7 @@ export class World {
           map: tex,
           color,
           transparent: true,
-          blending: THREE.AdditiveBlending,
+          blending: day ? THREE.NormalBlending : THREE.AdditiveBlending,
           depthWrite: false,
           side: THREE.DoubleSide,
         }),
@@ -311,8 +402,8 @@ export class World {
     };
     this.wallTexL = wallTexture();
     this.wallTexR = wallTexture();
-    mkWall(wallL, 0xff2bd6, this.wallTexL);
-    mkWall(wallR, 0x19e6ff, this.wallTexR);
+    mkWall(wallL, day ? 0xff6a2a : 0xff2bd6, this.wallTexL);
+    mkWall(wallR, day ? 0x10b8c8 : 0x19e6ff, this.wallTexR);
 
     // --- bågar ---
     const archParts: THREE.BufferGeometry[] = [];
@@ -329,7 +420,7 @@ export class World {
     const ARCH_STEP = 60;
     const archCount = Math.floor(n / ARCH_STEP);
     const arches = new THREE.InstancedMesh(archGeo, new THREE.MeshBasicMaterial(), archCount);
-    const palette = [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a].map((c) => new THREE.Color(c));
+    const palette = (day ? [0xffffff, 0xff6a2a, 0xffffff, 0x10b8c8] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a]).map((c) => new THREE.Color(c));
     const m4 = new THREE.Matrix4();
     for (let a = 0; a < archCount; a++) {
       const s = (a * ARCH_STEP + 30) * track.ds;
@@ -419,6 +510,19 @@ export class World {
       g.add(im);
     }
 
+    if (day) {
+      this.buildCoast(track, quality);
+      if (track.tunnel) this.buildTunnel(track);
+      const skyMat = new THREE.MeshBasicMaterial({ map: skyTextureDay(), side: THREE.BackSide, fog: false, depthWrite: false });
+      this.sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 24, 16), skyMat);
+      this.sky.renderOrder = -10;
+      this.sky.frustumCulled = false;
+      g.add(this.sky);
+      this.stars = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 0 }));
+      this.beacons = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 0 }));
+      return;
+    }
+
     // --- stad ---
     g.add(this.buildCity(track, quality === 'high' ? 560 : 320));
 
@@ -447,6 +551,232 @@ export class World {
     );
     this.stars.frustumCulled = false;
     g.add(this.stars);
+  }
+
+  /** Dagbana: hav, klippöar, pelare under vägen, moln, sol och berg i fjärran. */
+  private buildCoast(track: Track, quality: 'high' | 'low'): void {
+    const g = this.group;
+    const r = rng(4242);
+    let minY = Infinity;
+    for (let i = 0; i < track.n; i++) minY = Math.min(minY, track.pos[i * 3 + 1]);
+    const seaY = minY - 38;
+
+    // hav (följer kameran, snäpps till texturrutor så mönstret inte "simmar")
+    const tex = seaTexture();
+    tex.repeat.set(60, 60);
+    this.sea = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex }));
+    this.sea.position.y = seaY;
+    this.sea.frustumCulled = false;
+    g.add(this.sea);
+
+    // pelare under vägen
+    const f = makeFrame();
+    const col = new THREE.BoxGeometry(3.4, 1, 3.4);
+    const cols: THREE.Matrix4[] = [];
+    for (let i = 0; i < track.n; i += 22) {
+      track.frameAt(i * track.ds, f);
+      const h = f.pos.y - seaY - 1.5;
+      if (h < 4) continue;
+      cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
+    }
+    const pillars = new THREE.InstancedMesh(col, new THREE.MeshLambertMaterial({ color: 0xe6dccb }), cols.length);
+    cols.forEach((m, i) => pillars.setMatrixAt(i, m));
+    pillars.frustumCulled = false;
+    g.add(pillars);
+
+    // klippöar
+    const sx: number[] = [], sz: number[] = [];
+    for (let i = 0; i < track.n; i += 4) {
+      sx.push(track.pos[i * 3]);
+      sz.push(track.pos[i * 3 + 2]);
+    }
+    const parts: THREE.BufferGeometry[] = [];
+    const rock = [0xd9a066, 0xc4764a, 0xb98a5c, 0xe0b27a].map((c) => new THREE.Color(c));
+    const green = new THREE.Color(0x58a05a);
+    const count = quality === 'high' ? 110 : 60;
+    let placed = 0;
+    for (let tries = 0; tries < count * 30 && placed < count; tries++) {
+      const i = Math.floor(r() * sx.length);
+      const ang = r() * Math.PI * 2;
+      const dist = 90 + r() * 900;
+      const x = sx[i] + Math.cos(ang) * dist;
+      const z = sz[i] + Math.sin(ang) * dist;
+      const rad = 30 + r() * 110;
+      let min = Infinity;
+      for (let j = 0; j < sx.length; j++) {
+        const dx = sx[j] - x, dz = sz[j] - z;
+        const dd = dx * dx + dz * dz;
+        if (dd < min) min = dd;
+      }
+      if (Math.sqrt(min) < 55 + rad * 0.9) continue;
+      const h = 30 + r() * 150;
+      const c = rock[Math.floor(r() * rock.length)];
+      const addCone = (rr: number, hh: number, y0: number, color: THREE.Color) => {
+        const geo = new THREE.ConeGeometry(rr, hh, 6, 1).toNonIndexed();
+        geo.rotateY(r() * 3);
+        geo.translate(x, y0 + hh / 2, z);
+        const colors = new Float32Array(geo.getAttribute('position').count * 3);
+        for (let v = 0; v < colors.length; v += 3) {
+          const k = 0.85 + r() * 0.0;
+          colors[v] = color.r * k; colors[v + 1] = color.g * k; colors[v + 2] = color.b * k;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.deleteAttribute('uv');
+        parts.push(geo);
+      };
+      addCone(rad, h, seaY - 6, c);
+      addCone(rad * 0.62, h * 0.45, seaY - 6 + h * 0.62, green);
+      placed++;
+    }
+    if (parts.length) {
+      const merged = mergeGeometries(parts)!;
+      parts.forEach((p) => p.dispose());
+      const rocks = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+      rocks.frustumCulled = false;
+      g.add(rocks);
+    }
+
+    // sol, berg och moln fäst vid himlen (följer kameran)
+    const sunTex = beaconTexture();
+    const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, color: 0xffe2a0, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
+    sun.scale.setScalar(420);
+    sun.position.set(-0.5 * 2300, 0.45 * 2300, 0.55 * 2300);
+    this.skyFollow.push(sun);
+    const hills: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2 + r() * 0.2;
+      const hh = 140 + r() * 260;
+      const geo = new THREE.ConeGeometry(260 + r() * 260, hh, 5, 1).toNonIndexed();
+      geo.translate(Math.cos(a) * 2350, -60 + hh / 2, Math.sin(a) * 2350);
+      const c = new THREE.Color(0x86a9c8).lerp(new THREE.Color(0xbcdcf4), r() * 0.5);
+      const colors = new Float32Array(geo.getAttribute('position').count * 3);
+      for (let v = 0; v < colors.length; v += 3) { colors[v] = c.r; colors[v + 1] = c.g; colors[v + 2] = c.b; }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.deleteAttribute('uv');
+      hills.push(geo);
+    }
+    const mt = new THREE.Mesh(mergeGeometries(hills)!, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+    mt.frustumCulled = false;
+    this.skyFollow.push(mt);
+    const cloudMat = new THREE.SpriteMaterial({ map: beaconTexture(), color: 0xffffff, opacity: 0.8, depthWrite: false, fog: false, transparent: true });
+    for (let i = 0; i < 26; i++) {
+      const a = r() * Math.PI * 2;
+      const el = 0.12 + r() * 0.3;
+      const c = new THREE.Sprite(cloudMat);
+      c.scale.set(500 + r() * 700, 120 + r() * 120, 1);
+      c.position.set(Math.cos(a) * Math.cos(el) * 2200, Math.sin(el) * 2200, Math.sin(a) * Math.cos(el) * 2200);
+      this.skyFollow.push(c);
+    }
+    for (const o of this.skyFollow) {
+      o.userData.off = o.position.clone();
+      g.add(o);
+    }
+  }
+
+  /** Tunnel: valv av mörk betong med lysremsor och portaler. */
+  private buildTunnel(track: Track): void {
+    const [s0, s1] = track.tunnel!;
+    const g = this.group;
+    const f = makeFrame();
+    const A = 16;
+    const B = 10.5;
+    const K = 16;
+    const i0 = Math.floor(s0 / track.ds);
+    const i1 = Math.ceil(s1 / track.ds);
+    const pos: number[] = [];
+    const col: number[] = [];
+    const idx: number[] = [];
+    const lp: number[][] = [[], []];
+    const luv: number[] = [];
+    const lidx: number[] = [];
+    const c0 = new THREE.Color(0x151a26);
+    const c1 = new THREE.Color(0x2a3347);
+    const tmp = new THREE.Vector3();
+    const stripAt = (phi: number, side: number, off: number) => {
+      tmp.copy(f.pos).addScaledVector(f.right, Math.cos(phi) * (A - 0.3) * 1).addScaledVector(f.up, Math.sin(phi) * (B - 0.3) + off);
+      lp[side].push(tmp.x, tmp.y, tmp.z);
+    };
+    for (let i = i0; i <= i1; i++) {
+      track.frameAt(i * track.ds, f);
+      for (let k = 0; k <= K; k++) {
+        const phi = (Math.PI * k) / K;
+        tmp.copy(f.pos).addScaledVector(f.right, Math.cos(phi) * A).addScaledVector(f.up, Math.sin(phi) * B);
+        pos.push(tmp.x, tmp.y, tmp.z);
+        const c = c0.clone().lerp(c1, Math.sin(phi) * 0.8 + (((i >> 1) & 1) ? 0.08 : 0));
+        col.push(c.r, c.g, c.b);
+      }
+      if (i < i1) {
+        const row = (i - i0) * (K + 1);
+        for (let k = 0; k < K; k++) {
+          const a = row + k, b = a + 1, c = a + K + 1, d = c + 1;
+          idx.push(a, b, c, b, d, c);
+        }
+      }
+      // två lysremsor i taket (vid 62° och 118°)
+      for (let sd = 0; sd < 2; sd++) {
+        const phi = sd ? (Math.PI * 118) / 180 : (Math.PI * 62) / 180;
+        for (const w of [-0.35, 0.35]) stripAt(phi + w * 0.04, sd, 0);
+        const v = ((i - i0) * track.ds) / 9;
+        luv.push(0, v, 1, v);
+      }
+    }
+    const shell = new THREE.BufferGeometry();
+    shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    shell.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    shell.setIndex(idx);
+    const shellMesh = new THREE.Mesh(shell, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    shellMesh.frustumCulled = false;
+    g.add(shellMesh);
+
+    // lysremsor (varje sida: två punkter per tvärsnitt, interleavad i lp[sd])
+    const rows = i1 - i0 + 1;
+    const lposAll: number[] = [];
+    const luvAll: number[] = [];
+    for (let sd = 0; sd < 2; sd++) {
+      for (let r = 0; r < rows; r++) {
+        lposAll.push(lp[sd][r * 6], lp[sd][r * 6 + 1], lp[sd][r * 6 + 2], lp[sd][r * 6 + 3], lp[sd][r * 6 + 4], lp[sd][r * 6 + 5]);
+        const v = (r * track.ds) / 9;
+        luvAll.push(0, v, 1, v);
+      }
+      const base = sd * rows * 2;
+      for (let r = 0; r < rows - 1; r++) {
+        const a = base + r * 2;
+        lidx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    void luv;
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.Float32BufferAttribute(lposAll, 3));
+    lg.setAttribute('uv', new THREE.Float32BufferAttribute(luvAll, 2));
+    lg.setIndex(lidx);
+    const dash = dashTexture();
+    const lights = new THREE.Mesh(
+      lg,
+      new THREE.MeshBasicMaterial({ map: dash, color: 0xffb45a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    lights.frustumCulled = false;
+    g.add(lights);
+
+    // portaler
+    const parts: THREE.BufferGeometry[] = [];
+    const bx = (w: number, h: number, d: number, x: number, y: number) => {
+      const b = new THREE.BoxGeometry(w, h, d);
+      b.translate(x, y, 0);
+      parts.push(b);
+    };
+    bx(2.6, B + 3, 2.2, -(A + 1.3), (B + 3) / 2);
+    bx(2.6, B + 3, 2.2, A + 1.3, (B + 3) / 2);
+    bx(2 * A + 5.2, 2.6, 2.2, 0, B + 2);
+    bx(2 * A + 5.2, 0.5, 2.3, 0, B + 0.2);
+    const portal = mergeGeometries(parts)!;
+    const pm = new THREE.MeshBasicMaterial({ color: 0xff8a3a });
+    for (const s of [s0, s1]) {
+      track.frameAt(s, f);
+      const m = new THREE.Mesh(portal, pm);
+      m.matrixAutoUpdate = false;
+      m.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
+      g.add(m);
+    }
   }
 
   private buildCity(track: Track, count: number): THREE.Mesh {
@@ -508,6 +838,8 @@ export class World {
   update(dt: number, camPos: THREE.Vector3): void {
     this.sky.position.copy(camPos);
     this.stars.position.copy(camPos);
+    for (const o of this.skyFollow) o.position.copy(camPos).add(o.userData.off as THREE.Vector3);
+    if (this.sea) this.sea.position.set(Math.round(camPos.x / 200) * 200, this.sea.position.y, Math.round(camPos.z / 200) * 200);
     this.padTex.offset.y -= dt * 0.9;
     this.wallTexL.offset.x += dt * 0.6;
     this.wallTexR.offset.x -= dt * 0.6;

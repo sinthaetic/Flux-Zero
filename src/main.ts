@@ -9,13 +9,14 @@ import { LAPS, BASE_URL } from './config';
 import { load, save } from './storage';
 import { detectInAppBrowser, isTouch } from './env';
 import { Game, Quality } from './game/game';
+import { trackDef } from './game/tracks';
 import type { Difficulty } from './game/ai';
 import { BASE_SPEED } from './game/ship';
 import { Input, ControlMode } from './input';
 import { AudioEngine } from './audio/audio';
 import { Music } from './audio/music';
 import { UI, Actions, SettingsState } from './ui/ui';
-import { createStore } from './data/leaderboard';
+import { createStore, setLeaderboardTrack } from './data/leaderboard';
 import { fmtTime } from './data/format';
 import { shareTime, copyLink } from './data/share';
 import { wakeLock } from './wakelock';
@@ -28,13 +29,17 @@ document.title = t('documentTitle');
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const root = document.getElementById('ui') as HTMLElement;
 
-const game = new Game(canvas);
+let trackId = load<string>('track', 'neon');
+const game = new Game(canvas, trackDef(trackId));
+trackId = game.track.def.id;
+setLeaderboardTrack(trackId);
+const bestKey = () => (trackId === 'neon' ? 'best' : `best.${trackId}`);
 const input = new Input();
 const audio = new AudioEngine();
 const music = new Music(audio);
 const store = createStore();
 
-let bestLapMs = load<number>('best', Infinity) ?? Infinity;
+let bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
 if (bestLapMs === null) bestLapMs = Infinity;
 let controlPref = load<ControlMode | 'auto'>('control', 'auto');
 let quality = load<Quality>('quality', 'auto');
@@ -171,6 +176,15 @@ const actions: Actions = {
         save('lang', v);
         location.reload();
         break;
+      case 'track':
+        trackId = v as string;
+        save('track', trackId);
+        setLeaderboardTrack(trackId);
+        game.loadTrack(trackDef(trackId));
+        bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
+        game.bestLapMs = bestLapMs;
+        showMenu();
+        break;
       case 'diff':
         diff = v as Difficulty;
         save('diff', diff);
@@ -201,7 +215,7 @@ function applyControlMode(): void {
 }
 
 function showMenu(): void {
-  ui.showMenu(bestLapMs);
+  ui.showMenu(bestLapMs, trackId);
 }
 
 async function openLeaderboard(): Promise<void> {
@@ -294,7 +308,7 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
   if (pb) {
     bestLapMs = best;
     game.bestLapMs = best;
-    save('best', best);
+    save(bestKey(), best);
   }
   const qualifies = await store.qualifies(best);
   lastResult = { bestMs: best };

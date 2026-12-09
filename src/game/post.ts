@@ -59,6 +59,14 @@ export class Post {
   private comp: THREE.ShaderMaterial;
   private size = new THREE.Vector2();
 
+  /** Bloomstyrka (dagljus behöver mindre). */
+  bloomK = 1;
+
+  setDay(day: boolean): void {
+    this.bloomK = day ? 0.3 : 1;
+    this.extract.uniforms.threshold.value = day ? 0.85 : 0.55;
+  }
+
   constructor(private renderer: THREE.WebGLRenderer) {
     const ext = renderer.extensions;
     this.supported = renderer.capabilities.isWebGL2 && (ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'));
@@ -125,7 +133,7 @@ export class Post {
     this.comp.uniforms.tScene.value = this.rt.texture;
     this.comp.uniforms.tBloom.value = this.a.texture;
     this.comp.uniforms.aberr.value = 0.0015 + boost * 0.012;
-    this.comp.uniforms.strength.value = 0.8 + boost * 0.35;
+    this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
     this.pass(this.comp, null);
   }
 }

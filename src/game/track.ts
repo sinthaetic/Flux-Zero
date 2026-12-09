@@ -2,28 +2,21 @@ import * as THREE from 'three';
 
 export const TRACK_WIDTH = 26;
 const SAMPLES = 2000;
-/** Skala hela banan (ger varvtid ≈ 45–50 s i grundfart). */
-const SCALE = 1.6;
+export type TrackId = 'neon' | 'sun';
+export type Theme = 'night' | 'day';
 
-/** Banans kontrollpunkter [x, höjd, z]. Sluten spline, start/mål vid (0,0,0) rakt mot +x. */
-const CONTROL: Array<[number, number, number]> = [
-  [0, 0, 0],
-  [300, 4, -20],
-  [650, 14, 0],
-  [900, 30, 150],
-  [950, 45, 450],
-  [750, 55, 650],
-  [450, 35, 600],
-  [350, 20, 800],
-  [500, 40, 1050],
-  [250, 60, 1250],
-  [-150, 40, 1150],
-  [-300, 15, 850],
-  [-250, 0, 550],
-  [-500, -10, 350],
-  [-450, -8, 50],
-  [-250, -4, -100],
-];
+export interface TrackDef {
+  id: TrackId;
+  nameKey: 'trackNeon' | 'trackSun';
+  subKey: 'trackNeonSub' | 'trackSunSub';
+  theme: Theme;
+  /** Skala hela banan (ger varvtid ≈ 45–50 s i grundfart). */
+  scale: number;
+  /** Kontrollpunkter [x, höjd, z]. Sluten spline, start/mål vid (0,0,0) rakt mot +x. */
+  control: Array<[number, number, number]>;
+  /** Tunnel: index i control för första/sista punkten inuti. */
+  tunnel?: [number, number];
+}
 
 export interface Frame {
   pos: THREE.Vector3;
@@ -49,10 +42,13 @@ export class Track {
   /** Jämnad krökning (rad per enhet), positiv = högersväng. */
   readonly curv: Float32Array;
 
-  constructor() {
+  /** Tunnelns sträcka [s0, s1] i bandistans, om banan har någon. */
+  tunnel: [number, number] | null = null;
+
+  constructor(readonly def: TrackDef) {
     const n = this.n;
     const curve = new THREE.CatmullRomCurve3(
-      CONTROL.map((p) => new THREE.Vector3(p[0] * SCALE, p[1] * SCALE, p[2] * SCALE)),
+      def.control.map((p) => new THREE.Vector3(p[0] * def.scale, p[1] * def.scale, p[2] * def.scale)),
       true,
       'centripetal',
     );
@@ -60,6 +56,21 @@ export class Track {
     this.length = curve.getLength();
     this.ds = this.length / n;
     const pts = curve.getSpacedPoints(n);
+    if (def.tunnel) {
+      // närmaste samplingspunkt till tunnelns start/slut-kontrollpunkter
+      const nearest = (ci: number) => {
+        const c = def.control[ci];
+        let best = 0;
+        let bd = Infinity;
+        for (let i = 0; i < n; i++) {
+          const dx = pts[i].x - c[0] * def.scale, dy = pts[i].y - c[1] * def.scale, dz = pts[i].z - c[2] * def.scale;
+          const d = dx * dx + dy * dy + dz * dz;
+          if (d < bd) { bd = d; best = i; }
+        }
+        return best * this.ds;
+      };
+      this.tunnel = [nearest(def.tunnel[0]), nearest(def.tunnel[1])];
+    }
 
     this.pos = new Float32Array(n * 3);
     this.tan = new Float32Array(n * 3);
