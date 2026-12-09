@@ -77,3 +77,7 @@ Obs: öppen insättning går att fuska med – lägg valideringen i en Edge Func
 ## Platshållare att byta
 
 `public/icons/icon-512.png` (512×512, ogenomskinlig), `icon-192.png`, `apple-touch-icon.png`, `public/og-image.png` (1200×630). Skapade av `npm run assets`.
+
+### Vridningar och stup
+- `rolls` i bandefinitionen får banan att rulla runt sin egen axel: en hel korkskruv på Neon City, en 180°-vändning (uppochner) på Ember Canyon. Kameran och hela världen följer med, och vita/magenta varningsportar står före.
+- Neon City har ett stup (cirka 27° lutning, 150 enheter ned) följt av en lång uppförsbacke.

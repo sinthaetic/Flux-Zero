@@ -61,7 +61,7 @@ function turtle() {
   return api;
 }
 
-type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]> };
+type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]> };
 
 /** Neonstaden: tekniskt stadskvarter – hopp, hål, esser, kikaner och två hårnålar. */
 function neonControl(): Built {
@@ -87,13 +87,18 @@ function neonControl(): Built {
     .jump(80, 'j2')
     .fwd(120, -20)
     .turn(-1, 90, 70)
+    .mark('r1a')
     .fwd(300)
+    .mark('r1b')
     .mark('k1a')
     .turn(-1, 180, 42, -5)
     .fwd(100, -5)
     .turn(1, 180, 42, -5)
     .mark('k1b')
-    .fwd(877, 12)
+    .fwd(250, 12)
+    .fwd(170, -90)
+    .fwd(80)
+    .fwd(377, 90)
     .turn(-1, 90, 80)
     .fwd(90)
     .hole(140, 'h2')
@@ -112,6 +117,7 @@ function neonControl(): Built {
     holes: [[m.h1a, m.h1b, 1], [m.h2a, m.h2b, -1]],
     narrows: [[m.n1a, m.n1b, 0.6], [m.n2a, m.n2b, 0.68]],
     skips: [[m.k1a, m.k1b]],
+    rolls: [[m.r1a, m.r1b, Math.PI * 2]],
   };
 }
 
@@ -200,7 +206,11 @@ function duskControl(): Built {
     .mark('tout')
     .fwd(150, -4)
     .jump(80, 'j2')
-    .fwd(290, -10)
+    .fwd(120, -4)
+    .mark('r1a')
+    .fwd(80, -3)
+    .mark('r1b')
+    .fwd(90, -3)
     .turn(-1, 90, 90)
     .fwd(100)
     .hole(130, 'h2')
@@ -216,6 +226,7 @@ function duskControl(): Built {
     holes: [[m.h1a, m.h1b, -1], [m.h2a, m.h2b, 1]],
     narrows: [[m.n1a, m.n1b, 0.62]],
     skips: [[m.k1a, m.k1b]],
+    rolls: [[m.r1a, m.r1b, Math.PI, 130]],
   };
 }
 
@@ -224,9 +235,9 @@ const NEON = neonControl();
 const SUN = sunControl();
 
 export const TRACKS: TrackDef[] = [
-  { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips },
+  { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips, rolls: NEON.rolls },
   { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes, narrows: SUN.narrows, skips: SUN.skips },
-  { id: 'dusk', nameKey: 'trackDusk', subKey: 'trackDuskSub', theme: 'dusk', scale: 1.7, control: DUSK.control, tunnel: DUSK.tunnel, jumps: DUSK.jumps, holes: DUSK.holes, narrows: DUSK.narrows, skips: DUSK.skips },
+  { id: 'dusk', nameKey: 'trackDusk', subKey: 'trackDuskSub', theme: 'dusk', scale: 1.7, control: DUSK.control, tunnel: DUSK.tunnel, jumps: DUSK.jumps, holes: DUSK.holes, narrows: DUSK.narrows, skips: DUSK.skips, rolls: DUSK.rolls },
 ];
 
 export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

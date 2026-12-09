@@ -24,6 +24,15 @@ export interface TrackDef {
   narrows?: Array<[number, number, number]>;
   /** Genvägar: ramp i högerfilen vid control[a]; landning vid control[b]. */
   skips?: Array<[number, number]>;
+  /** Vridning: banan rullar `angle` rad mellan control[a] och control[b] (±2π = hel korkskruv, annars hålls vinkeln och rullas tillbaka efter b). Valfri mjuk inrullning `ease` (enheter). */
+  rolls?: Array<[number, number, number, number?]>;
+}
+
+export interface Roll {
+  s0: number;
+  s1: number;
+  angle: number;
+  ease: number;
 }
 
 export interface Skip {
@@ -74,6 +83,7 @@ export class Track {
   readonly gaps: Gap[] = [];
   readonly holes: Hole[] = [];
   readonly skips: Skip[] = [];
+  readonly rolls: Roll[] = [];
   /** Halv vägbredd per sampling. */
   readonly half: Float32Array;
 
@@ -105,6 +115,7 @@ export class Track {
       const s0 = nearest(a), s1 = nearest(b);
       this.gaps.push({ s0, s1, H: Math.max(5, (s1 - s0) * 0.09) });
     }
+    for (const [a, b, angle, ease] of def.rolls ?? []) this.rolls.push({ s0: nearest(a), s1: nearest(b), angle, ease: ease ?? 140 });
     for (const [a, b] of def.skips ?? []) this.skips.push({ s0: nearest(a), s1: nearest(b) });
     for (const [a, b, side] of def.holes ?? []) this.holes.push({ s0: nearest(a), s1: nearest(b), side });
     this.half = new Float32Array(n).fill(TRACK_WIDTH / 2);
@@ -181,13 +192,31 @@ export class Track {
       R.fromArray(flatR, i * 3);
       // up0 = cross(R, T) ger +Y för vågrät bana
       U.crossVectors(R, T).normalize();
-      const nu = U.clone().multiplyScalar(Math.cos(bank)).addScaledVector(R, Math.sin(bank)).normalize();
+      let nu = U.clone().multiplyScalar(Math.cos(bank)).addScaledVector(R, Math.sin(bank)).normalize();
+      const roll = this.rollAt(i * this.ds);
+      if (roll) {
+        const side = new THREE.Vector3().crossVectors(T, nu);
+        nu = nu.multiplyScalar(Math.cos(roll)).addScaledVector(side, Math.sin(roll)).normalize();
+      }
       const nr = new THREE.Vector3().crossVectors(T, nu).normalize();
       this.up.set([nu.x, nu.y, nu.z], i * 3);
       this.right.set([nr.x, nr.y, nr.z], i * 3);
     }
   }
 
+  /** Banans rullning (rad) vid s. */
+  rollAt(s: number): number {
+    let a = 0;
+    for (const r of this.rolls) {
+      const sm = (u: number) => {
+        const c = Math.max(0, Math.min(1, u));
+        return c * c * (3 - 2 * c);
+      };
+      if (Math.abs(r.angle) >= Math.PI * 2 - 0.01) a += r.angle * sm((s - r.s0) / (r.s1 - r.s0));
+      else a += r.angle * (sm((s - (r.s0 - r.ease)) / r.ease) - sm((s - r.s1) / r.ease));
+    }
+    return a;
+  }
   /** Genväg som korsas mellan föregående och nuvarande s (i högerfilen). */
   skipCross(prevS: number, s: number, x: number): Skip | null {
     if (x < SKIP_X) return null;

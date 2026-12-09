@@ -477,6 +477,17 @@ export class World {
     gate.matrixAutoUpdate = false;
     gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
     g.add(gate);
+    // varningsportar före vridna partier (tre vita bågar som tätnar)
+    for (const r of track.rolls) {
+      const start = r.s0 - (Math.abs(r.angle) >= Math.PI * 2 - 0.01 ? 0 : r.ease);
+      for (const d of [260, 170, 85]) {
+        track.frameAt(start - d, f);
+        const wg = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: d === 85 ? 0xff2bd6 : 0xffffff }));
+        wg.matrixAutoUpdate = false;
+        wg.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
+        g.add(wg);
+      }
+    }
     const checker = new THREE.Mesh(
       new THREE.PlaneGeometry(TRACK_WIDTH, 4),
       new THREE.MeshBasicMaterial({ map: checkerTexture(), polygonOffset: true, polygonOffsetFactor: -2 }),
