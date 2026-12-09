@@ -37,7 +37,7 @@ Tips: lägg till på hemskärmen (iPhone: Dela → Lägg till på hemskärmen ·
 ## Struktur
 
 ```
-src/strings.ts        All UI-text (svenska). Lägg till språk här.
+src/strings.ts        All UI-text (engelska + svenska, auto efter telefonens språk). Lägg till språk här.
 src/main.ts           Flöde: meny → kalibrering → nedräkning → race → resultat
 src/game/track.ts     Bana (spline + ramar + bankning)      world.ts  väg, väggar, stad, bågar, plattor
 src/game/ship.ts      Skeppsfysik + modell                  camera.ts följ-kamera, FOV, skak     fx.ts ljusstreck

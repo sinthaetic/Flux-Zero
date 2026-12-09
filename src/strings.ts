@@ -1,6 +1,6 @@
 /**
- * ALL användartext finns här. Lägg till ett språk genom att kopiera `sv`, översätta värdena
- * och registrera det i `dictionaries`. Språket väljs med setLang() (standard: svenska).
+ * ALL användartext finns här (engelska + svenska). Lägg till ett språk genom att kopiera `en`,
+ * översätta värdena och registrera det i `dictionaries`. Standard: telefonens språk, annars engelska.
  */
 const sv = {
   appName: 'FLUX ZERO',
@@ -124,17 +124,133 @@ const sv = {
   // Sensorer
   gyroDenied: 'Lutningsstyrning nekades – använder knappar istället.',
   gyroMissing: 'Ingen lutningssensor hittades – använder knappar istället.',
+  language: 'Språk',
+  langAuto: 'Auto',
 } as const;
 
 export type StringKey = keyof typeof sv;
 type Dictionary = Record<StringKey, string>;
 
-const dictionaries: Record<string, Dictionary> = { sv };
-let current: Dictionary = sv;
+const en: Dictionary = {
+  appName: 'FLUX ZERO',
+  tagline: 'Anti-gravity racing',
+  documentTitle: 'FLUX ZERO – Anti-gravity racing',
+  start: 'Start',
+  leaderboard: 'Leaderboard',
+  help: 'Help',
+  settings: 'Settings',
+  back: 'Back',
+  close: 'Close',
+  bestLapLabel: 'Your best lap',
+  noTime: '–:––.––',
+  menuHint: 'Press Start to enable tilt steering and sound',
+  inappTitle: 'Open in Safari/Chrome for the best experience',
+  inappIos: 'Tap ••• or the share button and choose “Open in Safari”.',
+  inappAndroid: 'Tap ⋮ and choose “Open in Chrome”.',
+  inappGeneric: 'Open the link in your regular browser.',
+  copyLink: 'Copy link',
+  linkCopied: 'Link copied',
+  continueAnyway: 'Continue anyway',
+  rotateTitle: 'Rotate your phone',
+  rotateBody: 'FLUX ZERO is played in landscape mode.',
+  guideTitle: 'Getting started',
+  stepOf: 'Step {n} of {total}',
+  next: 'Next',
+  skip: 'Skip',
+  doneGuide: 'Done, let’s race!',
+  step1Title: 'Add to home screen',
+  step1Ios: 'iPhone: tap Share → Add to Home Screen',
+  step1Android: 'Android: tap the ⋮ menu → Install app',
+  step1Note: 'The game then launches full screen, without the address bar.',
+  installApp: 'Install app',
+  step2Title: 'Hold your phone in landscape and lock rotation',
+  step2Body: 'Hold your phone in landscape. Lock screen rotation in Control Center / quick settings so the picture doesn’t flip when you tilt.',
+  step3Title: 'Press Start',
+  step3Body: 'Turn your phone like a steering wheel to steer. Tap BOOST for extra speed and BRAKE in sharp corners – yellow pads on the track give free boost.',
+  helpControlsTitle: 'Controls',
+  helpTilt: 'Tilt: turn your phone like a steering wheel',
+  helpButtons: 'Buttons: ◀ ▶ on screen',
+  helpKeyboard: 'Keyboard: ← → or A D, space = boost, ↓ or S = brake, Esc = pause',
+  showGuide: 'Show the intro guide again',
+  calibrateTitle: 'Calibrate',
+  calibrateBtn: 'Hold your phone the way you like, tap here',
+  calibrateAgain: 'Recalibrate',
+  lap: 'Lap',
+  lapOf: '{n}/{total}',
+  best: 'Best',
+  time: 'Time',
+  kmh: 'km/h',
+  boost: 'BOOST',
+  brake: 'BRAKE',
+  pause: 'Pause',
+  steerLeft: 'Left',
+  steerRight: 'Right',
+  go: 'GO!',
+  lastLap: 'FINAL LAP',
+  newBestLap: 'NEW BEST LAP',
+  lapTime: 'Lap {n}',
+  paused: 'Paused',
+  resume: 'Resume',
+  restart: 'Restart',
+  toMenu: 'Menu',
+  finished: 'Finish!',
+  totalTime: 'Total time',
+  bestLap: 'Best lap',
+  newRecord: 'New personal best!',
+  topTen: 'You made the leaderboard!',
+  enterInitials: 'Enter three letters',
+  initialsPlaceholder: 'AAA',
+  save: 'Save',
+  saved: 'Saved to the leaderboard',
+  playAgain: 'Race again',
+  share: 'Share',
+  lbTitle: 'Leaderboard',
+  lbSubtitle: 'Best lap time',
+  lbEmpty: 'No times yet. Be the first!',
+  lbYou: 'you',
+  shareTitle: 'FLUX ZERO',
+  shareText: 'I drove the track in {time}. Beat that!',
+  shareCopied: 'Text and link copied',
+  shareFailed: 'Couldn’t share',
+  settingsTitle: 'Settings',
+  music: 'Music',
+  sfx: 'Sound',
+  control: 'Controls',
+  controlTilt: 'Tilt',
+  controlButtons: 'Buttons',
+  sensitivity: 'Sensitivity',
+  invertTilt: 'Invert tilt',
+  on: 'On',
+  off: 'Off',
+  quality: 'Graphics',
+  qualityAuto: 'Auto',
+  qualityHigh: 'High',
+  qualityLow: 'Low',
+  language: 'Language',
+  langAuto: 'Auto',
+  gyroDenied: 'Tilt steering was denied – using buttons instead.',
+  gyroMissing: 'No tilt sensor found – using buttons instead.',
+};
 
-export function setLang(lang: string): void {
-  current = dictionaries[lang] ?? sv;
-  document.documentElement.lang = lang in dictionaries ? lang : 'sv';
+export type Lang = 'en' | 'sv';
+export const LANGS: Array<[Lang | 'auto', string]> = [['auto', ''], ['en', 'English'], ['sv', 'Svenska']];
+const dictionaries: Record<Lang, Dictionary> = { en, sv };
+let current: Dictionary = en;
+
+/** Väljer språk: sparat val > telefonens språk (svenska → sv) > engelska. */
+export function detectLang(saved: string | null): Lang {
+  if (saved === 'en' || saved === 'sv') return saved;
+  const prefs = navigator.languages?.length ? navigator.languages : [navigator.language];
+  for (const l of prefs) {
+    const code = l.toLowerCase().slice(0, 2);
+    if (code in dictionaries) return code as Lang;
+  }
+  return 'en';
+}
+
+export function setLang(lang: Lang): void {
+  current = dictionaries[lang];
+  document.documentElement.lang = lang;
 }
 
 /** Hämta text, med {platshållare}. */

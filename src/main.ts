@@ -4,7 +4,7 @@ import '@fontsource/rajdhani/latin-600.css';
 import '@fontsource/rajdhani/latin-700.css';
 import './style.css';
 
-import { setLang, t } from './strings';
+import { setLang, detectLang, t, type Lang } from './strings';
 import { LAPS, BASE_URL } from './config';
 import { load, save } from './storage';
 import { detectInAppBrowser, isTouch } from './env';
@@ -18,7 +18,8 @@ import { createStore } from './data/leaderboard';
 import { fmtTime } from './data/format';
 import { shareTime, copyLink } from './data/share';
 
-setLang('sv');
+const langPref = load<Lang | 'auto'>('lang', 'auto');
+setLang(detectLang(langPref === 'auto' ? null : langPref));
 document.title = t('documentTitle');
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -58,6 +59,8 @@ const settingsState = (): SettingsState => ({
   tiltAvailable: isTouch,
   sens: input.sensitivity,
   quality,
+  lang: langPref,
+  canChangeLang: ui.current !== 'pause',
 });
 
 const actions: Actions = {
@@ -132,6 +135,10 @@ const actions: Actions = {
         controlPref = v as ControlMode;
         save('control', controlPref);
         applyControlMode();
+        break;
+      case 'lang':
+        save('lang', v);
+        location.reload();
         break;
       case 'quality':
         quality = v as Quality;

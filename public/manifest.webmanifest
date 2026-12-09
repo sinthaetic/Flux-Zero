@@ -1,8 +1,8 @@
 {
   "name": "FLUX ZERO",
   "short_name": "FLUX ZERO",
-  "description": "Antigravitationsracing i neon. Luta telefonen och slå banrekordet.",
-  "lang": "sv",
+  "description": "Neon anti-gravity racing. Tilt your phone and beat the track record.",
+  "lang": "en",
   "start_url": "./",
   "scope": "./",
   "id": "./",

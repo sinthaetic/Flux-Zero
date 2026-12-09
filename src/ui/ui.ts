@@ -1,5 +1,5 @@
 import { LAPS } from '../config';
-import { t } from '../strings';
+import { t, LANGS } from '../strings';
 import { fmtTime } from '../data/format';
 import type { ScoreEntry } from '../data/leaderboard';
 import { isAndroid, isIOS } from '../env';
@@ -20,7 +20,7 @@ export interface Actions {
   toMenu(): void;
   share(): void;
   saveScore(name: string): void;
-  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality', value: string | number | boolean): void;
+  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'lang', value: string | number | boolean): void;
   copyLink(): void;
   dismissInApp(): void;
 }
@@ -33,6 +33,8 @@ export interface SettingsState {
   tiltAvailable: boolean;
   sens: number;
   quality: 'auto' | 'high' | 'low';
+  lang: string;
+  canChangeLang: boolean;
 }
 
 export interface ResultData {
@@ -323,6 +325,7 @@ export class UI {
            <label>${t('control')}</label>${seg('control', [['tilt', t('controlTilt')], ['buttons', t('controlButtons')]], st.control, st.tiltAvailable ? undefined : 'tilt')}
            <label>${t('invertTilt')}</label>${onoff('invert', st.invert)}
            <label>${t('sensitivity')}</label><input type="range" min="0.5" max="2" step="0.1" value="${st.sens}" data-k="sens" />
+           ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
            <label>${t('quality')}</label>${seg('quality', [['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['low', t('qualityLow')]], st.quality)}
          </div>
          <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>
@@ -331,7 +334,7 @@ export class UI {
     this.wire(s);
     s.querySelectorAll<HTMLButtonElement>('.seg button').forEach((b) =>
       b.addEventListener('click', () => {
-        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality';
+        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'lang';
         const v = b.dataset.v!;
         b.parentElement!.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
         this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' ? v === '1' : v);

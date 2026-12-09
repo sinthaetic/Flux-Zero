@@ -31,7 +31,7 @@ const og = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" vi
   <polygon points="860,170 1010,330 860,300 710,330" fill="#dfe8ff" stroke="#19e6ff" stroke-width="5"/><polygon points="860,200 905,300 860,290 815,300" fill="#ff2bd6"/>
   <text x="70" y="270" font-family="Orb" font-weight="900" font-size="110" fill="#fff" letter-spacing="8">FLUX</text>
   <text x="70" y="390" font-family="Orb" font-weight="900" font-size="110" fill="#19e6ff" letter-spacing="8">ZERO</text>
-  <text x="74" y="450" font-family="Orb" font-weight="900" font-size="26" fill="#ff2bd6" letter-spacing="10">ANTIGRAVITATIONSRACING</text></svg>`;
+  <text x="74" y="450" font-family="Orb" font-weight="900" font-size="26" fill="#ff2bd6" letter-spacing="10">ANTI-GRAVITY RACING</text></svg>`;
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
