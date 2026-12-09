@@ -1017,6 +1017,54 @@ export class World {
       }
       cap.translate(x, baseY + h - 1.5, z);
       finish(cap, (_y, f) => green.clone().multiplyScalar(0.8 * f));
+      // träd på gräslocket: smala, oregelbundna tallar och några lövträd, olika storlek
+      const nTrees = quality === 'high' ? 3 + Math.floor(r() * (rad / 12)) : 1 + Math.floor(r() * (rad / 25));
+      for (let tI = 0; tI < Math.min(nTrees, 14); tI++) {
+        const ta = r() * Math.PI * 2;
+        const tr = Math.sqrt(r()) * topR * 0.78;
+        const tx = x + Math.cos(ta) * tr, tz = z + Math.sin(ta) * tr;
+        const ty = baseY + h - 1.5 + Math.sqrt(Math.max(0, 1 - (tr / topR) ** 2)) * topR * 0.28 - 0.3;
+        const H = 7 + r() * 9 * (0.7 + rad / 180);
+        const wT = H * (0.2 + r() * 0.08);
+        const shade = 0.55 + r() * 0.35;
+        const trunk = new THREE.CylinderGeometry(wT * 0.1, wT * 0.16, H * 0.35, 5, 1, false).toNonIndexed();
+        trunk.translate(tx, ty + H * 0.17, tz);
+        finish(trunk, (_y, f) => new THREE.Color(0x4a3526).multiplyScalar(f));
+        const treeCol = green.clone().multiplyScalar(shade);
+        treeCol.offsetHSL((r() - 0.5) * 0.04, 0, 0);
+        if (r() < 0.72) {
+          // tall: 4 överlappande, hängande våningar som smalnar av
+          const tiers = 4;
+          for (let k = 0; k < tiers; k++) {
+            const t01 = k / tiers;
+            const rk = wT * (1 - t01 * 0.62);
+            const hk = H * 0.34;
+            const y0 = ty + H * 0.16 + t01 * H * 0.68;
+            const cone = new THREE.ConeGeometry(rk, hk, 7, 1, true).toNonIndexed();
+            const pc = cone.getAttribute('position');
+            for (let v = 0; v < pc.count; v++) {
+              const vx = pc.getX(v), vy = pc.getY(v), vz = pc.getZ(v);
+              const rim = vy < 0 ? 1 : 0; // nedre kant: ojämn och hängande
+              pc.setXYZ(v, vx * (1 + jit(vx, vy, vz, 0.35) * rim), vy - rim * (0.1 + jit(vz, vx, vy, 0.25)) * hk, vz * (1 + jit(vy, vz, vx, 0.35) * rim));
+            }
+            cone.rotateY(r() * 3);
+            cone.rotateZ((r() - 0.5) * 0.12);
+            cone.translate(tx, y0 + hk / 2, tz);
+            finish(cone, (y, f) => treeCol.clone().multiplyScalar((0.75 + 0.35 * Math.min(1, Math.max(0, (y - ty) / H))) * f));
+          }
+        } else {
+          // lövträd: oregelbunden krona på kort stam
+          const crown = new THREE.IcosahedronGeometry(wT * 1.25, 1).toNonIndexed();
+          const pc = crown.getAttribute('position');
+          for (let v = 0; v < pc.count; v++) {
+            const vx = pc.getX(v), vy = pc.getY(v), vz = pc.getZ(v);
+            pc.setXYZ(v, vx + jit(vx, vy, vz, wT * 0.5), vy * 0.85 + jit(vz, vx, vy, wT * 0.4), vz + jit(vy, vz, vx, wT * 0.5));
+          }
+          crown.translate(tx, ty + H * 0.62, tz);
+          const broad = treeCol.clone().multiplyScalar(1.25);
+          finish(crown, (y, f) => broad.clone().multiplyScalar((0.8 + 0.3 * Math.min(1, Math.max(0, (y - ty) / H))) * f));
+        }
+      }
       // skum vid vattenlinjen
       const foam = new THREE.RingGeometry(rad * 0.92, rad * 1.22, 14, 1).rotateX(-Math.PI / 2);
       foam.translate(x, seaY + 0.25, z);
