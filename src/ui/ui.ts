@@ -2,6 +2,7 @@ import { LAPS } from '../config';
 import { t, LANGS } from '../strings';
 import { SHIPS, type ShipDef } from '../game/shipmodels';
 import { TRACKS } from '../game/tracks';
+import { Track, type TrackDef } from '../game/track';
 import type { ItemId } from '../game/items';
 import { fmtTime } from '../data/format';
 import type { ScoreEntry } from '../data/leaderboard';
@@ -87,6 +88,31 @@ function wordmark(): string {
       <path d="M218 35H232" stroke="#ff9a1f" stroke-width="6"/>
     </g>
   </svg>`;
+}
+
+const outlineCache = new Map<string, string>();
+/** Liten kartbild av banan (sedd ovanifrån) som SVG. */
+function trackOutline(def: TrackDef): string {
+  let svg = outlineCache.get(def.id);
+  if (svg) return svg;
+  const tr = new Track(def);
+  const N = 72;
+  const pts: Array<[number, number]> = [];
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < N; i++) {
+    const k = Math.floor((i / N) * tr.n) * 3;
+    const x = tr.pos[k], z = tr.pos[k + 2];
+    pts.push([x, z]);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+  }
+  const W = 64, H = 40, m = 4;
+  const sc = Math.min((W - 2 * m) / (x1 - x0), (H - 2 * m) / (z1 - z0));
+  const ox = (W - (x1 - x0) * sc) / 2, oy = (H - (z1 - z0) * sc) / 2;
+  const P = pts.map(([x, z]) => [ox + (x - x0) * sc, oy + (z - z0) * sc]);
+  const d = P.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('') + 'Z';
+  svg = `<svg class="tmap" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" class="g"/><path d="${d}" class="l"/><circle cx="${P[0][0].toFixed(1)}" cy="${P[0][1].toFixed(1)}" r="2.2"/></svg>`;
+  outlineCache.set(def.id, svg);
+  return svg;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -267,7 +293,7 @@ export class UI {
          <h1 class="logo">${wordmark()}</h1>
          <p class="tag">${t('tagline')}</p>
          <div class="track-pick" role="group" aria-label="${t('track')}">
-           ${TRACKS.map((k) => `<button class="tp ${k.id === trackId ? 'on' : ''}" data-track="${k.id}" aria-pressed="${k.id === trackId}"><b>${t(k.nameKey)}</b><span>${t(k.subKey)}</span></button>`).join('')}
+           ${TRACKS.map((k) => `<button class="tp ${k.id === trackId ? 'on' : ''}" data-track="${k.id}" aria-pressed="${k.id === trackId}">${trackOutline(k)}<em><b>${t(k.nameKey)}</b><span>${t(k.subKey)}</span></em></button>`).join('')}
          </div>
          <button class="btn primary big" data-act="start">${t('start')}</button>
          <div class="row">

@@ -9,6 +9,7 @@ import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
 import { ItemSystem, type ItemId } from './items';
 import { ChaseCam } from './camera';
+import { Ambient } from './ambient';
 import { Weather, type WeatherMode } from './weather';
 import { load, save } from '../storage';
 import { Streaks } from './fx';
@@ -81,6 +82,7 @@ export class Game {
   readonly cam = new ChaseCam();
   private streaks = new Streaks();
   weather!: Weather;
+  private ambient: Ambient | null = null;
   private fogTmp = new THREE.Color();
   private gloomCol = new THREE.Color(0x2c3442);
   private post: Post;
@@ -169,6 +171,9 @@ export class Game {
     setShipEnv(this.env);
     this.world.setEnv(this.env);
     this.weather.begin(this.track.def.theme, true);
+    if (this.ambient) this.scene.remove(this.ambient.group);
+    this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
+    this.scene.add(this.ambient.group);
   }
 
   private makeItems(): void {
@@ -553,6 +558,7 @@ export class Game {
     this.streaks.update(dt, this.ship.speed, this.ship.boostK);
     this.world.update(dt, this.cam.camera.position);
     this.updateWeather(dt);
+    this.ambient?.update(dt);
     this.post.render(this.scene, this.cam.camera, this.ship.boostK);
     this.onFrame(dt);
   }
@@ -563,6 +569,7 @@ export class Game {
     const s = this.ship.s;
     const inTunnel = !!tn && s > tn[0] - 8 && s < tn[1] + 8;
     const ships = this.allShips();
+    for (const sh of ships) sh.wet = w.wet;
     w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
     const th = THEMES[this.track.def.theme];
     const v = w.visible;

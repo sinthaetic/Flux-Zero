@@ -97,6 +97,8 @@ export class Ship {
   speed = 0;
   energy = 1;
   boostK = 0; // 0..1 jämnad
+  /** Blöt väg 0..1: ljuspölen blir en utsmetad reflex bakom skeppet. */
+  wet = 0;
   padBoost = 0; // sekunder kvar
   hitFlash = 0;
   steerSm = 0;
@@ -111,6 +113,7 @@ export class Ship {
   private m = new THREE.Matrix4();
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
+  private tmp3 = new THREE.Vector3();
   private euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private wasBoosting = false;
   private beamQ = new THREE.Quaternion();
@@ -570,11 +573,12 @@ export class Ship {
 
     // ljuspöl
     this.m.makeBasis(f.right, f.tan, f.up);
-    this.m.setPosition(this.tmp2.copy(f.pos).addScaledVector(f.right, this.x).addScaledVector(f.up, 0.12));
+    this.m.setPosition(this.tmp2.copy(f.pos).addScaledVector(f.right, this.x).addScaledVector(f.tan, -this.wet * 3.2).addScaledVector(f.up, 0.12));
+    this.m.scale(this.tmp3.set(1 + this.wet * 0.25, 1 + this.wet * 1.1, 1));
     this.underglow.matrix.copy(this.m);
     const mat = this.underglow.material as THREE.MeshBasicMaterial;
     mat.color.copy(col);
-    mat.opacity = 0.4 + this.boostK * 0.35;
+    mat.opacity = 0.4 + this.boostK * 0.35 + this.wet * 0.3;
     return f;
   }
 }

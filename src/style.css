@@ -242,7 +242,15 @@ button:focus:not(:focus-visible) { outline: none; }
 
 /* ---- banval i menyn ---- */
 .track-pick { display: flex; gap: 8px; flex-wrap: wrap; }
-.tp { display: grid; gap: 2px; text-align: left; padding: 0.5em 1em; min-height: 44px; color: var(--muted); background: rgba(8, 12, 32, 0.6); border: 0; box-shadow: inset 0 0 0 1.5px rgba(25, 230, 255, 0.25); clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); font-family: var(--body); }
+.tp { display: flex; align-items: center; gap: 0.7em; text-align: left; backdrop-filter: blur(6px); padding: 0.5em 1em; min-height: 44px; color: var(--muted); background: rgba(8, 12, 32, 0.6); border: 0; box-shadow: inset 0 0 0 1.5px rgba(25, 230, 255, 0.25); clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); font-family: var(--body); }
+.tp em { display: grid; gap: 2px; font-style: normal; }
+.tmap { width: 3.4em; height: auto; flex: none; overflow: visible; }
+.tmap path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.tmap .g { stroke: var(--magenta); stroke-width: 4; opacity: 0.25; filter: blur(1.5px); }
+.tmap .l { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.6; }
+.tmap circle { fill: var(--orange); }
+.tp.on .tmap .l { stroke: var(--cyan); }
+.tp.on .tmap .g { stroke: var(--cyan); opacity: 0.4; }
 .tp b { font: 700 0.85em var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #fff; }
 .tp span { font-size: 0.75em; letter-spacing: 0.06em; }
 .tp.on { box-shadow: inset 0 0 0 2px var(--cyan); background: rgba(25, 230, 255, 0.14); }
@@ -260,3 +268,7 @@ button:focus:not(:focus-visible) { outline: none; }
 .item-btn.down { filter: brightness(1.5); }
 @keyframes itemPulse { 50% { box-shadow: 0 0 40px rgba(255, 43, 214, 0.9), inset 0 0 0 2px var(--magenta); } }
 @media (prefers-reduced-motion: reduce) { .item-btn:not(:disabled) { animation: none; } }
+
+/* ---- skärmstruktur: fina scanlines över HUD och menyer ---- */
+.hud::after, .screen-host::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.5; mix-blend-mode: overlay;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 3px); }
