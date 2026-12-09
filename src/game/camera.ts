@@ -36,8 +36,8 @@ export class ChaseCam {
     // Dynamisk vy: högre grundläge (överblick), lägre och längre bak vid boost (fartkänsla),
     // högre och närmare vid broms (se skeppet och kurvan).
     this.brakeK += ((ship.braking ? 1 : 0) - this.brakeK) * Math.min(1, dt * 4);
-    const back = (cinematic ? 13 : 7.4) + bk * 2.8 - this.brakeK * 0.8;
-    const height = (cinematic ? 4.2 : 3.7) - bk * 1.1 + this.brakeK * 0.7;
+    const back = (cinematic ? 13 : 5.6) + bk * 2.6 - this.brakeK * 0.6;
+    const height = (cinematic ? 4.2 : 3.2) - bk * 0.9 + this.brakeK * 0.6;
     const lateral = ship.x * (cinematic ? 0.5 : 0.78);
     track.frameAt(ship.s - back, this.f);
     this.tmp.copy(this.f.pos).addScaledVector(this.f.right, lateral).addScaledVector(this.f.up, height);

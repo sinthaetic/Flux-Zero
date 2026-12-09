@@ -108,7 +108,7 @@ export class Ship {
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 2.2), accent);
     stripe.position.set(0, 0.19, 0.6);
     this.body.add(stripe);
-    this.body.scale.setScalar(1.3);
+    this.body.scale.setScalar(1.5);
     this.group.add(this.body);
 
     this.underglow = new THREE.Mesh(
