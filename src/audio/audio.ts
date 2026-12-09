@@ -95,10 +95,12 @@ export class AudioEngine {
     const f = 48 + speed * 70 + boost * 40;
     e.o1.frequency.setTargetAtTime(f, t, 0.05);
     e.o2.frequency.setTargetAtTime(f * 1.505, t, 0.05);
-    e.lp.frequency.setTargetAtTime(260 + speed * 900 + boost * 900, t, 0.08);
-    e.g.gain.setTargetAtTime(0.02 + Math.min(1, speed) * 0.03 + boost * 0.025, t, 0.08);
-    e.windF.frequency.setTargetAtTime(500 + speed * 2200, t, 0.1);
-    e.wind.gain.setTargetAtTime(Math.min(1.2, speed) * 0.04 + boost * 0.06, t, 0.1);
+    // mjukare och tystare: lägre filter, lägre volym, och en långsam pulsering så det inte blir ett konstant tjut
+    const pulse = 1 + 0.12 * Math.sin(t * 2.3) + 0.06 * Math.sin(t * 5.1);
+    e.lp.frequency.setTargetAtTime(200 + speed * 420 + boost * 500, t, 0.1);
+    e.g.gain.setTargetAtTime((0.008 + Math.min(1, speed) * 0.014 + boost * 0.016) * pulse, t, 0.08);
+    e.windF.frequency.setTargetAtTime(450 + speed * 1500, t, 0.12);
+    e.wind.gain.setTargetAtTime(Math.min(1.2, speed) * 0.022 + boost * 0.04, t, 0.12);
   }
 
   stopEngine(): void {
