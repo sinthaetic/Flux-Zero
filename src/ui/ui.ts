@@ -252,6 +252,7 @@ export class UI {
          <button class="btn primary big" data-act="start">${t('start')}</button>
          <div class="row">
            <button class="btn" data-act="lb">${t('leaderboard')}</button>
+           <button class="btn" data-act="share">${t('share')}</button>
            <button class="btn" data-act="help">${t('help')}</button>
            <button class="btn icon" data-act="settings" aria-label="${t('settings')}"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8.2 5.2-1.7-.3a6.8 6.8 0 0 0-.7-1.6l1-1.4-1.5-1.5-1.4 1a6.8 6.8 0 0 0-1.6-.7L13.3 7h-2.1l-.3 1.7c-.6.2-1.1.4-1.6.7l-1.4-1L6.4 9.9l1 1.4c-.3.5-.5 1-.7 1.6l-1.7.3v2.1l1.7.3c.2.6.4 1.1.7 1.6l-1 1.4 1.5 1.5 1.4-1c.5.3 1 .5 1.6.7l.3 1.7h2.1l.3-1.7c.6-.2 1.1-.4 1.6-.7l1.4 1 1.5-1.5-1-1.4c.3-.5.5-1 .7-1.6l1.7-.3Z" transform="translate(0 -3)"/></svg></button>
          </div>
