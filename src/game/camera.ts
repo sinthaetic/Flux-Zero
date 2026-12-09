@@ -12,6 +12,10 @@ export class ChaseCam {
   private look = new THREE.Vector3();
   private tmp = new THREE.Vector3();
   private rollSm = 0;
+  private back = 5;
+  private height = 3;
+  private lat = 0;
+  private lookLat = 0;
   private brakeK = 0;
   private shake = 0;
   private t = 0;
@@ -36,23 +40,29 @@ export class ChaseCam {
     // Dynamisk vy: högre grundläge (överblick), lägre och längre bak vid boost (fartkänsla),
     // högre och närmare vid broms (se skeppet och kurvan).
     this.brakeK += ((ship.braking ? 1 : 0) - this.brakeK) * Math.min(1, dt * 4);
-    const back = (cinematic ? 13 : 5.6) + bk * 2.6 - this.brakeK * 0.6;
-    const height = (cinematic ? 4.2 : 3.2) - bk * 0.9 + this.brakeK * 0.6;
-    const lateral = ship.x * (cinematic ? 0.5 : 0.78);
-    track.frameAt(ship.s - back, this.f);
-    this.tmp.copy(this.f.pos).addScaledVector(this.f.right, lateral).addScaledVector(this.f.up, height);
-    track.frameAt(ship.s + 22, this.f2);
-    const lookT = this.f2.pos.clone().addScaledVector(this.f2.right, ship.x * 0.5).addScaledVector(this.f2.up, 0.6);
-
+    const backT = (cinematic ? 13 : 8.2) + bk * 1.6 - this.brakeK * 0.4;
+    const heightT = (cinematic ? 4.2 : 3.8) - bk * 0.6 + this.brakeK * 0.5;
+    const latT = ship.x * (cinematic ? 0.5 : 0.78);
+    const lookLatT = ship.x * 0.5;
     if (!this.init) {
-      this.pos.copy(this.tmp);
-      this.look.copy(lookT);
+      this.back = backT;
+      this.height = heightT;
+      this.lat = latT;
+      this.lookLat = lookLatT;
       this.init = true;
     } else {
-      const a = 1 - Math.exp(-dt * 14);
-      this.pos.lerp(this.tmp, a);
-      this.look.lerp(lookT, 1 - Math.exp(-dt * 10));
+      // Mjukning bara på avstånd/höjd/sidoläge (i bandriktning) – aldrig på positionen längs banan,
+      // annars släpar kameran efter och avståndet växer med farten.
+      const k = (r: number) => 1 - Math.exp(-dt * r);
+      this.back += (backT - this.back) * k(4);
+      this.height += (heightT - this.height) * k(5);
+      this.lat += (latT - this.lat) * k(10);
+      this.lookLat += (lookLatT - this.lookLat) * k(8);
     }
+    track.frameAt(ship.s - this.back, this.f);
+    this.pos.copy(this.f.pos).addScaledVector(this.f.right, this.lat).addScaledVector(this.f.up, this.height);
+    track.frameAt(ship.s + 18, this.f2);
+    this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5);
 
     const cam = this.camera;
     cam.position.copy(this.pos);

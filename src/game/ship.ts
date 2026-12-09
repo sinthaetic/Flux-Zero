@@ -243,7 +243,7 @@ export class Ship {
     this.group.quaternion.copy(this.q);
 
     // motorflamma
-    const len = 1.2 + (this.speed / BASE_SPEED) * 1.3 + this.boostK * 3.2 + Math.sin(this.t * 40) * 0.15;
+    const len = 1.2 + (this.speed / BASE_SPEED) * 1.3 + this.boostK * 1.6 + Math.sin(this.t * 40) * 0.15;
     const col = this.flameMat.color;
     col.setHex(0x19e6ff).lerp(new THREE.Color(0xff8a1f), this.boostK);
     if (this.braking) col.setHex(0xff2b4a);
