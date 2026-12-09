@@ -263,7 +263,7 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
 }
 
 /** Modeller byggda i Blender (tools/blender) som ersätter de kodade skeppen när de laddats. */
-const GLB_IDS: ShipId[] = ['vektor'];
+const GLB_IDS: ShipId[] = []; // Blender-modeller avstängda tills en design godkänts
 const glbScenes = new Map<string, THREE.Object3D>();
 export async function loadShipGlbs(base: string): Promise<boolean> {
   const loader = new GLTFLoader();
