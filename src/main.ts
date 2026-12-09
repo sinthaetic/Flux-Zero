@@ -68,7 +68,7 @@ const settingsState = (): SettingsState => ({
   music: audio.musicOn,
   sfx: audio.sfxOn,
   invert: input.invert,
-  control: input.mode,
+  control: controlPref === 'buttons' || !isTouch ? 'buttons' : 'tilt',
   tiltAvailable: isTouch,
   sens: input.sensitivity,
   quality,
@@ -166,6 +166,13 @@ const actions: Actions = {
         controlPref = v as ControlMode;
         save('control', controlPref);
         applyControlMode();
+        if (controlPref !== 'buttons' && isTouch && !input.gyroOk) {
+          // klick = användargest, så iOS kan fråga om tillstånd direkt
+          void input.requestGyro().then((r) => {
+            applyControlMode();
+            if (r !== 'granted') ui.toast(r === 'denied' ? t('gyroDenied') : t('gyroMissing'));
+          });
+        }
         break;
       case 'ship':
         shipId = v as ShipId;

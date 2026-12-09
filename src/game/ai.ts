@@ -1,5 +1,5 @@
 import { Track } from './track';
-import { Ship, BASE_SPEED } from './ship';
+import { Ship, BASE_SPEED, CENT_K } from './ship';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -116,12 +116,12 @@ export class AiDriver {
     const SIDE = track.halfAt(me.s + 25) - 3.5;
     target = Math.max(-SIDE - (SIDE > 6 ? 2 : 0), Math.min(SIDE + (SIDE > 6 ? 2 : 0), target));
     // hål i vägen: håll dig på hela halvan
-    const hole = track.holeAhead(me.s, 220);
+    const hole = track.holeAhead(me.s, 380);
     if (hole) target = -hole.side * 6.5;
 
     // styrning: önskad sidohastighet + kompensation för centrifugalkraft
     const k = track.curvatureAt(me.s + me.speed * 0.25);
-    const cent = (k * me.speed * me.speed * 0.13 * 0.18) / me.gripK;
+    const cent = (k * me.speed * me.speed * CENT_K) / me.gripK;
     const latMax = (17 + me.speed * 0.02) * me.handlingK;
     const vxDes = Math.max(-11, Math.min(11, (target - me.x) * 1.3));
     const steer = Math.max(-1, Math.min(1, (vxDes + cent) / latMax));

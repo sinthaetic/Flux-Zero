@@ -37,6 +37,9 @@ export class Input {
       this.keys.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    // Android/Chrome kräver ingen tillåtelse: börja lyssna direkt så att lutning är känd redan före Start.
+    const DOE = (typeof DeviceOrientationEvent !== 'undefined' ? DeviceOrientationEvent : null) as unknown as IOSDeviceOrientation | null;
+    if (DOE && typeof DOE.requestPermission !== 'function') this.listen();
     window.addEventListener('blur', () => this.keys.clear());
   }
 
@@ -52,20 +55,22 @@ export class Input {
         return 'denied';
       }
     }
-    if (!this.listening) {
-      this.listening = true;
-      window.addEventListener('deviceorientation', (e) => this.onOrient(e));
-    }
+    this.listen();
     // Vänta på första giltiga händelsen (datorer skickar null-värden).
     const t0 = performance.now();
-    while (!this.haveAngle && performance.now() - t0 < 900) await new Promise((r) => setTimeout(r, 50));
-    this.gyroOk = this.haveAngle;
+    while (!this.gyroOk && performance.now() - t0 < 2000) await new Promise((r) => setTimeout(r, 50));
     return this.gyroOk ? 'granted' : 'unavailable';
   }
   private listening = false;
+  private listen(): void {
+    if (this.listening) return;
+    this.listening = true;
+    window.addEventListener('deviceorientation', (e) => this.onOrient(e));
+  }
 
   private onOrient(e: DeviceOrientationEvent): void {
     if (e.beta === null || e.gamma === null) return;
+    this.gyroOk = true; // riktiga sensorvärden finns (även om telefonen råkar ligga plant just nu)
     const b = (e.beta * Math.PI) / 180;
     const g = (e.gamma * Math.PI) / 180;
     // Jordens "upp" uttryckt i enhetens axlar

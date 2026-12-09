@@ -9,6 +9,8 @@ const BOOST_COL = new THREE.Color(0xff8a1f);
 const HOVER = 1.1;
 const KO_TIME = 1.5;
 const KICK_DECAY = 2.6;
+/** Hur hårt kurvor trycker skeppet utåt (spelaren måste styra emot). */
+export const CENT_K = 0.13 * 0.3;
 /** Minsta fart för att klara ett hopp. */
 export const GAP_MIN = 90;
 
@@ -292,8 +294,8 @@ export class Ship {
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
     const grip = braking ? 1.35 : 1; // broms ger bättre grepp i kurvor
     const latMax = (17 + this.speed * 0.02) * grip * this.handlingK;
-    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * 0.13 * 0.18) / (grip * this.gripK);
-    this.vx += (tvx - this.vx) * Math.min(1, dt * 6.5);
+    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK);
+    this.vx += (tvx - this.vx) * Math.min(1, dt * 5.2);
     this.x += (this.vx + this.kick) * dt;
     this.kick *= Math.exp(-dt * KICK_DECAY);
     this.hitCd = Math.max(0, this.hitCd - dt);
