@@ -12,7 +12,7 @@ interface EnvPal {
 }
 
 const PALS: Record<Theme, EnvPal> = {
-  night: { top: 0x070320, mid: 0x2a0c58, hor: 0xff2bd6, bot: 0x04020c, panels: [0x19e6ff, 0xff2bd6, 0xb6ff2a], sun: null, k: 5 },
+  night: { top: 0x0a0a1c, mid: 0x2a1858, hor: 0x8a3a9a, bot: 0x06060e, panels: [0xffffff, 0x19e6ff, 0xffffff, 0xff2bd6], sun: null, k: 5 },
   day: { top: 0x2f78d8, mid: 0x8cc8ff, hor: 0xe8f4ff, bot: 0x1f6a98, panels: [0xffffff, 0xcfe8ff], sun: 0xfff0c0, k: 6 },
   dusk: { top: 0x1c0d42, mid: 0xb33468, hor: 0xffa24a, bot: 0x160a14, panels: [0xffb060, 0xffe0b0, 0xff4a8a], sun: 0xffc070, k: 5 },
 };

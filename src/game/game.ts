@@ -51,13 +51,13 @@ export interface Racer {
 }
 
 const LIVERIES: Array<Partial<ShipDef> & { number: string }> = [
-  { base: '#e8eef8', stripe: '#ff3b2e', stripe2: '#16181f', accent: 0xff3b2e, glow: 0xff6a4a, number: '02' },
-  { base: '#ffd23a', stripe: '#16181f', stripe2: '#ff2bd6', accent: 0xffd23a, glow: 0xffd23a, number: '11' },
-  { base: '#3a7bff', stripe: '#e8f0ff', stripe2: '#19e6ff', accent: 0x19e6ff, glow: 0x6ab4ff, number: '19' },
-  { base: '#16181f', stripe: '#b6ff2a', stripe2: '#e8f0ff', accent: 0xb6ff2a, glow: 0xb6ff2a, number: '31' },
-  { base: '#8f4bff', stripe: '#e8f0ff', stripe2: '#ff9a1f', accent: 0xff9a1f, glow: 0xb48bff, number: '44' },
-  { base: '#ff6a00', stripe: '#16181f', stripe2: '#e8f0ff', accent: 0xe8f0ff, glow: 0xff9a40, number: '57' },
-  { base: '#19c9a0', stripe: '#0f2a22', stripe2: '#ffffff', accent: 0xffffff, glow: 0x6affd0, number: '69' },
+  { base: '#dcdad2', stripe: '#ff3b2e', stripe2: '#3a3d44', accent: 0xff3b2e, glow: 0xff6a4a, number: '02' },
+  { base: '#b9a77a', stripe: '#222429', stripe2: '#ffc21a', accent: 0xffc21a, glow: 0xffd23a, number: '11' },
+  { base: '#4a5568', stripe: '#19e6ff', stripe2: '#c9ccd4', accent: 0x19e6ff, glow: 0x6ab4ff, number: '19' },
+  { base: '#22242a', stripe: '#b6ff2a', stripe2: '#8a8f99', accent: 0xb6ff2a, glow: 0xb6ff2a, number: '31' },
+  { base: '#7c7388', stripe: '#ff9a1f', stripe2: '#d9d7cf', accent: 0xff9a1f, glow: 0xb48bff, number: '44' },
+  { base: '#c4c2b8', stripe: '#ff6a00', stripe2: '#2a2c31', accent: 0xff6a00, glow: 0xff9a40, number: '57' },
+  { base: '#5f7a6e', stripe: '#e8f0e0', stripe2: '#ff4a8a', accent: 0xff4a8a, glow: 0x6affd0, number: '69' },
 ];
 
 export class Game {

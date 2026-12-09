@@ -159,6 +159,42 @@ def cyl(name, r1, r2, length, x, y, z, material, verts=24):
     return ob
 
 
+def tube(name, pts, r, material, seg=8):
+    """Slang längs en jämn kurva genom pts (spelets koordinater)."""
+    from mathutils import Vector as V
+    cur = [V((x, -z, y)) for x, y, z in pts]
+    # Catmull-Rom-sampling
+    samples = []
+    for i in range(len(cur) - 1):
+        p0 = cur[max(i - 1, 0)]; p1 = cur[i]; p2 = cur[i + 1]; p3 = cur[min(i + 2, len(cur) - 1)]
+        for t in [k / 10 for k in range(10)]:
+            t2, t3 = t * t, t * t * t
+            samples.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3))
+    samples.append(cur[-1])
+    bm = bmesh.new()
+    rings = []
+    for i, c in enumerate(samples):
+        d = (samples[min(i + 1, len(samples) - 1)] - samples[max(i - 1, 0)]).normalized()
+        a = d.cross(V((0, 0, 1)))
+        if a.length < 1e-4:
+            a = d.cross(V((1, 0, 0)))
+        a.normalize()
+        b2 = d.cross(a)
+        rings.append([bm.verts.new(c + (a * math.cos(k / seg * math.tau) + b2 * math.sin(k / seg * math.tau)) * r) for k in range(seg)])
+    for i in range(len(rings) - 1):
+        for k in range(seg):
+            bm.faces.new((rings[i][k], rings[i][(k + 1) % seg], rings[i + 1][(k + 1) % seg], rings[i + 1][k]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(ob)
+    me.materials.append(material)
+    for p in me.polygons:
+        p.use_smooth = True
+    return ob
+
+
 def build(sid, out):
     P = SHIPS[sid]
     w, L, pw, px, fs, N = P['w'], P['L'], P['pw'], P['podX'], P['fin'], P['N']
@@ -169,6 +205,9 @@ def build(sid, out):
     glass = mat('glass', (0.01, 0.04, 0.1), 1.0, 0.05)
     accent = mat('accent', (1.0, 0.17, 0.84), 0.0, 0.5, emit=(1.0, 0.17, 0.84), emit_k=3.0)
     glow = mat('glow', (0.1, 0.9, 1.0), 0.0, 0.5, emit=(0.1, 0.9, 1.0), emit_k=6.0)
+    fin_m = mat('fin', (0.1, 0.9, 1.0), 0.35, 0.5)
+    hose_dark = mat('hose', (0.08, 0.08, 0.1), 0.2, 0.7)
+    hose_acc = mat('hoseacc', (0.85, 0.4, 0.1), 0.1, 0.6)
     objs = []
 
     # skrov
@@ -209,6 +248,14 @@ def build(sid, out):
             objs.append(box('vent', pw * 1.15, 0.025, 0.07, x, 0.6, (-1.1 + k * 0.17) * L, dark))
             objs.append(box('vent', pw * 1.0, 0.025, 0.07, x, 0.6, (1.0 + k * 0.2) * L, dark))
         objs.append(box('lamp', 0.07, 0.07, 0.1, x, 0.3, -1.85 * L, accent))
+        # bränsletank och metallband
+        objs.append(cyl('tank', pw * 0.42, pw * 0.42, 1.2 * L, x + s * pw * 1.18, 0.36, 1.25 * L, paint, 18))
+        for dz in (-0.55, 0.55):
+            objs.append(cyl('band', pw * 0.46, pw * 0.46, 0.08, x + s * pw * 1.18, 0.36, (1.25 + dz) * L, trim, 18))
+        # slangar från skrov till podd
+        x0, x1 = s * 0.62 * w, x - s * pw * 0.92
+        for zz, m in ((0.15, hose_acc), (0.65, hose_dark)):
+            objs.append(tube('hose', [(x0, 0.32, zz), ((x0 + x1) / 2, 0.64, zz + 0.08), (x1, 0.38, zz + 0.2)], 0.038, m, 8))
         objs.append(box('rail', 0.05, 0.09, 1.1 * L, x + s * pw * 0.98, 0.34, 0.2 * L, trim))
         # fena
         shape = [(x + s * pw * 0.3, 0.9 * L), (x + s * pw * 0.3, 2.4 * L), (x + s * pw * 0.3, 2.5 * L)]
@@ -222,7 +269,7 @@ def build(sid, out):
         me = bpy.data.meshes.new('fin'); bm.to_mesh(me); bm.free()
         ob = bpy.data.objects.new('fin', me)
         bpy.context.collection.objects.link(ob)
-        me.materials.append(accent)
+        me.materials.append(fin_m)
         objs.append(ob)
         e = bpy.data.objects.new('engine_%d' % (1 if s > 0 else 0), None)
         e.location = (x, -2.85 * L, 0.24)
@@ -238,6 +285,9 @@ def build(sid, out):
     for s in (-1, 1):
         objs.append(cyl('stack', 0.06, 0.07, 0.32, s * 0.16 * w, 0.62, 1.35, trim, 12))
         objs.append(box('canopy_rail', 0.03, 0.05, 1.5, s * 0.3 * w, 0.46, -0.1, trim))
+    for ax, az, h in ((0.28 * w, 1.55, 0.95), (-0.2 * w, 1.75, 0.65)):
+        objs.append(cyl('antenna', 0.012, 0.02, h, ax, 0.55 + h / 2, az, trim, 6))
+        objs.append(box('antenna_tip', 0.05, 0.05, 0.05, ax, 0.55 + h, az, accent))
     objs.append(box('nose_strip', 0.05, 0.05, 1.6, 0, 0.43, -1.6, accent))
 
     bpy.ops.object.select_all(action='DESELECT')
