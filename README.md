@@ -39,7 +39,7 @@ Tips: lägg till på hemskärmen (iPhone: Dela → Lägg till på hemskärmen ·
 ```
 src/strings.ts        All UI-text (engelska + svenska, auto efter telefonens språk). Lägg till språk här.
 src/main.ts           Flöde: meny → kalibrering → nedräkning → race → resultat
-src/game/track.ts     Bana (spline + ramar + bankning)      tracks.ts banor som data (Neonstaden, Solkusten)   world.ts  väg, väggar, stad/kust, tunnel, bågar, plattor
+src/game/track.ts     Bana (spline + ramar + bankning)      tracks.ts banor som data (Neonstaden, Solkusten, Glödklyftan, Kromspiran)   world.ts  väg, väggar, stad/kust, tunnel, bågar, plattor
 src/game/ship.ts      Skeppsfysik + modell                  camera.ts följ-kamera, FOV, skak     fx.ts ljusstreck   post.ts bloom + aberration + vinjett (av på Grafik: Låg, stängs av automatiskt om bildrutorna blir långsamma)
 src/input.ts          Lutning (iOS-tillstånd, kalibrering), knappar, tangentbord
 src/audio/audio.ts    Motorljud + effekter (Web Audio)      music.ts  mp3 med crossfade
@@ -90,3 +90,5 @@ Obs: öppen insättning går att fuska med – lägg valideringen i en Edge Func
 
 ## Förgreningar (vägval)
 `TrackDef.forks` ger en bana en sidoväg: en egen öppen `Track` mellan två punkter på huvudbanan. Skepp byter väg vid avfarten (`Game.stepShip`) beroende på sidoläge (`x`), `ship.fork` pekar då på sidovägen och `s`/`x` är lokala; `ship.prog` ger normaliserat framsteg för placering, varvlinje och gummiband. Huvudvägens ena halva tas bort (hål) en bit efter delningen/före anslutningen. Neon City: huvudvägen störtdyker ned i dalen (längre, två boostplattor), sidovägen är en smal bro rakt över med hopp (kortare, plattor vid inkörning och efter det smala partiet). Föremål (missil/mina/puls) fungerar inte på sidovägar ännu.
+
+`ForkDef.mainKey/sideKey/sideHigh` styr banderoll och pilar på skyltarna, så varje vägval kan ha egna namn. **Kromspiran** (`cyber`, temat `cyber`: teal/amber, nästan alltid regn) är nattbanan med en korkskruv runt ett torn (`TrackDef.spire`), hopp, hål, en rullning och två vägval: Skybron/Schaktet (dyk vs bro) och Underfarten/Överfarten (rak lågväg med hopp vs puckel).

@@ -63,9 +63,9 @@ function turtle() {
   return api;
 }
 
-const SCALE = { neon: 1.6 };
+const SCALE = { neon: 1.6, cyber: 1.45 };
 
-type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[] };
+type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[]; spire?: [number, number] };
 
 /** Rak bro mellan två punkter (för en sidoväg som går över dalen): sidoförskjutning håller sig vid kanten och tonar ut. */
 function bridge(pa: P, pb: P, side: 1 | -1, x0: number, taper: number, step = 40): { control: P[]; n: number } {
@@ -259,14 +259,77 @@ function duskControl(): Built {
   };
 }
 
+/** Kromspiran: regnig megastad med en korkskruv runt ett torn, hopp, hål och två vägval. */
+function cyberControl(): Built {
+  const t = turtle();
+  t.fwd(420)
+    .jump(80, 'j1')
+    .fwd(90)
+    .turn(1, 90, 95)
+    .mark('r1a')
+    .fwd(550)
+    .mark('r1b')
+    .turn(-1, 50, 120)
+    .turn(1, 50, 120)
+    .fwd(40)
+    .turn(1, 90, 80, 8)
+    .fwd(120)
+    .narrowFrom('n1')
+    .fwd(150)
+    .mark('n1b')
+    .fwd(230)
+    .mark('sp0')
+    .turn(1, 360, 78, 95)
+    .mark('sp1')
+    .fwd(130)
+    .mark('f1a')
+    .fwd(170, -120)
+    .fwd(90)
+    .fwd(300, 120)
+    .mark('f1b')
+    .turn(1, 90, 85)
+    .fwd(105, -10)
+    .hole(140, 'h1')
+    .fwd(60)
+    .mark('f2a')
+    .fwd(170, 120)
+    .fwd(60)
+    .fwd(170, -120)
+    .mark('f2b')
+    .fwd(75, -60)
+    .turn(1, 90, 85, -33)
+    .fwd(269.3)
+    .jump(80, 'j2')
+    .fwd(150);
+  const r = t.end();
+  const m = r.marks;
+  const sideRoute = (a: number, b: number, cut: number, mainKey: 'routeShaft' | 'routeOver', sideKey: 'routeSky' | 'routeUnder', sideHigh: boolean, hole: number): ForkDef => {
+    const br = bridge(r.pts[a], r.pts[b], 1, 6.5 / SCALE.cyber, 70 / SCALE.cyber);
+    const ja = Math.round(br.n * cut);
+    return { a, b, side: 1, control: br.control, jumps: [[ja, ja + 2]], narrows: [[ja + 3, Math.min(br.n, ja + 7), 0.62]], hole, x0: 6.5, taper: 70, mainKey, sideKey, sideHigh };
+  };
+  return {
+    control: r.pts.slice(0, -1),
+    jumps: [[m.j1a, m.j1b], [m.j2a, m.j2b]],
+    holes: [[m.h1a, m.h1b, -1]],
+    narrows: [[m.n1a, m.n1b, 0.62]],
+    skips: [],
+    rolls: [[m.r1a, m.r1b, Math.PI * 2]],
+    spire: [m.sp0, m.sp1],
+    forks: [sideRoute(m.f1a, m.f1b, 0.44, 'routeShaft', 'routeSky', true, 55), sideRoute(m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false, 55)],
+  };
+}
+
 const DUSK = duskControl();
 const NEON = neonControl();
+const CYBER = cyberControl();
 const SUN = sunControl();
 
 export const TRACKS: TrackDef[] = [
   { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips, rolls: NEON.rolls, forks: NEON.forks },
   { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes, narrows: SUN.narrows, skips: SUN.skips },
   { id: 'dusk', nameKey: 'trackDusk', subKey: 'trackDuskSub', theme: 'dusk', scale: 1.7, control: DUSK.control, tunnel: DUSK.tunnel, jumps: DUSK.jumps, holes: DUSK.holes, narrows: DUSK.narrows, skips: DUSK.skips, rolls: DUSK.rolls },
+  { id: 'cyber', nameKey: 'trackCyber', subKey: 'trackCyberSub', theme: 'cyber', scale: 1.45, control: CYBER.control, jumps: CYBER.jumps, holes: CYBER.holes, narrows: CYBER.narrows, skips: CYBER.skips, rolls: CYBER.rolls, forks: CYBER.forks, spire: CYBER.spire },
 ];
 
 export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

@@ -2,13 +2,17 @@ import * as THREE from 'three';
 
 export const TRACK_WIDTH = 26;
 const SAMPLES = 2000;
-export type TrackId = 'neon' | 'sun' | 'dusk';
-export type Theme = 'night' | 'day' | 'dusk';
+import type { StringKey } from '../strings';
+
+export type TrackId = 'neon' | 'sun' | 'dusk' | 'cyber';
+export type Theme = 'night' | 'day' | 'dusk' | 'cyber';
+/** Stadsteman (mörkt, lysande skyltar) – resten är utomhusmiljöer med kust/himmel. */
+export const isNight = (t: Theme): boolean => t === 'night' || t === 'cyber';
 
 export interface TrackDef {
   id: TrackId;
-  nameKey: 'trackNeon' | 'trackSun' | 'trackDusk';
-  subKey: 'trackNeonSub' | 'trackSunSub' | 'trackDuskSub';
+  nameKey: StringKey;
+  subKey: StringKey;
   theme: Theme;
   /** Skala hela banan (ger varvtid ≈ 45–50 s i grundfart). */
   scale: number;
@@ -32,6 +36,8 @@ export interface TrackDef {
   taper?: [number, number];
   /** Förgreningar: sidovägar som lämnar och ansluter till huvudbanan. */
   forks?: ForkDef[];
+  /** Landmärke: kontrollpunkter [a, b] som varvar runt ett torn (spiralen) – tornet byggs i mitten. */
+  spire?: [number, number];
 }
 
 export interface ForkDef {
@@ -51,6 +57,11 @@ export interface ForkDef {
   x0?: number;
   /** Längd (enheter) där sidovägen växer från halv till hel bredd. */
   taper?: number;
+  /** Texter (nycklar) för huvudvägen/sidovägen i banderollen vid vägval. */
+  mainKey?: StringKey;
+  sideKey?: StringKey;
+  /** Sidovägen går högre än huvudvägen (standard) – styr pilarnas riktning på skyltarna. */
+  sideHigh?: boolean;
 }
 
 export interface Fork {
@@ -60,6 +71,9 @@ export interface Fork {
   x0: number;
   hole: number;
   track: Track;
+  mainKey: StringKey;
+  sideKey: StringKey;
+  sideHigh: boolean;
 }
 
 export interface Roll {
@@ -267,7 +281,7 @@ export class Track {
         narrows: fk.narrows,
       });
       this.holes.push({ s0: sa, s1: sa + hole, side: fk.side }, { s0: sb - hole, s1: sb, side: fk.side });
-      this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch });
+      this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true });
     }
   }
 

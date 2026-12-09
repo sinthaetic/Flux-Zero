@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Track, TRACK_WIDTH, SKIP_X, makeFrame, type Theme, type Fork } from './track';
+import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
 
 export const WALL_H = 2.6;
 export const FOG_COLOR = 0x050818;
@@ -18,6 +18,7 @@ export interface ThemeCfg {
 }
 export const THEMES: Record<Theme, ThemeCfg> = {
   night: { fog: FOG_COLOR, near: 60, far: 950, hemiSky: 0x8aa8ff, hemiGround: 0x301050, hemiI: 1.6, sun: 0xff7ad9, sunI: 1.4, sunPos: [-0.4, 0.8, 0.5] },
+  cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
   dusk: { fog: 0x9a4458, near: 140, far: 1800, hemiSky: 0xffb48a, hemiGround: 0x502040, hemiI: 1.6, sun: 0xffa050, sunI: 1.7, sunPos: [-0.6, 0.28, 0.4] },
   day: { fog: 0xbcdcf4, near: 160, far: 2100, hemiSky: 0xd8ecff, hemiGround: 0x9a7a55, hemiI: 1.9, sun: 0xfff0d0, sunI: 2.1, sunPos: [-0.5, 0.7, 0.45] },
 };
@@ -118,13 +119,13 @@ function roadTexture(): THREE.CanvasTexture {
 
 /** Asfalt/betong: skiftande rutor, fogar, hjulspår, oljefläckar och korn. Returnerar färg, råhet och relief. */
 function asphaltSet(theme: Theme): { map: THREE.CanvasTexture; rough: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
-  const night = theme === 'night';
-  const base = night ? [26, 30, 52] : theme === 'dusk' ? [70, 56, 66] : [78, 82, 96];
-  let seed = night ? 11 : 23;
+  const night = isNight(theme);
+  const base = theme === 'cyber' ? [22, 36, 42] : night ? [26, 30, 52] : theme === 'dusk' ? [70, 56, 66] : [78, 82, 96];
+  let seed = theme === 'cyber' ? 17 : night ? 11 : 23;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const draw = (kind: 'map' | 'rough' | 'bump') => (g: CanvasRenderingContext2D) => {
     const W = 512;
-    seed = night ? 11 : 23;
+    seed = theme === 'cyber' ? 17 : night ? 11 : 23;
     // helyta
     g.fillStyle = kind === 'map' ? `rgb(${base[0]},${base[1]},${base[2]})` : kind === 'rough' ? 'rgb(150,150,150)' : 'rgb(128,128,128)';
     g.fillRect(0, 0, W, W);
@@ -443,9 +444,22 @@ function checkerTexture(): THREE.CanvasTexture {
   });
 }
 
-function skyTexture(): THREE.CanvasTexture {
+function skyTexture(cy = false): THREE.CanvasTexture {
   return canvasTex(8, 512, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 512);
+    if (cy) {
+      grad.addColorStop(0, '#010609');
+      grad.addColorStop(0.35, '#04141c');
+      grad.addColorStop(0.46, '#0c3844');
+      grad.addColorStop(0.495, '#8a4a22');
+      grad.addColorStop(0.5, '#ffa030');
+      grad.addColorStop(0.505, '#0a1a1c');
+      grad.addColorStop(0.6, '#04100f');
+      grad.addColorStop(1, '#02080a');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 8, 512);
+      return;
+    }
     grad.addColorStop(0, '#01020a');
     grad.addColorStop(0.35, '#060a24');
     grad.addColorStop(0.46, '#1a1048');
@@ -507,7 +521,8 @@ export class World {
   constructor(readonly track: Track, quality: 'high' | 'low') {
     const g = this.group;
     const theme = (this.theme = track.def.theme);
-    const day = theme !== 'night';
+    const day = !isNight(theme);
+    const cy = theme === 'cyber';
     const pal = PAL[theme === 'dusk' ? 'dusk' : 'day'];
     const L = track.length;
     const n = track.n;
@@ -604,8 +619,8 @@ export class World {
     const wtl = wallTexture();
     const wtr = wallTexture();
     this.wallTex.push([wtl, wtr]);
-    mkWall(wallL, day ? pal.barL : 0xff2bd6, wtl);
-    mkWall(wallR, day ? pal.barR : 0x19e6ff, wtr);
+    mkWall(wallL, day ? pal.barL : cy ? 0xff7a1a : 0xff2bd6, wtl);
+    mkWall(wallR, day ? pal.barR : cy ? 0x2affd0 : 0x19e6ff, wtr);
 
     // --- solida skyddsbarriärer (jersey-profil) längs kanterna ---
     {
@@ -696,7 +711,7 @@ export class World {
     const ARCH_STEP = 60;
     const archCount = Math.floor(n / ARCH_STEP);
     const arches = new THREE.InstancedMesh(archGeo, new THREE.MeshBasicMaterial(), archCount);
-    const palette = (day ? pal.arch : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a]).map((c) => new THREE.Color(c));
+    const palette = (day ? pal.arch : cy ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0xffd36a] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a]).map((c) => new THREE.Color(c));
     const m4 = new THREE.Matrix4();
     for (let a = 0; a < archCount; a++) {
       const s = (a * ARCH_STEP + 30) * track.ds;
@@ -789,8 +804,8 @@ export class World {
         return new THREE.CanvasTexture(c);
       };
       const signMat = (up: boolean, color: string) => new THREE.MeshBasicMaterial({ map: chev(up, color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-      const lowMat = signMat(false, '#ff9a1f');
-      const highMat = signMat(true, '#19e6ff');
+      const lowMat = signMat(!fk.sideHigh, '#ff9a1f');
+      const highMat = signMat(fk.sideHigh, '#19e6ff');
       const signGeo = new THREE.PlaneGeometry(10, 6.2);
       const mk = (sOff: number, left: THREE.Material, right: THREE.Material, color: number) => {
         track.frameAt(fk.sa + sOff, f);
@@ -831,7 +846,7 @@ export class World {
     }
 
     // --- varningsmarkörer: hoppkanter och hål ---
-    const stripMat = new THREE.MeshBasicMaterial({ color: day ? pal.accent : 0xff9a1f, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    const stripMat = new THREE.MeshBasicMaterial({ color: day ? pal.accent : cy ? 0x2affd0 : 0xff9a1f, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     const addStrip = (s: number, cx: number, w: number, d: number) => {
       track.frameAt(s, f);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), stripMat);
@@ -843,7 +858,7 @@ export class World {
       for (const s of [gp.s0 - 1, gp.s1 + 1]) {
         addStrip(s, 0, TRACK_WIDTH, 1.6);
         track.frameAt(s, f);
-        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: day ? pal.accent : 0xff9a1f }));
+        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: day ? pal.accent : cy ? 0x2affd0 : 0xff9a1f }));
         gate.matrixAutoUpdate = false;
         gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
         g.add(gate);
@@ -955,9 +970,10 @@ export class World {
 
     // --- stad ---
     g.add(this.buildCity(track, quality === 'high' ? 560 : 320));
+    if (track.def.spire) this.buildSpire(track);
 
     // --- himmel ---
-    const skyMat = new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false });
+    const skyMat = new THREE.MeshBasicMaterial({ map: skyTexture(cy), side: THREE.BackSide, fog: false, depthWrite: false });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 24, 16), skyMat);
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
@@ -1191,6 +1207,53 @@ export class World {
   }
 
   /** Tunnel: valv av mörk betong med lysremsor och portaler. */
+  /** Spiraltornet: ett högt, ljusprydt torn mitt i korkskruven (banan varvar upp runt det). */
+  private spireLamp?: THREE.Mesh;
+  private buildSpire(track: Track): void {
+    const [a, b] = track.def.spire!;
+    const sc = track.def.scale;
+    const pts = track.def.control.slice(a, b + 1);
+    const cx = (pts.reduce((m, p) => m + p[0], 0) / pts.length) * sc;
+    const cz = (pts.reduce((m, p) => m + p[2], 0) / pts.length) * sc;
+    const y0 = Math.min(...pts.map((p) => p[1])) * sc;
+    const y1 = Math.max(...pts.map((p) => p[1])) * sc;
+    const bottom = y0 - 420;
+    const top = y1 + 150;
+    const H = top - bottom;
+    const g = this.group;
+    const rBot = 46, rTop = 24;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, H, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x07161a }));
+    body.position.set(cx, bottom + H / 2, cz);
+    g.add(body);
+    const rAt = (y: number) => rBot + (rTop - rBot) * ((y - bottom) / H);
+    const teal = new THREE.MeshBasicMaterial({ color: 0x2affd0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+    const amber = new THREE.MeshBasicMaterial({ color: 0xff7a1a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+    const mag = new THREE.MeshBasicMaterial({ color: 0xff2bd6, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+    let k = 0;
+    for (let y = bottom + 30; y < top; y += 38, k++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(rAt(y) + 0.8, 0.9, 6, 40), k % 4 === 0 ? amber : teal);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(cx, y, cz);
+      g.add(ring);
+    }
+    // lodräta ljusband
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.3;
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.4, H, 1.4), i % 2 ? mag : teal);
+      const rm = rAt(bottom + H / 2);
+      strip.position.set(cx + Math.cos(ang) * (rm + 0.4), bottom + H / 2, cz + Math.sin(ang) * (rm + 0.4));
+      g.add(strip);
+    }
+    // antenn med varningsljus
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.6, 150, 6), new THREE.MeshBasicMaterial({ color: 0x1a2a2e }));
+    ant.position.set(cx, top + 75, cz);
+    g.add(ant);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(4.5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2b3a }));
+    lamp.position.set(cx, top + 152, cz);
+    g.add(lamp);
+    this.spireLamp = lamp;
+  }
+
   private buildTunnel(track: Track): void {
     const [s0, s1] = track.tunnel!;
     const g = this.group;
@@ -1299,7 +1362,7 @@ export class World {
   private buildCity(track: Track, count: number): THREE.Mesh {
     const r = rng(1234);
     const parts: THREE.BufferGeometry[] = [];
-    const tint = [0x19e6ff, 0xff2bd6, 0xff9a1f, 0x7a5cff, 0xb6ff2a, 0x3a7bff].map((c) => new THREE.Color(c));
+    const tint = (this.theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0x19e6ff, 0xffd36a, 0x7a5cff] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0x7a5cff, 0xb6ff2a, 0x3a7bff]).map((c) => new THREE.Color(c));
     const beacons: number[] = [];
     const sx: number[] = [], sz: number[] = [], sy: number[] = [];
     for (let i = 0; i < track.n; i += 3) {
@@ -1371,6 +1434,7 @@ export class World {
       r.offset.x -= dt * 0.6;
     }
     (this.beacons.material as THREE.PointsMaterial).opacity = 0.55 + 0.45 * Math.sin(this.t * 3);
+    if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
     this.t += dt;
   }
 }

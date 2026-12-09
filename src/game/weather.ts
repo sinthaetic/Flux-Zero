@@ -6,6 +6,7 @@ export type WeatherMode = 'auto' | 'off' | 'rain';
 /** Hur ofta och hur hårt det regnar på respektive miljö. */
 const PROFILE: Record<Theme, { chance: number; max: number; storm: number }> = {
   night: { chance: 0.75, max: 1, storm: 0.55 },
+  cyber: { chance: 0.92, max: 1, storm: 0.6 },
   dusk: { chance: 0.55, max: 0.9, storm: 0.35 },
   day: { chance: 0.35, max: 0.75, storm: 0.12 },
 };

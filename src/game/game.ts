@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LAPS } from '../config';
-import { Track, type TrackDef } from './track';
+import { Track, isNight, type Fork, type TrackDef } from './track';
 import { TRACKS } from './tracks';
 import { World, THEMES } from './world';
 import { Ship } from './ship';
@@ -33,7 +33,7 @@ export interface GameEvents {
   itemHit(item: ItemId): void;
   itemScored(item: ItemId): void;
   /** Spelaren passerar en avfart: true = tog sidovägen. */
-  route(side: boolean): void;
+  route(side: boolean, fork: Fork): void;
   fell(): void;
   hitWall(): void;
   boost(): void;
@@ -167,7 +167,7 @@ export class Game {
     this.sunLight.color.setHex(th.sun);
     this.sunLight.intensity = th.sunI;
     this.sunLight.position.set(...th.sunPos);
-    this.post.setDay(this.track.def.theme !== 'night');
+    this.post.setDay(!isNight(this.track.def.theme));
     this.env?.dispose();
     this.env = buildEnv(this.renderer, this.track.def.theme);
     setShipEnv(this.env);
@@ -485,11 +485,11 @@ export class Game {
       const L = this.track.length;
       const base = Math.floor(prev / L) * L;
       for (const f of this.track.forks) {
-        if (sh === this.ship && prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side <= 0) this.events.route?.(false);
+        if (sh === this.ship && prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side <= 0) this.events.route?.(false, f);
         // delning: den som passerar avfarten i sidovägens fil hamnar på sidovägen
         if (prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side > 0) {
           sh.fork = f;
-          if (sh === this.ship) this.events.route?.(true);
+          if (sh === this.ship) this.events.route?.(true, f);
           sh.base = base;
           const hw = f.track.halfAt(0) - 1.5;
           sh.s = Math.max(0.05, sh.s - base - f.sa);
@@ -616,7 +616,7 @@ export class Game {
     const th = THEMES[this.track.def.theme];
     const v = w.visible;
     const fog = this.scene.fog as THREE.Fog;
-    this.fogTmp.setHex(th.fog).lerp(this.gloomCol, v * (this.track.def.theme === 'night' ? 0.45 : 0.6));
+    this.fogTmp.setHex(th.fog).lerp(this.gloomCol, v * (isNight(this.track.def.theme) ? 0.45 : 0.6));
     fog.color.copy(this.fogTmp);
     fog.near = th.near * (1 - 0.45 * v);
     fog.far = th.far * (1 - 0.5 * v);
