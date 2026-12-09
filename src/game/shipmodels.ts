@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export type ShipId = 'vektor' | 'kestrel' | 'bastion' | 'shard';
+export type ShipId = 'vektor' | 'kestrel' | 'bastion' | 'shard' | 'corvid' | 'mammoth' | 'helix' | 'ember';
 
 /** Värden 1–10. Summan är ungefär lika för alla skepp så ingen är bäst överallt. */
 export interface ShipStats {
@@ -13,8 +13,8 @@ export interface ShipStats {
 
 export interface ShipDef {
   id: ShipId;
-  nameKey: 'shipVektor' | 'shipKestrel' | 'shipBastion' | 'shipShard';
-  roleKey: 'roleVektor' | 'roleKestrel' | 'roleBastion' | 'roleShard';
+  nameKey: 'shipVektor' | 'shipKestrel' | 'shipBastion' | 'shipShard' | 'shipCorvid' | 'shipMammoth' | 'shipHelix' | 'shipEmber';
+  roleKey: 'roleVektor' | 'roleKestrel' | 'roleBastion' | 'roleShard' | 'roleCorvid' | 'roleMammoth' | 'roleHelix' | 'roleEmber';
   stats: ShipStats;
   base: string; // skrovfärg
   stripe: string;
@@ -33,6 +33,9 @@ export interface ShipDef {
   podZ?: number; // pods förskjutning i längdled (− = framåt)
   rearWing?: number; // bakvingens halva spännvidd (0 = ingen)
   canard?: number; // främre små vingar (0 = inga)
+  delta?: number; // svepande huvudvinge, halv spännvidd
+  heavy?: boolean; // pansarplåtar och stötfångare
+  centerEngine?: boolean; // tredje motor i mitten
 }
 
 export const SHIPS: ShipDef[] = [
@@ -40,6 +43,10 @@ export const SHIPS: ShipDef[] = [
   { id: 'kestrel', nameKey: 'shipKestrel', roleKey: 'roleKestrel', stats: { speed: 9, accel: 6, handling: 5, shield: 3 }, base: '#ffb21f', stripe: '#16181f', stripe2: '#ff3b2e', dark: '#2a1a10', accent: 0xff6a00, glow: 0xff9a1f, number: '23', fuseW: 0.75, podX: 1.5, podW: 0.26, podLen: 1.15, fin: 1.4, scale: 1.5, noseLen: 1.3, podZ: 0.35, canard: 0.6 },
   { id: 'bastion', nameKey: 'shipBastion', roleKey: 'roleBastion', stats: { speed: 4, accel: 5, handling: 7, shield: 9 }, base: '#2c8f6a', stripe: '#e8f0ff', stripe2: '#b6ff2a', dark: '#0f2a22', accent: 0xb6ff2a, glow: 0x7dffb0, number: '88', fuseW: 1.25, podX: 1.1, podW: 0.46, podLen: 0.88, fin: 0.7, scale: 1.45, noseLen: 0.85, rearWing: 1.9 },
   { id: 'shard', nameKey: 'shipShard', roleKey: 'roleShard', stats: { speed: 5, accel: 9, handling: 8, shield: 3 }, base: '#2a1650', stripe: '#ff2bd6', stripe2: '#19e6ff', dark: '#0d0820', accent: 0x19e6ff, glow: 0xff5ae0, number: '13', fuseW: 0.9, podX: 1.75, podW: 0.3, podLen: 0.85, fin: 0.5, scale: 1.5, noseLen: 1.1, podZ: -0.3, canard: 1.3, rearWing: 1.2 },
+  { id: 'corvid', nameKey: 'shipCorvid', roleKey: 'roleCorvid', stats: { speed: 7, accel: 6, handling: 6, shield: 5 }, base: '#303541', stripe: '#ff3b2e', stripe2: '#ffb21f', dark: '#0b0d12', accent: 0xff3b2e, glow: 0xff6a3a, number: '44', fuseW: 1.1, podX: 1.0, podW: 0.3, podLen: 0.9, fin: 0.4, scale: 1.5, noseLen: 1.2, delta: 2.3 },
+  { id: 'mammoth', nameKey: 'shipMammoth', roleKey: 'roleMammoth', stats: { speed: 3, accel: 4, handling: 7, shield: 10 }, base: '#8d939c', stripe: '#ff7a00', stripe2: '#16181f', dark: '#23262c', accent: 0xffa000, glow: 0xffb040, number: '99', fuseW: 1.5, podX: 1.25, podW: 0.55, podLen: 0.8, fin: 0.5, scale: 1.45, noseLen: 0.7, rearWing: 2.2, heavy: true },
+  { id: 'helix', nameKey: 'shipHelix', roleKey: 'roleHelix', stats: { speed: 8, accel: 7, handling: 6, shield: 3 }, base: '#eef1f5', stripe: '#00c2a8', stripe2: '#0a2540', dark: '#12202e', accent: 0x00ffd5, glow: 0x5affea, number: '31', fuseW: 0.8, podX: 1.35, podW: 0.28, podLen: 1.2, fin: 1.0, scale: 1.5, noseLen: 1.5, canard: 0.9, centerEngine: true },
+  { id: 'ember', nameKey: 'shipEmber', roleKey: 'roleEmber', stats: { speed: 6, accel: 8, handling: 5, shield: 5 }, base: '#b3121b', stripe: '#15090b', stripe2: '#ffd400', dark: '#1a0608', accent: 0xffd400, glow: 0xff4020, number: '66', fuseW: 1.15, podX: 1.5, podW: 0.42, podLen: 1.0, fin: 1.2, scale: 1.5, noseLen: 0.9, rearWing: 1.6, canard: 0.5 },
 ];
 
 export interface ShipModel {
@@ -53,19 +60,53 @@ const UV_L = 6.6;
 function planarUV(g: THREE.BufferGeometry): void {
   const p = g.getAttribute('position');
   const uv = new Float32Array(p.count * 2);
+  const nr = g.getAttribute('normal');
   for (let i = 0; i < p.count; i++) {
-    uv[i * 2] = (p.getX(i) + UV_W / 2) / UV_W;
-    uv[i * 2 + 1] = 1 - (p.getZ(i) + UV_L / 2) / UV_L; // nos (−z) överst i texturen
+    const vz = 1 - (p.getZ(i) + UV_L / 2) / UV_L; // nos (−z) överst i texturen
+    if (nr && Math.abs(nr.getY(i)) < 0.55) {
+      // sidoytor: sampla den smala kantremsan längst till vänster (bas + en tvärgående stripe) så ränderna inte smetas ut
+      uv[i * 2] = 0.03 + Math.min(1, Math.max(0, (p.getY(i) + 0.4) / 1.4)) * 0.08;
+      uv[i * 2 + 1] = vz;
+    } else {
+      uv[i * 2] = (p.getX(i) + UV_W / 2) / UV_W;
+      uv[i * 2 + 1] = vz;
+    }
   }
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
 /** Platt polygon (x,z) extruderad uppåt. */
-function prism(pts: Array<[number, number]>, depth: number, y0 = 0, bevel = 0.04): THREE.BufferGeometry {
+function prism(pts: Array<[number, number]>, depth: number, y0 = 0, bevel = 0.09): THREE.BufferGeometry {
   const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, steps: 1 });
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: bevel > 0.03 ? 4 : 2, steps: 1 });
   g.rotateX(-Math.PI / 2);
   g.translate(0, y0, 0);
+  planarUV(g);
+  return g;
+}
+
+/** Loftad kropp: ringar [z, halvbredd, halvhöjd, centrumhöjd] med avrundad (superellips) sektion. */
+function loft(rings: Array<[number, number, number, number]>, cx = 0, seg = 18, e = 2.7): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const sgn = (v: number) => (v < 0 ? -1 : 1);
+  for (const [z, hw, hh, cy] of rings) {
+    for (let j = 0; j < seg; j++) {
+      const a = (j / seg) * Math.PI * 2;
+      const c = Math.cos(a), sn = Math.sin(a);
+      pos.push(cx + hw * sgn(c) * Math.pow(Math.abs(c), 2 / e), cy + hh * sgn(sn) * Math.pow(Math.abs(sn), 2 / e), z);
+    }
+  }
+  for (let i = 0; i < rings.length - 1; i++) {
+    for (let j = 0; j < seg; j++) {
+      const a = i * seg + j, b = (i + 1) * seg + j, c = i * seg + ((j + 1) % seg), d = (i + 1) * seg + ((j + 1) % seg);
+      idx.push(a, c, b, c, d, b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
   planarUV(g);
   return g;
 }
@@ -150,6 +191,103 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
   return tex;
 }
 
+const stdMats = new Set<THREE.MeshStandardMaterial>();
+let shipEnv: THREE.Texture | null = null;
+/** Miljöreflektioner för alla skeppsmaterial (byts vid banbyte). */
+export function setShipEnv(tex: THREE.Texture): void {
+  shipEnv = tex;
+  for (const m of stdMats) {
+    m.envMap = tex;
+    m.needsUpdate = true;
+  }
+}
+function std(p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial(p);
+  if (shipEnv) m.envMap = shipEnv;
+  stdMats.add(m);
+  return m;
+}
+
+const mapCache = new Map<string, { orm: THREE.CanvasTexture; bump: THREE.CanvasTexture }>();
+/** Rough/metal (G/B) och relief (bump) för skrovet: panelfogar, nitar, ventiler och slitage. */
+function detailMaps(d: ShipDef): { orm: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const key = d.id + d.base + d.stripe;
+  const hit = mapCache.get(key);
+  if (hit) return hit;
+  const W = 256;
+  const H = Math.round((W * UV_L) / UV_W);
+  let seed = d.number.charCodeAt(0) * 97 + d.number.charCodeAt(1) * 13;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const mk = () => {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    return c;
+  };
+  const co = mk(), cb = mk();
+  const o = co.getContext('2d')!, b = cb.getContext('2d')!;
+  // lack: halvblank, delvis metallisk
+  o.fillStyle = 'rgb(255,92,70)';
+  o.fillRect(0, 0, W, H);
+  b.fillStyle = 'rgb(140,140,140)';
+  b.fillRect(0, 0, W, H);
+  // paneler med fogar (vågräta och lodräta)
+  const rows = [20, 56, 98, 150, 205, 250, 300, 345];
+  for (const y of rows) {
+    b.fillStyle = 'rgb(40,40,40)';
+    b.fillRect(0, y, W, 2);
+    b.fillStyle = 'rgb(190,190,190)';
+    b.fillRect(0, y + 2, W, 1);
+    o.fillStyle = 'rgb(255,170,20)';
+    o.fillRect(0, y - 1, W, 4);
+    // nitar längs fogen
+    for (let x = 6; x < W; x += 14) {
+      b.fillStyle = 'rgb(210,210,210)';
+      b.fillRect(x, y + 5, 2, 2);
+    }
+  }
+  for (const x of [W * 0.25, W * 0.75, W * 0.5 - 30, W * 0.5 + 30]) {
+    b.fillStyle = 'rgb(55,55,55)';
+    b.fillRect(x, 0, 2, H);
+  }
+  // ventilgaller bak
+  for (let i = 0; i < 9; i++) {
+    const y = H * 0.55 + i * 6;
+    b.fillStyle = 'rgb(50,50,50)';
+    b.fillRect(W * 0.1, y, W * 0.22, 3);
+    b.fillRect(W * 0.68, y, W * 0.22, 3);
+    o.fillStyle = 'rgb(255,200,10)';
+    o.fillRect(W * 0.1, y, W * 0.22, 3);
+    o.fillRect(W * 0.68, y, W * 0.22, 3);
+  }
+  // slitage: ojämn lack, repor och sotstrimmor mot motorerna
+  for (let i = 0; i < 260; i++) {
+    const x = rnd() * W, y = rnd() * H, r = 1 + rnd() * 3;
+    o.fillStyle = `rgba(255,${Math.floor(120 + rnd() * 120)},${rnd() < 0.3 ? 200 : 40},0.35)`;
+    o.fillRect(x, y, r, r);
+    b.fillStyle = `rgba(${rnd() < 0.5 ? 90 : 190},${rnd() < 0.5 ? 90 : 190},${rnd() < 0.5 ? 90 : 190},0.35)`;
+    b.fillRect(x, y, r, r);
+  }
+  for (let i = 0; i < 14; i++) {
+    const x = rnd() * W, y = H * (0.5 + rnd() * 0.5), len = 40 + rnd() * 90;
+    const g = o.createLinearGradient(0, y, 0, y + len);
+    g.addColorStop(0, 'rgba(255,230,10,0.0)');
+    g.addColorStop(0.3, 'rgba(255,230,10,0.55)');
+    g.addColorStop(1, 'rgba(255,230,10,0.0)');
+    o.fillStyle = g;
+    o.fillRect(x, y, 3 + rnd() * 6, len);
+  }
+  const make = (c: HTMLCanvasElement, srgb: boolean) => {
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const res = { orm: make(co, false), bump: make(cb, false) };
+  mapCache.set(key, res);
+  return res;
+}
+
 export function buildShipModel(d: ShipDef): ShipModel {
   const group = new THREE.Group();
   // Slå ihop alla delar per material → några få ritanrop per skepp (viktigt med 8 skepp på mobil)
@@ -167,27 +305,37 @@ export function buildShipModel(d: ShipDef): ShipModel {
     m.geometry.dispose();
   };
   const tex = liveryTexture(d);
-  const hull = new THREE.MeshLambertMaterial({ map: tex, flatShading: true });
-  const dark = new THREE.MeshLambertMaterial({ color: new THREE.Color(d.dark), flatShading: true });
-  const glass = new THREE.MeshBasicMaterial({ color: 0x0a1a2a });
+  const maps = detailMaps(d);
+  const hull = std({ map: tex, roughnessMap: maps.orm, metalnessMap: maps.orm, roughness: 1, metalness: 1, bumpMap: maps.bump, bumpScale: 1.6, envMapIntensity: 1.7 });
+  const dark = std({ color: new THREE.Color(d.dark), metalness: 0.75, roughness: 0.45, envMapIntensity: 1.5 });
+  const trim = std({ color: 0xaeb8c8, metalness: 1, roughness: 0.27 });
+  const glass = std({ color: 0x07162a, metalness: 1, roughness: 0.05, envMapIntensity: 1.9 });
+  const finMat = std({ color: new THREE.Color(d.stripe2), metalness: 0.55, roughness: 0.4 });
   const accent = new THREE.MeshBasicMaterial({ color: d.accent });
+  const glowMat = new THREE.MeshBasicMaterial({ color: d.glow, side: THREE.DoubleSide });
+  const box = (wd: number, ht: number, dp: number, x: number, y: number, z: number, mat: THREE.Material) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(wd, ht, dp), mat);
+    m.position.set(x, y, z);
+    addMesh(m);
+  };
   const w = d.fuseW;
 
   // skrov
-  const fuse = prism(
+  const N = d.noseLen ?? 1;
+  const fuse = loft(
     [
-      [0, -3.0 * (d.noseLen ?? 1)],
-      [0.32 * w, -2.2 * (d.noseLen ?? 1)],
-      [0.52 * w, -0.7],
-      [0.7 * w, 1.3],
-      [0.5 * w, 2.3],
-      [-0.5 * w, 2.3],
-      [-0.7 * w, 1.3],
-      [-0.52 * w, -0.7],
-      [-0.32 * w, -2.2],
+      [-3.0 * N, 0.02, 0.03, 0.17],
+      [-2.7 * N, 0.1 * w, 0.07, 0.18],
+      [-2.2 * N, 0.22 * w, 0.12, 0.2],
+      [-1.2, 0.42 * w, 0.18, 0.21],
+      [0.0, 0.58 * w, 0.22, 0.22],
+      [1.3, 0.7 * w, 0.23, 0.22],
+      [2.1, 0.6 * w, 0.21, 0.22],
+      [2.3, 0.5 * w, 0.18, 0.22],
+      [2.34, 0.02, 0.02, 0.22],
     ],
-    0.4,
-    0.0,
+    0,
+    20,
   );
   addMesh(new THREE.Mesh(fuse, hull));
 
@@ -198,34 +346,21 @@ export function buildShipModel(d: ShipDef): ShipModel {
   for (const s of [-1, 1]) {
     const px = s * d.podX;
     const pw = d.podW;
-    const pod = prism(
+    const pod = loft(
       [
-        [px, -1.9 * L + pz],
-        [px + pw * 0.9, -1.2 * L + pz],
-        [px + pw, 1.5 * L + pz],
-        [px + pw * 0.6, 2.4 * L + pz],
-        [px - pw * 0.6, 2.4 * L + pz],
-        [px - pw, 1.5 * L + pz],
-        [px - pw * 0.9, -1.2 * L + pz],
+        [-1.95 * L + pz, 0.03, 0.04, 0.2],
+        [-1.7 * L + pz, 0.45 * pw, 0.15, 0.21],
+        [-1.2 * L + pz, 0.8 * pw, 0.26, 0.23],
+        [-0.4 * L + pz, 0.98 * pw, 0.33, 0.24],
+        [1.2 * L + pz, pw, 0.35, 0.24],
+        [2.0 * L + pz, 0.92 * pw, 0.32, 0.24],
+        [2.45 * L + pz, 0.82 * pw, 0.29, 0.24],
+        [2.5 * L + pz, 0.03, 0.03, 0.24],
       ],
-      0.6,
-      -0.08,
+      px,
+      18,
     );
     addMesh(new THREE.Mesh(pod, hull));
-    // underdel
-    const under = prism(
-      [
-        [px, -1.7 * L + pz],
-        [px + pw * 0.8, -1.0 * L + pz],
-        [px + pw * 0.8, 1.4 * L + pz],
-        [px - pw * 0.8, 1.4 * L + pz],
-        [px - pw * 0.8, -1.0 * L + pz],
-      ],
-      0.14,
-      -0.22,
-      0.02,
-    );
-    addMesh(new THREE.Mesh(under, dark));
     // vinge/arm mellan skrov och podd
     const wing = prism(
       [
@@ -244,11 +379,26 @@ export function buildShipModel(d: ShipDef): ShipModel {
     strip.position.set(px - s * (pw + 0.01), 0.22, 0.25 * L + pz);
     addMesh(strip);
     // motor
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(pw * 0.85, pw * 0.7, 0.55, 10), dark);
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(pw * 0.88, pw * 0.72, 0.55, 16), trim);
     nozzle.rotation.x = Math.PI / 2;
     nozzle.position.set(px, 0.24, 2.55 * L + pz);
     addMesh(nozzle);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(pw * 0.78, 0.04, 6, 14), accent);
+    const inner = new THREE.Mesh(new THREE.CylinderGeometry(pw * 0.62, pw * 0.62, 0.3, 14), dark);
+    inner.rotation.x = Math.PI / 2;
+    inner.position.set(px, 0.24, 2.76 * L + pz);
+    addMesh(inner);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(pw * 0.55, 16), glowMat);
+    disc.position.set(px, 0.24, 2.9 * L + pz);
+    addMesh(disc);
+    // luftintag fram och ventilgaller bak på poddens ovansida
+    for (let k = 0; k < 4; k++) {
+      box(pw * 1.15, 0.025, 0.07, px, 0.6, (-1.1 + k * 0.17) * L + pz, dark);
+      box(pw * 1.0, 0.025, 0.07, px, 0.6, (1.0 + k * 0.2) * L + pz, dark);
+    }
+    box(0.05, 0.09, 1.1 * L, px + s * pw * 0.98, 0.34, 0.2 * L + pz, trim);
+    // positionsljus på poddens nos
+    box(0.07, 0.07, 0.1, px, 0.3, -1.85 * L + pz, accent);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(pw * 0.8, 0.04, 6, 18), accent);
     ring.position.set(px, 0.24, 2.83 * L + pz);
     addMesh(ring);
     engines.push(new THREE.Vector3(px, 0.24, 2.85 * L + pz));
@@ -263,7 +413,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
     const fin = new THREE.ExtrudeGeometry(finShape, { depth: 0.06, bevelEnabled: false });
     fin.rotateY(Math.PI / 2);
     fin.translate(px + s * pw * 0.3, 0.45, pz);
-    addMesh(new THREE.Mesh(fin, new THREE.MeshLambertMaterial({ color: new THREE.Color(d.stripe2), flatShading: true })));
+    addMesh(new THREE.Mesh(fin, finMat));
   }
 
   // bakvinge och canards
@@ -289,20 +439,63 @@ export function buildShipModel(d: ShipDef): ShipModel {
     }
   }
 
+  if (d.delta) {
+    const dw = d.delta;
+    addMesh(new THREE.Mesh(prism([[0.5 * w, 0.0], [dw, 2.0], [dw * 0.92, 2.5], [-dw * 0.92, 2.5], [-dw, 2.0], [-0.5 * w, 0.0]], 0.07, 0.12, 0.02), hull));
+    for (const s of [-1, 1]) {
+      box(0.06, 0.06, 0.55, s * dw * 0.97, 0.2, 2.25, accent);
+      box(0.9, 0.03, 0.05, s * dw * 0.55, 0.2, 1.35, dark);
+    }
+  }
+  if (d.heavy) {
+    for (const s of [-1, 1]) {
+      box(d.podW * 1.2, 0.16, 1.5 * L, s * d.podX, 0.68, 0.4 * L + pz, dark);
+      box(0.1, 0.5, 1.7 * L, s * (d.podX + d.podW * 1.05), 0.2, 0.3 * L + pz, trim);
+    }
+    box(1.7 * w, 0.2, 0.28, 0, 0.14, -2.0, trim);
+    box(1.0 * w, 0.06, 0.2, 0, 0.26, -2.0, accent);
+  }
+  if (d.centerEngine) {
+    const cz = 2.4;
+    const cn = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.24, 0.6, 16), trim);
+    cn.rotation.x = Math.PI / 2;
+    cn.position.set(0, 0.2, cz + 0.2);
+    addMesh(cn);
+    const ci = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.3, 14), dark);
+    ci.rotation.x = Math.PI / 2;
+    ci.position.set(0, 0.2, cz + 0.42);
+    addMesh(ci);
+    const cd = new THREE.Mesh(new THREE.CircleGeometry(0.18, 16), glowMat);
+    cd.position.set(0, 0.2, cz + 0.58);
+    addMesh(cd);
+    engines.push(new THREE.Vector3(0, 0.2, cz + 0.62));
+  }
+  // ryggås och avgasrör
+  box(0.1 * w, 0.1, 2.2, 0, 0.5, 0.35, dark);
+  for (const s of [-1, 1]) {
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.32, 10), trim);
+    stack.position.set(s * 0.16 * w, 0.62, 1.35);
+    addMesh(stack);
+    const tip = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.015, 5, 10), accent);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.set(s * 0.16 * w, 0.79, 1.35);
+    addMesh(tip);
+    box(0.03, 0.05, 1.5, s * 0.3 * w, 0.46, -0.1, trim);
+  }
+
   // cockpit
-  const canopy = prism(
+  const canopy = loft(
     [
-      [0, -1.55],
-      [0.26 * w, -0.8],
-      [0.3 * w, 0.4],
-      [0.18 * w, 0.9],
-      [-0.18 * w, 0.9],
-      [-0.3 * w, 0.4],
-      [-0.26 * w, -0.8],
+      [-1.6, 0.02, 0.02, 0.38],
+      [-1.2, 0.14 * w, 0.1, 0.4],
+      [-0.5, 0.26 * w, 0.2, 0.43],
+      [0.3, 0.28 * w, 0.22, 0.43],
+      [0.85, 0.18 * w, 0.14, 0.41],
+      [1.05, 0.02, 0.02, 0.4],
     ],
-    0.26,
-    0.4,
-    0.05,
+    0,
+    16,
+    2.4,
   );
   addMesh(new THREE.Mesh(canopy, glass));
   // lysande kanter på skrovet
@@ -317,7 +510,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
   }
 
   for (const [mat, list] of buckets) {
-    const merged = mergeGeometries(list)!;
+    const merged = toCreasedNormals(mergeGeometries(list)!, 0.65);
     group.add(new THREE.Mesh(merged, mat));
     list.forEach((g) => g.dispose());
   }

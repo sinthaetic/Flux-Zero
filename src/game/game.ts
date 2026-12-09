@@ -4,7 +4,8 @@ import { Track, type TrackDef } from './track';
 import { TRACKS } from './tracks';
 import { World, THEMES } from './world';
 import { Ship } from './ship';
-import { SHIPS, type ShipDef } from './shipmodels';
+import { SHIPS, setShipEnv, type ShipDef } from './shipmodels';
+import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
 import { ItemSystem, type ItemId } from './items';
 import { ChaseCam } from './camera';
@@ -97,6 +98,7 @@ export class Game {
   private running = false;
 
   // adaptiv upplösning
+  private env: THREE.Texture | null = null;
   private pixelRatioCap: number;
   private pixelRatio: number;
   private ema = 16;
@@ -148,6 +150,9 @@ export class Game {
     this.sunLight.intensity = th.sunI;
     this.sunLight.position.set(...th.sunPos);
     this.post.setDay(this.track.def.theme !== 'night');
+    this.env?.dispose();
+    this.env = buildEnv(this.renderer, this.track.def.theme);
+    setShipEnv(this.env);
   }
 
   private makeItems(): void {
