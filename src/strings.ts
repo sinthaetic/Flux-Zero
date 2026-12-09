@@ -124,6 +124,10 @@ const sv = {
   // Sensorer
   gyroDenied: 'Lutningsstyrning nekades – använder knappar istället.',
   gyroMissing: 'Ingen lutningssensor hittades – använder knappar istället.',
+  ship: 'Skepp',
+  shipVektor: 'Vektor',
+  shipKestrel: 'Kestrel',
+  shipBastion: 'Bastion',
   language: 'Språk',
   langAuto: 'Auto',
 } as const;
@@ -226,6 +230,10 @@ const en: Dictionary = {
   qualityAuto: 'Auto',
   qualityHigh: 'High',
   qualityLow: 'Low',
+  ship: 'Ship',
+  shipVektor: 'Vektor',
+  shipKestrel: 'Kestrel',
+  shipBastion: 'Bastion',
   language: 'Language',
   langAuto: 'Auto',
   gyroDenied: 'Tilt steering was denied – using buttons instead.',

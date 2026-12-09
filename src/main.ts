@@ -18,6 +18,7 @@ import { createStore } from './data/leaderboard';
 import { fmtTime } from './data/format';
 import { shareTime, copyLink } from './data/share';
 import { wakeLock } from './wakelock';
+import { SHIPS, type ShipId } from './game/shipmodels';
 
 const langPref = load<Lang | 'auto'>('lang', 'auto');
 setLang(detectLang(langPref === 'auto' ? null : langPref));
@@ -36,6 +37,8 @@ let bestLapMs = load<number>('best', Infinity) ?? Infinity;
 if (bestLapMs === null) bestLapMs = Infinity;
 let controlPref = load<ControlMode | 'auto'>('control', 'auto');
 let quality = load<Quality>('quality', 'auto');
+let shipId = load<ShipId>('ship', 'vektor');
+const shipDef = (id: string) => SHIPS.find((s) => s.id === id) ?? SHIPS[0];
 let started = false; // Starta har tryckts minst en gång (ljud/sensorer upplåsta)
 let lastResult: { bestMs: number } | null = null;
 let installEvt: (Event & { prompt: () => Promise<void> }) | null = null;
@@ -43,6 +46,7 @@ let returnTo: 'menu' | 'pause' | 'guide' = 'menu';
 let lastScoreTs = 0;
 
 game.setQuality(quality);
+game.ship.setModel(shipDef(shipId));
 game.bestLapMs = bestLapMs;
 game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake() };
 
@@ -61,6 +65,7 @@ const settingsState = (): SettingsState => ({
   sens: input.sensitivity,
   quality,
   lang: langPref,
+  ship: shipId,
   canChangeLang: ui.current !== 'pause',
 });
 
@@ -136,6 +141,11 @@ const actions: Actions = {
         controlPref = v as ControlMode;
         save('control', controlPref);
         applyControlMode();
+        break;
+      case 'ship':
+        shipId = v as ShipId;
+        save('ship', shipId);
+        game.ship.setModel(shipDef(shipId));
         break;
       case 'lang':
         save('lang', v);
@@ -325,4 +335,4 @@ if (!load<boolean>('guideSeen', false)) ui.showGuide({ first: true, canInstall: 
 else showMenu();
 
 // Felsökning/test (påverkar inte spelet)
-(window as unknown as { __fz: unknown }).__fz = { game, input, music, audio };
+(window as unknown as { __fz: unknown }).__fz = { game, input, music, audio, SHIPS };

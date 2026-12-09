@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Track, TRACK_WIDTH, Frame, makeFrame } from './track';
+import { SHIPS, buildShipModel, type ShipDef } from './shipmodels';
 
 export const BASE_SPEED = 150; // enheter/s  (≈ 540 km/h i mätaren)
 export const BOOST_SPEED = 235;
@@ -33,6 +34,7 @@ export class Ship {
   private body = new THREE.Group();
   private flames: THREE.Mesh[] = [];
   private flameGlow: THREE.Sprite[] = [];
+  private baseGlow = 0x19e6ff;
   private flameMat = new THREE.MeshBasicMaterial({
     color: 0x19e6ff,
     transparent: true,
@@ -61,56 +63,8 @@ export class Ship {
   private tmp = new THREE.Vector3();
   private wasBoosting = false;
 
-  constructor() {
-    const hullMat = new THREE.MeshLambertMaterial({ color: 0xdfe8ff, flatShading: true });
-    const darkMat = new THREE.MeshLambertMaterial({ color: 0x1a2040, flatShading: true });
-    const accent = new THREE.MeshBasicMaterial({ color: 0xff2bd6 });
-    const cyan = new THREE.MeshBasicMaterial({ color: 0x19e6ff });
-
-    const hullGeo = new THREE.ConeGeometry(1.15, 4.8, 4);
-    hullGeo.rotateX(-Math.PI / 2);
-    hullGeo.scale(1.15, 0.34, 1);
-    const hull = new THREE.Mesh(hullGeo, hullMat);
-    hull.position.z = -0.1;
-    this.body.add(hull);
-
-    const canopyGeo = new THREE.ConeGeometry(0.5, 1.9, 4);
-    canopyGeo.rotateX(-Math.PI / 2);
-    canopyGeo.scale(0.9, 0.7, 1);
-    const canopy = new THREE.Mesh(canopyGeo, cyan);
-    canopy.position.set(0, 0.28, -0.1);
-    this.body.add(canopy);
-
-    for (const sx of [-1, 1]) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 1.5), accent);
-      fin.position.set(sx * 1.35, 0.35, 1.25);
-      fin.rotation.z = sx * 0.25;
-      this.body.add(fin);
-      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 1.5, 8), darkMat);
-      pod.rotation.x = Math.PI / 2;
-      pod.position.set(sx * 0.62, 0.05, 1.75);
-      this.body.add(pod);
-      const flameGeo = new THREE.ConeGeometry(0.3, 1, 10, 1, true);
-      flameGeo.rotateX(Math.PI / 2);
-      flameGeo.translate(0, 0, 0.5);
-      const flame = new THREE.Mesh(flameGeo, this.flameMat);
-      flame.position.set(sx * 0.62, 0.05, 2.5);
-      this.body.add(flame);
-      this.flames.push(flame);
-      const spr = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: glowTexture(), color: 0x19e6ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
-      );
-      spr.position.set(sx * 0.62, 0.05, 2.55);
-      spr.scale.setScalar(2.2);
-      this.body.add(spr);
-      this.flameGlow.push(spr);
-    }
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 2.2), accent);
-    stripe.position.set(0, 0.19, 0.6);
-    this.body.add(stripe);
-    this.body.scale.setScalar(1.5);
+  constructor(def: ShipDef = SHIPS[0]) {
     this.group.add(this.body);
-
     this.underglow = new THREE.Mesh(
       new THREE.PlaneGeometry(9, 12),
       new THREE.MeshBasicMaterial({
@@ -125,6 +79,39 @@ export class Ship {
       }),
     );
     this.underglow.matrixAutoUpdate = false;
+    this.setModel(def);
+  }
+
+  /** Byt skeppsmodell (även under körning). */
+  setModel(def: ShipDef): void {
+    for (const c of [...this.body.children]) {
+      this.body.remove(c);
+      c.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose?.();
+      });
+    }
+    this.flames = [];
+    this.flameGlow = [];
+    this.baseGlow = def.glow;
+    const model = buildShipModel(def);
+    this.body.add(model.group);
+    for (const e of model.engines) {
+      const flameGeo = new THREE.ConeGeometry(0.2, 1, 10, 1, true);
+      flameGeo.rotateX(Math.PI / 2);
+      flameGeo.translate(0, 0, 0.5);
+      const flame = new THREE.Mesh(flameGeo, this.flameMat);
+      flame.position.copy(e).add(new THREE.Vector3(0, 0, 0.05));
+      this.body.add(flame);
+      this.flames.push(flame);
+      const spr = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: glowTexture(), color: def.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
+      );
+      spr.position.copy(e).add(new THREE.Vector3(0, 0, 0.1));
+      this.body.add(spr);
+      this.flameGlow.push(spr);
+    }
+    this.body.scale.setScalar(def.scale);
   }
 
   reset(s: number): void {
@@ -245,12 +232,12 @@ export class Ship {
     // motorflamma
     const len = 1.2 + (this.speed / BASE_SPEED) * 1.3 + this.boostK * 1.6 + Math.sin(this.t * 40) * 0.15;
     const col = this.flameMat.color;
-    col.setHex(0x19e6ff).lerp(new THREE.Color(0xff8a1f), this.boostK);
+    col.setHex(this.baseGlow).lerp(new THREE.Color(0xff8a1f), this.boostK);
     if (this.braking) col.setHex(0xff2b4a);
     for (const fl of this.flames) fl.scale.set(1 + this.boostK * 0.4, 1 + this.boostK * 0.4, len);
     for (const sp of this.flameGlow) {
       (sp.material as THREE.SpriteMaterial).color.copy(col);
-      sp.scale.setScalar(2 + this.boostK * 2.2);
+      sp.scale.setScalar(0.8 + this.boostK * 1.2);
     }
 
     // ljuspöl

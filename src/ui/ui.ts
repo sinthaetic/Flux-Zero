@@ -1,5 +1,6 @@
 import { LAPS } from '../config';
 import { t, LANGS } from '../strings';
+import { SHIPS } from '../game/shipmodels';
 import { fmtTime } from '../data/format';
 import type { ScoreEntry } from '../data/leaderboard';
 import { isAndroid, isIOS } from '../env';
@@ -20,7 +21,7 @@ export interface Actions {
   toMenu(): void;
   share(): void;
   saveScore(name: string): void;
-  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'lang', value: string | number | boolean): void;
+  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'lang' | 'ship', value: string | number | boolean): void;
   copyLink(): void;
   dismissInApp(): void;
 }
@@ -35,6 +36,7 @@ export interface SettingsState {
   quality: 'auto' | 'high' | 'low';
   lang: string;
   canChangeLang: boolean;
+  ship: string;
 }
 
 export interface ResultData {
@@ -50,6 +52,34 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''):
   if (cls) e.className = cls;
   if (html) e.innerHTML = html;
   return e;
+}
+
+/** Eget ordmärke: kantiga, avfasade bokstäver ritade som linjer (ingen font). */
+const GLYPHS: Record<string, string> = {
+  F: 'M5 60V5H38M5 31H28',
+  L: 'M5 5V60H38',
+  U: 'M5 5V48L17 60H26L38 48V5',
+  X: 'M5 5L38 60M38 5L5 60',
+  Z: 'M5 5H38L5 60H38',
+  E: 'M38 5H5V60H38M5 32H30',
+  R: 'M5 60V5H29L38 14V25L29 34H5M21 34L38 60',
+  O: 'M16 5H27L38 16V49L27 60H16L5 49V16Z',
+};
+function wordmark(): string {
+  const place = (word: string, x0: number, grad: string) =>
+    [...word]
+      .map((ch, i) => `<path d="${GLYPHS[ch]}" transform="translate(${x0 + i * 52} 10)" stroke="url(#${grad})"/>`)
+      .join('');
+  return `<svg class="wordmark" viewBox="0 0 490 84" role="img" aria-label="${t('appName')}">
+    <defs>
+      <linearGradient id="wm1" x1="0" x2="1"><stop offset="0" stop-color="#e8fbff"/><stop offset="1" stop-color="#19e6ff"/></linearGradient>
+      <linearGradient id="wm2" x1="0" x2="1"><stop offset="0" stop-color="#ff7ae6"/><stop offset="1" stop-color="#ff2bd6"/></linearGradient>
+    </defs>
+    <g fill="none" stroke-width="10" stroke-linejoin="miter" stroke-linecap="butt" transform="skewX(-12) translate(14 0)">
+      ${place('FLUX', 0, 'wm1')}${place('ZERO', 240, 'wm2')}
+      <path d="M218 35H232" stroke="#ff9a1f" stroke-width="6"/>
+    </g>
+  </svg>`;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -213,7 +243,7 @@ export class UI {
       'menu',
       'menu',
       `<div class="menu-main">
-         <h1 class="logo"><span>FLUX</span> ZERO</h1>
+         <h1 class="logo">${wordmark()}</h1>
          <p class="tag">${t('tagline')}</p>
          <button class="btn primary big" data-act="start">${t('start')}</button>
          <div class="row">
@@ -326,6 +356,7 @@ export class UI {
            <label>${t('invertTilt')}</label>${onoff('invert', st.invert)}
            <label>${t('sensitivity')}</label><input type="range" min="0.5" max="2" step="0.1" value="${st.sens}" data-k="sens" />
            ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
+           <label>${t('ship')}</label>${seg('ship', SHIPS.map((s) => [s.id, t(s.nameKey)] as [string, string]), st.ship)}
            <label>${t('quality')}</label>${seg('quality', [['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['low', t('qualityLow')]], st.quality)}
          </div>
          <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>
@@ -334,7 +365,7 @@ export class UI {
     this.wire(s);
     s.querySelectorAll<HTMLButtonElement>('.seg button').forEach((b) =>
       b.addEventListener('click', () => {
-        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'lang';
+        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'lang' | 'ship';
         const v = b.dataset.v!;
         b.parentElement!.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
         this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' ? v === '1' : v);
