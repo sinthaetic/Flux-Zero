@@ -174,6 +174,13 @@ export class AudioEngine {
   recordSfx(): void {
     [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => this.tone(f, 0.22, 'square', 0.09, i * 0.09));
   }
+  pickupSfx(): void {
+    [880, 1320].forEach((f, i) => this.tone(f, 0.12, 'square', 0.1, i * 0.07));
+  }
+  fireSfx(): void {
+    this.noise(0.4, 2400, 300, 0.3, 1.2);
+    this.tone(500, 0.25, 'sawtooth', 0.07, 0, 150);
+  }
   hitSfx(): void {
     this.noise(0.28, 900, 120, 0.5, 0.6);
     this.tone(90, 0.25, 'sine', 0.3, 0, 40);

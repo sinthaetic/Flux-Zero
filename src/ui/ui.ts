@@ -2,6 +2,7 @@ import { LAPS } from '../config';
 import { t, LANGS } from '../strings';
 import { SHIPS, type ShipDef } from '../game/shipmodels';
 import { TRACKS } from '../game/tracks';
+import type { ItemId } from '../game/items';
 import { fmtTime } from '../data/format';
 import type { ScoreEntry } from '../data/leaderboard';
 import { isAndroid, isIOS } from '../env';
@@ -92,6 +93,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 export class UI {
   readonly boostBtn: HTMLButtonElement;
   readonly brakeBtn: HTMLButtonElement;
+  readonly itemBtn: HTMLButtonElement;
   readonly leftBtn: HTMLButtonElement;
   readonly rightBtn: HTMLButtonElement;
   private hud = el('div', 'hud hidden');
@@ -128,11 +130,13 @@ export class UI {
         <button class="pad-btn" data-f="right" aria-label="${t('steerRight')}"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
       </div>
       <button class="brake-btn" data-f="brake"><span>${t('brake')}</span></button>
+      <button class="item-btn" data-f="item" disabled><i data-f="itemIco"></i><span data-f="itemName">${t('item')}</span></button>
       <button class="boost-btn" data-f="boost" style="--p:100"><span>${t('boost')}</span></button>`;
     this.fields = {};
     this.hud.querySelectorAll<HTMLElement>('[data-f]').forEach((e) => (this.fields[e.dataset.f!] = e));
     this.boostBtn = this.fields.boost as HTMLButtonElement;
     this.brakeBtn = this.fields.brake as HTMLButtonElement;
+    this.itemBtn = this.fields.item as HTMLButtonElement;
     this.leftBtn = this.fields.left as HTMLButtonElement;
     this.rightBtn = this.fields.right as HTMLButtonElement;
     this.fields.pause.addEventListener('click', () => a.pause());
@@ -161,7 +165,14 @@ export class UI {
       this.fields[k].textContent = v;
     }
   }
-  updateHud(d: { lap: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number }): void {
+  updateHud(d: { lap: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number; item: ItemId | null }): void {
+    const itemKey = d.item ?? '';
+    if (this.cache.item !== itemKey) {
+      this.cache.item = itemKey;
+      this.itemBtn.disabled = !d.item;
+      this.itemBtn.dataset.item = itemKey;
+      this.fields.itemName.textContent = d.item ? t(('item_' + d.item) as 'item_missile') : t('item');
+    }
     this.set('place', `${d.place}/8`);
     this.set('lap', t('lapOf', { n: d.lap, total: LAPS }));
     this.set('total', fmtTime(d.total));

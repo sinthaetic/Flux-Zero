@@ -27,13 +27,15 @@ export class Input {
   private boostBtn = false;
   private brakeBtn = false;
   private keys = new Set<string>();
+  private itemReq = false;
   onPause: () => void = () => {};
 
   constructor() {
     window.addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement | null)?.closest?.('input, textarea')) return; // låt tangenterna skriva i textfält (initialer)
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyA', 'KeyD', 'KeyS', 'ArrowDown', 'ShiftLeft'].includes(e.code)) e.preventDefault();
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyA', 'KeyD', 'KeyS', 'ArrowDown', 'ShiftLeft', 'KeyE', 'KeyF', 'ControlLeft'].includes(e.code)) e.preventDefault();
       if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
+      if (!e.repeat && ['KeyE', 'KeyF', 'Enter', 'ControlLeft'].includes(e.code)) this.itemReq = true;
       this.keys.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -131,7 +133,22 @@ export class Input {
     hold(brake, (v) => (this.brakeBtn = v));
   }
 
+  /** Föremålsknapp (en tryckning = en användning). */
+  bindItem(el: HTMLElement): void {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.itemReq = true;
+    });
+  }
+
+  item(): boolean {
+    const r = this.itemReq;
+    this.itemReq = false;
+    return r;
+  }
+
   releaseAll(): void {
+    this.itemReq = false;
     this.left = this.right = this.boostBtn = this.brakeBtn = false;
     this.keys.clear();
   }

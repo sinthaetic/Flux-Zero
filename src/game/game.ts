@@ -6,6 +6,7 @@ import { World, THEMES } from './world';
 import { Ship } from './ship';
 import { SHIPS, type ShipDef } from './shipmodels';
 import { AiDriver, type Difficulty } from './ai';
+import { ItemSystem, type ItemId } from './items';
 import { ChaseCam } from './camera';
 import { Streaks } from './fx';
 import { Post } from './post';
@@ -23,6 +24,9 @@ export interface GameEvents {
   knockout(): void;
   respawn(): void;
   land(): void;
+  itemGot(item: ItemId): void;
+  itemUsed(item: ItemId): void;
+  itemHit(item: ItemId): void;
   fell(): void;
   hitWall(): void;
   boost(): void;
@@ -32,6 +36,8 @@ export interface Controls {
   steer(dt: number): number;
   boost(): boolean;
   brake(): boolean;
+  /** Sant en gång per tryck på föremålsknappen. */
+  item(): boolean;
 }
 
 export const FIELD = 8; // spelare + 7 datorstyrda
@@ -57,6 +63,7 @@ export class Game {
   readonly scene = new THREE.Scene();
   track: Track;
   world: World;
+  items!: ItemSystem;
   private hemi = new THREE.HemisphereLight();
   private sunLight = new THREE.DirectionalLight();
   private worldQuality: 'high' | 'low';
@@ -72,7 +79,7 @@ export class Game {
   private post: Post;
   state: GameState = 'menu';
   events: Partial<GameEvents> = {};
-  controls: Controls = { steer: () => 0, boost: () => false, brake: () => false };
+  controls: Controls = { steer: () => 0, boost: () => false, brake: () => false, item: () => false };
   onFrame: (dt: number) => void = () => {};
 
   // race
@@ -113,6 +120,7 @@ export class Game {
     this.world = new World(this.track, this.worldQuality);
     this.scene.add(this.world.group);
     this.scene.add(this.hemi, this.sunLight);
+    this.makeItems();
     this.applyTheme();
 
     this.scene.add(this.ship.group);
@@ -141,6 +149,21 @@ export class Game {
     this.post.setDay(this.track.def.theme === 'day');
   }
 
+  private makeItems(): void {
+    if (this.items) this.scene.remove(this.items.group);
+    this.items = new ItemSystem(this.track);
+    this.scene.add(this.items.group);
+    this.items.events = {
+      pickup: (s, id) => s === this.ship && this.events.itemGot?.(id),
+      used: (s, id) => s === this.ship && this.events.itemUsed?.(id),
+      hit: (s, id) => s === this.ship && (this.cam.addShake(1), this.events.itemHit?.(id)),
+    };
+  }
+
+  private allShips(): Ship[] {
+    return [this.ship, ...this.rivals.map((r) => r.ship)];
+  }
+
   /** Byt bana: bygger om världen och lägger tillbaka alla skepp i menyläge. */
   loadTrack(def: TrackDef): void {
     if (def.id === this.track.def.id) return;
@@ -156,6 +179,7 @@ export class Game {
     this.world = new World(this.track, this.worldQuality);
     this.scene.add(this.world.group);
     this.applyTheme();
+    this.makeItems();
     this.lapTimes = [];
     this.toMenu();
   }
@@ -278,6 +302,7 @@ export class Game {
     this.raceStart = this.lapStart = -1;
     this.lapTimes = [];
     this.lapIndex = -1;
+    this.items.reset(this.allShips());
     this.ship.place(this.track);
     this.cam.snap();
   }
@@ -381,6 +406,9 @@ export class Game {
       this.checkLines(prevS, dt);
       this.updateRivals(dt, true);
       this.collide(dt);
+      const all = this.allShips();
+      if (this.controls.item()) this.items.use(this.ship, all);
+      this.items.update(dt, all, this.ship);
     } else {
       // meny / efter mål: autopilot
       const cruise = this.state === 'finished' ? 95 : 105;

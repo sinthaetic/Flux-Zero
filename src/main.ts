@@ -56,7 +56,7 @@ game.setQuality(quality);
 game.setDifficulty(diff);
 game.ship.setModel(shipDef(shipId));
 game.bestLapMs = bestLapMs;
-game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake() };
+game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake(), item: () => input.item() };
 
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -210,6 +210,7 @@ const actions: Actions = {
 
 const ui = new UI(root, actions);
 input.bindButtons(ui.leftBtn, ui.rightBtn, ui.boostBtn, ui.brakeBtn);
+input.bindItem(ui.itemBtn);
 input.onPause = () => {
   if (game.state === 'racing') pauseGame();
   else if (game.state === 'paused' && ui.current === 'pause') actions.resume();
@@ -301,6 +302,12 @@ game.events = {
     ui.banner(t('knockedOut'), 'hot');
   },
   land: () => audio.hitSfx(),
+  itemGot: () => audio.pickupSfx(),
+  itemUsed: () => audio.fireSfx(),
+  itemHit: () => {
+    audio.hitSfx();
+    ui.banner(t('hitBy'), 'hot');
+  },
   fell: () => {
     audio.hitSfx();
     ui.banner(t('fellOff'), 'hot');
@@ -356,6 +363,7 @@ game.onFrame = () => {
     energy: s.energy,
     boosting: s.boosting,
     place: game.place,
+    item: s.item,
   });
 };
 
