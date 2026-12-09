@@ -160,33 +160,74 @@ export class AudioEngine {
   }
 
   // ---- regn & åska ----
-  private rainNode: { g: GainNode; src: AudioBufferSourceNode } | null = null;
+  private rainWash: { g: GainNode; lfoG: GainNode } | null = null;
+  private lastDrop = 0;
 
-  /** Regnbrus: 0..1. Startas första gången regn hörs. */
+  /**
+   * Regn: enskilda droppar (korta, slumpade toner/sidor) i stället för konstant brus,
+   * plus ett mycket lågt, långsamt svallande underlag. level 0..1.
+   */
   setRain(level: number): void {
     const c = this.ctx;
     if (!c) return;
-    if (!this.rainNode) {
+    if (!this.rainWash) {
       if (level < 0.02) return;
       const src = c.createBufferSource();
       src.buffer = this.noiseBuf;
       src.loop = true;
-      const hp = c.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 1400;
-      const lp = c.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 7500;
+      const bp = c.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 650;
+      bp.Q.value = 0.6;
       const g = c.createGain();
       g.gain.value = 0;
-      src.connect(hp);
-      hp.connect(lp);
-      lp.connect(g);
+      const lfo = c.createOscillator();
+      lfo.frequency.value = 0.11;
+      const lfoG = c.createGain();
+      lfoG.gain.value = 0;
+      lfo.connect(lfoG);
+      lfoG.connect(g.gain);
+      src.connect(bp);
+      bp.connect(g);
       g.connect(this.sfxBus);
       src.start();
-      this.rainNode = { g, src };
+      lfo.start();
+      this.rainWash = { g, lfoG };
     }
-    this.rainNode.g.gain.setTargetAtTime(level * 0.13, c.currentTime, 0.25);
+    const t = c.currentTime;
+    this.rainWash.g.gain.setTargetAtTime(level * 0.018, t, 0.4);
+    this.rainWash.lfoG.gain.setTargetAtTime(level * 0.012, t, 0.4);
+    // droppar: antal växer med regnstyrkan, tidpunkten är slumpad
+    if (level < 0.05 || t - this.lastDrop < 0.03) return;
+    const n = Math.min(4, Math.floor((t - this.lastDrop) * level * 22 + Math.random()));
+    this.lastDrop = t;
+    for (let i = 0; i < n; i++) this.drop(level, t + Math.random() * 0.03);
+  }
+
+  private drop(level: number, t: number): void {
+    const c = this.ctx!;
+    const s = c.createBufferSource();
+    s.buffer = this.noiseBuf;
+    const bp = c.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1800 + Math.random() * 4200;
+    bp.Q.value = 4 + Math.random() * 6;
+    const g = c.createGain();
+    const v = (0.015 + Math.random() * 0.05) * (0.4 + level);
+    const dur = 0.012 + Math.random() * 0.03;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(v, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(bp);
+    bp.connect(g);
+    if (typeof c.createStereoPanner === 'function') {
+      const pan = c.createStereoPanner();
+      pan.pan.value = Math.random() * 2 - 1;
+      g.connect(pan);
+      pan.connect(this.sfxBus);
+    } else g.connect(this.sfxBus);
+    s.start(t, Math.random() * 1.5);
+    s.stop(t + dur + 0.02);
   }
 
   /** Åska: mullrande lågpassbrus efter en fördröjning (ljud går långsammare än ljus). */
