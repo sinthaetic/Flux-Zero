@@ -279,3 +279,8 @@ button:focus:not(:focus-visible) { outline: none; }
 .ss-traits .pro::before { content: '+'; color: var(--lime); }
 .ss-traits .con::before { content: '−'; color: #ff5a6e; }
 @media (max-width: 700px) { .ss-traits { font-size: 0.75em; } }
+
+/* låsta knappar direkt efter målgång (skydd mot misstryck) */
+.btn.cool { opacity: 0.4; pointer-events: none; position: relative; overflow: hidden; }
+.btn.cool::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--cyan); transform-origin: left; animation: coolfill 1.8s linear forwards; }
+@keyframes coolfill { from { transform: scaleX(0); } to { transform: scaleX(1); } }

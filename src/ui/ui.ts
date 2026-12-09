@@ -536,6 +536,39 @@ export class UI {
        </div>`,
     );
     this.wire(s);
+    // skydd mot misstryck (boostknappen ligger där "Spela igen" hamnar): knapparna är låsta en kort stund
+    const foot = s.querySelector<HTMLElement>('footer');
+    if (foot) {
+      const btns = [...foot.querySelectorAll<HTMLButtonElement>('.btn')];
+      btns.forEach((b) => {
+        b.disabled = true;
+        b.classList.add('cool');
+      });
+      window.setTimeout(() => {
+        btns.forEach((b) => {
+          b.disabled = false;
+          b.classList.remove('cool');
+        });
+      }, 1800);
+      // topplisteplats: första trycket på "Spela igen"/"Meny" varnar, det andra hoppar över
+      let saved = !d.qualifies;
+      let armed = false;
+      foot.addEventListener(
+        'click',
+        (e) => {
+          const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+          if (saved || (act !== 'restart' && act !== 'menu')) return;
+          if (!armed) {
+            e.stopPropagation();
+            armed = true;
+            this.toast(t('saveFirst'));
+            window.setTimeout(() => (armed = false), 3500);
+          }
+        },
+        true,
+      );
+      s.addEventListener('fz-saved', () => (saved = true));
+    }
     const form = s.querySelector<HTMLFormElement>('form');
     if (form) {
       const input = form.querySelector('input')!;
@@ -546,6 +579,7 @@ export class UI {
         this.a.saveScore(name);
         form.classList.add('hidden');
         s.querySelector('[data-f=saved]')!.classList.remove('hidden');
+        s.dispatchEvent(new Event('fz-saved'));
       });
     }
   }
