@@ -24,7 +24,7 @@ export class AudioEngine {
       this.sfxBus.gain.value = this.sfxOn ? 1 : 0;
       this.sfxBus.connect(this.master);
       this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.value = this.musicOn ? 0.7 : 0;
+      this.musicBus.gain.value = this.musicOn ? 1 : 0;
       this.musicBus.connect(this.master);
       const len = this.ctx.sampleRate * 2;
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -49,7 +49,7 @@ export class AudioEngine {
   setMusic(on: boolean): void {
     this.musicOn = on;
     save('music', on);
-    if (this.ctx) this.musicBus.gain.setTargetAtTime(on ? 0.7 : 0, this.ctx.currentTime, 0.05);
+    if (this.ctx) this.musicBus.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.05);
   }
 
   // ---- motor ----
@@ -96,9 +96,9 @@ export class AudioEngine {
     e.o1.frequency.setTargetAtTime(f, t, 0.05);
     e.o2.frequency.setTargetAtTime(f * 1.505, t, 0.05);
     e.lp.frequency.setTargetAtTime(260 + speed * 900 + boost * 900, t, 0.08);
-    e.g.gain.setTargetAtTime(0.05 + Math.min(1, speed) * 0.07 + boost * 0.05, t, 0.08);
+    e.g.gain.setTargetAtTime(0.02 + Math.min(1, speed) * 0.03 + boost * 0.025, t, 0.08);
     e.windF.frequency.setTargetAtTime(500 + speed * 2200, t, 0.1);
-    e.wind.gain.setTargetAtTime(Math.min(1.2, speed) * 0.09 + boost * 0.12, t, 0.1);
+    e.wind.gain.setTargetAtTime(Math.min(1.2, speed) * 0.04 + boost * 0.06, t, 0.1);
   }
 
   stopEngine(): void {
