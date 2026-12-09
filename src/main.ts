@@ -20,7 +20,7 @@ import { createStore, setLeaderboardTrack } from './data/leaderboard';
 import { fmtTime } from './data/format';
 import { shareTime, copyLink } from './data/share';
 import { wakeLock } from './wakelock';
-import { SHIPS, type ShipId } from './game/shipmodels';
+import { SHIPS, loadShipGlbs, type ShipId } from './game/shipmodels';
 
 const langPref = load<Lang | 'auto'>('lang', 'auto');
 setLang(detectLang(langPref === 'auto' ? null : langPref));
@@ -31,6 +31,7 @@ const root = document.getElementById('ui') as HTMLElement;
 
 let trackId = load<string>('track', 'neon');
 const game = new Game(canvas, trackDef(trackId));
+void loadShipGlbs(import.meta.env.BASE_URL).then((ok) => ok && game.refreshShipModels());
 trackId = game.track.def.id;
 setLeaderboardTrack(trackId);
 const bestKey = () => (trackId === 'neon' ? 'best' : `best.${trackId}`);

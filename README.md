@@ -81,3 +81,6 @@ Obs: öppen insättning går att fuska med – lägg valideringen i en Edge Func
 ### Vridningar och stup
 - `rolls` i bandefinitionen får banan att rulla runt sin egen axel: en hel korkskruv på Neon City, en 180°-vändning (uppochner) på Ember Canyon. Kameran och hela världen följer med, och vita/magenta varningsportar står före.
 - Neon City har ett stup (cirka 27° lutning, 150 enheter ned) följt av en lång uppförsbacke.
+
+### Blender-modeller
+`tools/blender/build_ship.py` bygger skepp i Blender (headless via `pip install bpy`) och exporterar `.glb` till `public/models/`. Spelet laddar dem vid start (`loadShipGlbs`) och byter automatiskt ut den kodade modellen; materialen (`paint`, `dark`, `trim`, `glass`, `accent`, `glow`) ersätts med spelets PBR-material och lackering. Kör: `python tools/blender/build_ship.py vektor public/models/vektor.glb`.

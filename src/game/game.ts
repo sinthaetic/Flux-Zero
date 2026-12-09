@@ -138,6 +138,11 @@ export class Game {
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
   }
 
+  /** Bygg om alla skeppsmodeller (efter att Blender-modeller laddats). */
+  refreshShipModels(): void {
+    for (const sh of this.allShips()) sh.setModel(sh.def);
+  }
+
   private applyTheme(): void {
     const th = THEMES[this.track.def.theme];
     this.renderer.setClearColor(th.fog);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export type ShipId = 'vektor' | 'kestrel' | 'bastion' | 'shard' | 'corvid' | 'mammoth' | 'helix' | 'ember';
 
@@ -261,6 +262,58 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
   return tex;
 }
 
+/** Modeller byggda i Blender (tools/blender) som ersätter de kodade skeppen när de laddats. */
+const GLB_IDS: ShipId[] = ['vektor'];
+const glbScenes = new Map<string, THREE.Object3D>();
+export async function loadShipGlbs(base: string): Promise<boolean> {
+  const loader = new GLTFLoader();
+  let any = false;
+  await Promise.all(
+    GLB_IDS.map(async (id) => {
+      try {
+        const gltf = await loader.loadAsync(`${base}models/${id}.glb`);
+        glbScenes.set(id, gltf.scene);
+        any = true;
+      } catch {
+        /* faller tillbaka på den kodade modellen */
+      }
+    }),
+  );
+  return any;
+}
+
+function fromGlb(d: ShipDef, mats: Record<string, THREE.Material>): ShipModel {
+  const scene = glbScenes.get(d.id)!;
+  scene.updateMatrixWorld(true);
+  const buckets = new Map<string, THREE.BufferGeometry[]>();
+  const engines: THREE.Vector3[] = [];
+  scene.traverse((o) => {
+    if (o.name.startsWith('engine_')) engines.push(o.getWorldPosition(new THREE.Vector3()));
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const name = (m.material as THREE.Material).name;
+    let g = m.geometry.clone();
+    g.applyMatrix4(m.matrixWorld);
+    if (g.index) g = g.toNonIndexed();
+    for (const n of Object.keys(g.attributes)) if (!['position', 'normal'].includes(n)) g.deleteAttribute(n);
+    planarUV(g);
+    const list = buckets.get(name) ?? [];
+    list.push(g);
+    buckets.set(name, list);
+  });
+  const group = new THREE.Group();
+  for (const [name, list] of buckets) {
+    const mat = mats[name] ?? mats.dark;
+    group.add(new THREE.Mesh(mergeGeometries(list)!, mat));
+    list.forEach((g) => g.dispose());
+  }
+  group.position.y = -0.2;
+  engines.forEach((e) => (e.y -= 0.2));
+  const wrap = new THREE.Group();
+  wrap.add(group);
+  return { group: wrap, engines };
+}
+
 const stdMats = new Set<THREE.MeshStandardMaterial>();
 let shipEnv: THREE.Texture | null = null;
 /** Miljöreflektioner för alla skeppsmaterial (byts vid banbyte). */
@@ -389,6 +442,10 @@ export function buildShipModel(d: ShipDef): ShipModel {
     addMesh(m);
   };
   const w = d.fuseW;
+
+  if (glbScenes.has(d.id)) {
+    return fromGlb(d, { paint: hull, dark, trim, glass, accent, glow: glowMat });
+  }
 
   // skrov
   const N = d.noseLen ?? 1;

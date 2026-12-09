@@ -147,7 +147,9 @@ export class Ship {
   }
 
   /** Byt skeppsmodell (även under körning). */
+  def: ShipDef = SHIPS[0];
   setModel(def: ShipDef): void {
+    this.def = def;
     for (const c of [...this.body.children]) {
       this.body.remove(c);
       c.traverse((o) => {
