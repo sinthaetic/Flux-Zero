@@ -125,6 +125,10 @@ const sv = {
   qualityAuto: 'Auto',
   qualityHigh: 'Hög',
   qualityLow: 'Låg',
+  weather: 'Väder',
+  weatherAuto: 'Växlande',
+  weatherOff: 'Torrt',
+  weatherRain: 'Regn',
 
   // Sensorer
   gyroDenied: 'Lutningsstyrning nekades – använder knappar istället.',
@@ -283,6 +287,10 @@ const en: Dictionary = {
   qualityAuto: 'Auto',
   qualityHigh: 'High',
   qualityLow: 'Low',
+  weather: 'Weather',
+  weatherAuto: 'Dynamic',
+  weatherOff: 'Dry',
+  weatherRain: 'Rain',
   ship: 'Ship',
   shipVektor: 'Vektor',
   shipKestrel: 'Kestrel',

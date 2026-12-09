@@ -9,6 +9,8 @@ import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
 import { ItemSystem, type ItemId } from './items';
 import { ChaseCam } from './camera';
+import { Weather, type WeatherMode } from './weather';
+import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
 
@@ -78,6 +80,9 @@ export class Game {
   private showT = 0;
   readonly cam = new ChaseCam();
   private streaks = new Streaks();
+  weather!: Weather;
+  private fogTmp = new THREE.Color();
+  private gloomCol = new THREE.Color(0x2c3442);
   private post: Post;
   state: GameState = 'menu';
   events: Partial<GameEvents> = {};
@@ -124,6 +129,9 @@ export class Game {
     this.scene.add(this.world.group);
     this.scene.add(this.hemi, this.sunLight);
     this.makeItems();
+    this.weather = new Weather(this.worldQuality);
+    this.weather.mode = load<WeatherMode>('weather', 'auto');
+    this.scene.add(this.weather.spray);
     this.applyTheme();
 
     this.scene.add(this.ship.group);
@@ -131,6 +139,7 @@ export class Game {
     this.spawnRivals();
     this.scene.add(this.cam.camera);
     this.cam.camera.add(this.streaks.mesh);
+    this.cam.camera.add(this.weather.rainLines);
 
     this.resetShip();
     this.resize();
@@ -159,6 +168,7 @@ export class Game {
     this.env = buildEnv(this.renderer, this.track.def.theme);
     setShipEnv(this.env);
     this.world.setEnv(this.env);
+    this.weather.begin(this.track.def.theme, true);
   }
 
   private makeItems(): void {
@@ -359,6 +369,7 @@ export class Game {
   }
 
   beginCountdown(): void {
+    this.weather.raceStart();
     this.resetShip();
     this.state = 'countdown';
     this.countdownT = 3.2;
@@ -409,13 +420,17 @@ export class Game {
         this.cam.addShake(1);
         this.events.hitWall?.();
       }
-      if (r.padHit || r.boostStarted) this.events.boost?.();
+      if (r.padHit || r.boostStarted) {
+        this.events.boost?.();
+        this.weather.splash(2);
+      }
       if (r.knockedOut) {
         this.cam.addShake(1.4);
         this.events.knockout?.();
       }
       if (r.respawned) this.events.respawn?.();
       if (r.landed) {
+        this.weather.splash(5, true);
         this.cam.addShake(0.8);
         this.events.land?.();
       }
@@ -537,8 +552,37 @@ export class Game {
     this.cam.update(dt, this.ship, this.track, f, this.state === 'menu' || this.state === 'finished');
     this.streaks.update(dt, this.ship.speed, this.ship.boostK);
     this.world.update(dt, this.cam.camera.position);
+    this.updateWeather(dt);
     this.post.render(this.scene, this.cam.camera, this.ship.boostK);
     this.onFrame(dt);
+  }
+
+  private updateWeather(dt: number): void {
+    const w = this.weather;
+    const tn = this.track.tunnel;
+    const s = this.ship.s;
+    const inTunnel = !!tn && s > tn[0] - 8 && s < tn[1] + 8;
+    const ships = this.allShips();
+    w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
+    const th = THEMES[this.track.def.theme];
+    const v = w.visible;
+    const fog = this.scene.fog as THREE.Fog;
+    this.fogTmp.setHex(th.fog).lerp(this.gloomCol, v * (this.track.def.theme === 'night' ? 0.45 : 0.6));
+    fog.color.copy(this.fogTmp);
+    fog.near = th.near * (1 - 0.45 * v);
+    fog.far = th.far * (1 - 0.5 * v);
+    (this.scene.background as THREE.Color).copy(this.fogTmp);
+    this.renderer.setClearColor(this.fogTmp);
+    this.hemi.intensity = th.hemiI * (1 - 0.3 * v) + w.flash * 2.2;
+    this.sunLight.intensity = th.sunI * (1 - 0.55 * v);
+    this.world.setWet(w.wet);
+    this.world.setOvercast(v);
+    this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
+  }
+
+  setWeatherMode(m: WeatherMode): void {
+    this.weather.setMode(m);
+    save('weather', m);
   }
 
   /** Sänker upplösningen om bildrutorna blir för långsamma, höjer när det finns marginal. */

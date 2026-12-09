@@ -157,6 +157,59 @@ export class AudioEngine {
     s.stop(t + dur + 0.05);
   }
 
+  // ---- regn & åska ----
+  private rainNode: { g: GainNode; src: AudioBufferSourceNode } | null = null;
+
+  /** Regnbrus: 0..1. Startas första gången regn hörs. */
+  setRain(level: number): void {
+    const c = this.ctx;
+    if (!c) return;
+    if (!this.rainNode) {
+      if (level < 0.02) return;
+      const src = c.createBufferSource();
+      src.buffer = this.noiseBuf;
+      src.loop = true;
+      const hp = c.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1400;
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 7500;
+      const g = c.createGain();
+      g.gain.value = 0;
+      src.connect(hp);
+      hp.connect(lp);
+      lp.connect(g);
+      g.connect(this.sfxBus);
+      src.start();
+      this.rainNode = { g, src };
+    }
+    this.rainNode.g.gain.setTargetAtTime(level * 0.13, c.currentTime, 0.25);
+  }
+
+  /** Åska: mullrande lågpassbrus efter en fördröjning (ljud går långsammare än ljus). */
+  thunder(delay: number, power: number): void {
+    const c = this.ctx;
+    if (!c) return;
+    const t = c.currentTime + delay;
+    const s = c.createBufferSource();
+    s.buffer = this.noiseBuf;
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420, t);
+    lp.frequency.exponentialRampToValueAtTime(70, t + 3.2);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.9 * power, t + 0.12);
+    g.gain.setTargetAtTime(0.35 * power, t + 0.2, 0.4);
+    g.gain.setTargetAtTime(0.0001, t + 1.3, 0.8);
+    s.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxBus);
+    s.start(t);
+    s.stop(t + 4.2);
+  }
+
   boostSfx(): void {
     this.noise(1.1, 300, 5200, 0.35, 0.9);
     this.tone(180, 0.7, 'sawtooth', 0.08, 0, 700);

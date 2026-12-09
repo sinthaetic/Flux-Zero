@@ -9,6 +9,7 @@ import { LAPS, BASE_URL } from './config';
 import { load, save } from './storage';
 import { detectInAppBrowser, isTouch } from './env';
 import { Game, Quality } from './game/game';
+import type { WeatherMode } from './game/weather';
 import { trackDef } from './game/tracks';
 import type { Difficulty } from './game/ai';
 import { BASE_SPEED } from './game/ship';
@@ -44,6 +45,7 @@ let bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
 if (bestLapMs === null) bestLapMs = Infinity;
 let controlPref = load<ControlMode | 'auto'>('control', 'auto');
 let quality = load<Quality>('quality', 'auto');
+let weather = load<WeatherMode>('weather', 'auto');
 let diff = load<Difficulty>('diff', 'normal');
 let shipId = load<ShipId>('ship', 'vektor');
 const shipDef = (id: string) => SHIPS.find((s) => s.id === id) ?? SHIPS[0];
@@ -73,6 +75,7 @@ const settingsState = (): SettingsState => ({
   tiltAvailable: isTouch,
   sens: input.sensitivity,
   quality,
+  weather,
   lang: langPref,
   ship: shipId,
   diff,
@@ -197,6 +200,10 @@ const actions: Actions = {
         diff = v as Difficulty;
         save('diff', diff);
         game.setDifficulty(diff);
+        break;
+      case 'weather':
+        weather = v as WeatherMode;
+        game.setWeatherMode(weather);
         break;
       case 'quality':
         quality = v as Quality;
@@ -350,8 +357,10 @@ music.onEnded = (n) => {
 };
 
 // ---------- HUD-loop & ljud ----------
+game.weather.onThunder = (delay, power) => audio.thunder(delay, power);
 game.onFrame = () => {
   const s = game.ship;
+  audio.setRain(game.weather.visible);
   const active = game.state === 'racing' || game.state === 'countdown' || game.state === 'paused';
   if (game.state === 'racing' || game.state === 'finished') {
     audio.setEngine(s.speed / BASE_SPEED, s.boostK);

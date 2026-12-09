@@ -25,7 +25,7 @@ export interface Actions {
   openShips(): void;
   shipStep(dir: number): void;
   saveScore(name: string): void;
-  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
+  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
   copyLink(): void;
   dismissInApp(): void;
 }
@@ -38,6 +38,7 @@ export interface SettingsState {
   tiltAvailable: boolean;
   sens: number;
   quality: 'auto' | 'high' | 'low';
+  weather: 'auto' | 'off' | 'rain';
   lang: string;
   canChangeLang: boolean;
   ship: string;
@@ -384,6 +385,7 @@ export class UI {
            ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
            <label>${t('difficulty')}</label>${seg('diff', [['easy', t('diffEasy')], ['normal', t('diffNormal')], ['hard', t('diffHard')]], st.diff)}
            <label>${t('quality')}</label>${seg('quality', [['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['low', t('qualityLow')]], st.quality)}
+           <label>${t('weather')}</label>${seg('weather', [['auto', t('weatherAuto')], ['off', t('weatherOff')], ['rain', t('weatherRain')]], st.weather)}
          </div>
          <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>
        </div>`,
@@ -391,7 +393,7 @@ export class UI {
     this.wire(s);
     s.querySelectorAll<HTMLButtonElement>('.seg button').forEach((b) =>
       b.addEventListener('click', () => {
-        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'lang' | 'ship' | 'diff';
+        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff';
         const v = b.dataset.v!;
         b.parentElement!.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
         this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' ? v === '1' : v);

@@ -32,14 +32,35 @@ void main() {
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float aberr; uniform float vignette;
+uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
+  vec2 uv = vUv;
+  float rim = 0.0;
+  // regndroppar på linsen: varje droppe fungerar som en liten omvänd lins
+  for (int i = 0; i < 12; i++) {
+    vec4 dr = drops[i];
+    if (dr.w <= 0.0) continue;
+    vec2 p = (vUv - dr.xy) * vec2(aspect, 1.0);
+    float r = length(p) / dr.z;
+    if (r < 1.0) {
+      float lens = (1.0 - r * r) * dr.w;
+      uv -= p / vec2(aspect, 1.0) * lens * 0.85;
+      rim += smoothstep(0.7, 1.0, r) * (1.0 - r) * 2.0 * dr.w;
+    }
+  }
+  vec2 dd = uv - 0.5;
   vec3 col;
-  col.r = texture2D(tScene, vUv + d * aberr).r;
-  col.g = texture2D(tScene, vUv).g;
-  col.b = texture2D(tScene, vUv - d * aberr).b;
-  col += texture2D(tBloom, vUv).rgb * strength;
+  col.r = texture2D(tScene, uv + dd * aberr).r;
+  col.g = texture2D(tScene, uv).g;
+  col.b = texture2D(tScene, uv - dd * aberr).b;
+  col += texture2D(tBloom, uv).rgb * strength;
+  col += rim * vec3(0.10, 0.14, 0.2);
+  // regnmulet: lite avmättad och mörkare, blixt lyser upp allt
+  float l = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col, vec3(l), gloom * 0.35) * (1.0 - gloom * 0.12);
+  col += vec3(0.55, 0.62, 0.95) * flash * 0.22 * (0.4 + l);
   col *= 1.0 - dot(d, d) * vignette;
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
@@ -83,6 +104,10 @@ export class Post {
       strength: { value: 0.85 },
       aberr: { value: 0.002 },
       vignette: { value: 0.55 },
+      drops: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
+      aspect: { value: 1.6 },
+      flash: { value: 0 },
+      gloom: { value: 0 },
     });
     this.quad = new THREE.Mesh(geo, this.extract);
     this.quad.frustumCulled = false;
@@ -107,6 +132,15 @@ export class Post {
     this.quad.material = mat;
     this.renderer.setRenderTarget(target);
     this.renderer.render(this.quad, this.cam);
+  }
+
+  /** Väderparametrar till slutpasset (linsdroppar, mörkare/avmättad bild, blixt). */
+  setWeather(drops: THREE.Vector4[], aspect: number, flash: number, gloom: number): void {
+    const u = this.comp.uniforms;
+    u.drops.value = drops;
+    u.aspect.value = aspect;
+    u.flash.value = flash;
+    u.gloom.value = gloom;
   }
 
   render(scene: THREE.Scene, camera: THREE.Camera, boost: number): void {

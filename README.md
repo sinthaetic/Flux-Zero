@@ -84,3 +84,6 @@ Obs: öppen insättning går att fuska med – lägg valideringen i en Edge Func
 
 ### Blender-modeller
 `tools/blender/build_ship.py` bygger skepp i Blender (headless via `pip install bpy`) och exporterar `.glb` till `public/models/`. Spelet laddar dem vid start (`loadShipGlbs`) och byter automatiskt ut den kodade modellen; materialen (`paint`, `dark`, `trim`, `glass`, `accent`, `glow`) ersätts med spelets PBR-material och lackering. Kör: `python tools/blender/build_ship.py vektor public/models/vektor.glb`.
+
+## Väder
+`src/game/weather.ts`: regnet kommer och går i slumpade faser (klart → uppbyggnad → regn → ev. åska → avtagande) med olika chans per miljö. Regnstrimmor (faller mot världens "ner"), blöt blank väg, mulen himmel/dimma, vattenspray bakom skeppen, droppar på linsen (i post-shadern), blixtar och åska + regnljud. Inställning: Växlande / Torrt / Regn.

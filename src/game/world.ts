@@ -475,6 +475,25 @@ export class World {
   private skyFollow: THREE.Object3D[] = [];
   private sea: THREE.Mesh | null = null;
   private pbr: THREE.MeshStandardMaterial[] = [];
+  private roadMat: THREE.MeshStandardMaterial | null = null;
+  private roadBase = { rough: 0.85, env: 0.5 };
+  private skyBase = new THREE.Color(0xffffff);
+
+  /** Blöt väg: blankare, mer reflektion och mörkare asfalt. */
+  setWet(w: number): void {
+    const m = this.roadMat;
+    if (!m) return;
+    m.roughness = this.roadBase.rough * (1 - 0.72 * w);
+    m.envMapIntensity = this.roadBase.env * (1 + 1.3 * w);
+    m.color.setScalar(1 - 0.3 * w);
+    m.metalness = Math.min(0.8, m.userData.metal + 0.3 * w);
+  }
+
+  /** Mulen himmel under regn. */
+  setOvercast(k: number): void {
+    const m = (this.sky?.material as THREE.MeshBasicMaterial | undefined);
+    m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
+  }
 
   /** Miljöreflektioner för vägen och barriärerna. */
   setEnv(tex: THREE.Texture): void {
@@ -554,6 +573,9 @@ export class World {
         : { map: asp.map, emissiveMap: roadTex, emissive: 0xffffff, emissiveIntensity: 1, roughnessMap: asp.rough, roughness: 0.85, metalness: 0.45, bumpMap: asp.bump, bumpScale: 1.6, envMapIntensity: 0.9 },
     );
     this.pbr.push(roadMat);
+    this.roadMat = roadMat;
+    this.roadBase = { rough: roadMat.roughness, env: roadMat.envMapIntensity };
+    roadMat.userData.metal = roadMat.metalness;
     const road = new THREE.Mesh(roadGeo, roadMat);
     road.frustumCulled = false;
     g.add(road);
