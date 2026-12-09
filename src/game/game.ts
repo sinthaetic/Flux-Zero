@@ -5,6 +5,7 @@ import { World, FOG_COLOR } from './world';
 import { Ship } from './ship';
 import { ChaseCam } from './camera';
 import { Streaks } from './fx';
+import { Post } from './post';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -35,6 +36,7 @@ export class Game {
   readonly ship = new Ship();
   readonly cam = new ChaseCam();
   private streaks = new Streaks();
+  private post: Post;
   state: GameState = 'menu';
   events: Partial<GameEvents> = {};
   controls: Controls = { steer: () => 0, boost: () => false, brake: () => false };
@@ -70,6 +72,7 @@ export class Game {
       stencil: false,
       powerPreference: 'high-performance',
     });
+    this.post = new Post(this.renderer);
     this.pixelRatioCap = Math.min(dpr, 2);
     this.pixelRatio = this.pixelRatioCap;
     this.renderer.setClearColor(FOG_COLOR);
@@ -97,6 +100,7 @@ export class Game {
 
   setQuality(q: Quality): void {
     this.quality = q;
+    this.post.enabled = q !== 'low';
     this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
     this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
     this.resize();
@@ -107,6 +111,8 @@ export class Game {
     const h = window.innerHeight;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
+    const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.post.setSize(db.x, db.y);
     this.cam.camera.aspect = w / h;
     // smal skärm → större vertikalt FOV så banan inte känns klippt
     this.cam.fovBase = w / h < 1.5 ? 76 : 68;
@@ -247,7 +253,7 @@ export class Game {
     this.cam.update(dt, this.ship, this.track, f, this.state === 'menu' || this.state === 'finished');
     this.streaks.update(dt, this.ship.speed, this.ship.boostK);
     this.world.update(dt, this.cam.camera.position);
-    this.renderer.render(this.scene, this.cam.camera);
+    this.post.render(this.scene, this.cam.camera, this.ship.boostK);
     this.onFrame(dt);
   }
 
@@ -265,7 +271,11 @@ export class Game {
     } else {
       this.slowFor = this.fastFor = 0;
     }
-    if (this.slowFor > 1.2 && this.pixelRatio > 0.8) {
+    if (this.slowFor > 1.2 && this.post.enabled && this.post.supported) {
+      this.post.enabled = false; // första åtgärd: stäng av bloom
+      this.slowFor = 0;
+      this.ema = 16;
+    } else if (this.slowFor > 1.2 && this.pixelRatio > 0.8) {
       this.pixelRatio = Math.max(0.75, this.pixelRatio - 0.25);
       this.slowFor = 0;
       this.ema = 16;

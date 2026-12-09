@@ -40,7 +40,7 @@ Tips: lägg till på hemskärmen (iPhone: Dela → Lägg till på hemskärmen ·
 src/strings.ts        All UI-text (engelska + svenska, auto efter telefonens språk). Lägg till språk här.
 src/main.ts           Flöde: meny → kalibrering → nedräkning → race → resultat
 src/game/track.ts     Bana (spline + ramar + bankning)      world.ts  väg, väggar, stad, bågar, plattor
-src/game/ship.ts      Skeppsfysik + modell                  camera.ts följ-kamera, FOV, skak     fx.ts ljusstreck
+src/game/ship.ts      Skeppsfysik + modell                  camera.ts följ-kamera, FOV, skak     fx.ts ljusstreck   post.ts bloom + aberration + vinjett (av på Grafik: Låg, stängs av automatiskt om bildrutorna blir långsamma)
 src/input.ts          Lutning (iOS-tillstånd, kalibrering), knappar, tangentbord
 src/audio/audio.ts    Motorljud + effekter (Web Audio)      music.ts  mp3 med crossfade
 src/data/leaderboard.ts  Topplista: LocalStore (nu) / SupabaseStore (förberedd)

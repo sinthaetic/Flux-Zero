@@ -166,17 +166,42 @@ function padTexture(): THREE.CanvasTexture {
 
 function windowTexture(): THREE.CanvasTexture {
   const r = rng(7);
-  return canvasTex(128, 128, (g) => {
+  // Tunna ljusband per våning med avbrott, i stället för stora rutor → mjukare, mindre "voxel"
+  return canvasTex(256, 256, (g) => {
     g.fillStyle = '#000';
-    g.fillRect(0, 0, 128, 128);
-    for (let y = 0; y < 4; y++) {
-      for (let x = 0; x < 4; x++) {
-        if (r() > 0.55) continue;
-        const b = 90 + Math.floor(r() * 120);
-        g.fillStyle = `rgb(${b},${b},${b})`;
-        g.fillRect(x * 32 + 5, y * 32 + 6, 22, 18);
+    g.fillRect(0, 0, 256, 256);
+    const floors = 16;
+    for (let f = 0; f < floors; f++) {
+      const y = f * 16 + 5;
+      let x = 0;
+      while (x < 256) {
+        const len = 12 + Math.floor(r() * 70);
+        if (r() < 0.62) {
+          const b = 70 + Math.floor(r() * 150);
+          g.fillStyle = `rgb(${b},${b},${b})`;
+          g.fillRect(x, y, Math.min(len, 256 - x), 3 + (r() < 0.2 ? 2 : 0));
+        }
+        x += len + 4 + Math.floor(r() * 20);
       }
     }
+    // lodräta ljuslister (hörn/pelare)
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      g.fillRect(Math.floor(r() * 250), 0, 2, 256);
+    }
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.fillRect(0, 0, 3, 256); // hörnlist (tilear)
+  });
+}
+
+function beaconTexture(): THREE.CanvasTexture {
+  return canvasTex(64, 64, (g) => {
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.25, 'rgba(255,255,255,0.5)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
   });
 }
 
@@ -211,6 +236,8 @@ export class World {
   readonly group = new THREE.Group();
   readonly pads: Pad[] = [];
   private sky: THREE.Mesh;
+  private beacons!: THREE.Points;
+  private t = 0;
   private stars: THREE.Points;
   private padTex: THREE.CanvasTexture;
   private wallTexL: THREE.CanvasTexture;
@@ -425,7 +452,8 @@ export class World {
   private buildCity(track: Track, count: number): THREE.Mesh {
     const r = rng(1234);
     const parts: THREE.BufferGeometry[] = [];
-    const tint = [0x19e6ff, 0xff2bd6, 0xff9a1f, 0x7a5cff, 0xb6ff2a, 0xffffff].map((c) => new THREE.Color(c));
+    const tint = [0x19e6ff, 0xff2bd6, 0xff9a1f, 0x7a5cff, 0xb6ff2a, 0x3a7bff].map((c) => new THREE.Color(c));
+    const beacons: number[] = [];
     const sx: number[] = [], sz: number[] = [], sy: number[] = [];
     for (let i = 0; i < track.n; i += 3) {
       sx.push(track.pos[i * 3]);
@@ -452,7 +480,7 @@ export class World {
       const base = sy[i] - 260 - r() * 60;
       const geo = new THREE.BoxGeometry(w, h, d);
       const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
-      for (let u = 0; u < uv.count; u++) uv.setXY(u, (uv.getX(u) * Math.max(w, d)) / 26, (uv.getY(u) * h) / 26);
+      for (let u = 0; u < uv.count; u++) uv.setXY(u, (uv.getX(u) * Math.max(w, d)) / 44, (uv.getY(u) * h) / 70);
       geo.translate(x, base + h / 2, z);
       const c = tint[Math.floor(r() * tint.length)].clone().multiplyScalar(0.55 + r() * 0.45);
       const colors = new Float32Array(geo.getAttribute('position').count * 3);
@@ -461,12 +489,19 @@ export class World {
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       parts.push(geo);
+      if (h > 330) beacons.push(x, base + h + 2, z);
       placed++;
     }
     const merged = mergeGeometries(parts)!;
     parts.forEach((p) => p.dispose());
     const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ map: windowTexture(), vertexColors: true }));
     mesh.frustumCulled = false;
+    this.beacons = new THREE.Points(
+      new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(beacons, 3)),
+      new THREE.PointsMaterial({ color: 0xff3b5c, size: 7, sizeAttenuation: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, map: beaconTexture() }),
+    );
+    this.beacons.frustumCulled = false;
+    this.group.add(this.beacons);
     return mesh;
   }
 
@@ -476,5 +511,7 @@ export class World {
     this.padTex.offset.y -= dt * 0.9;
     this.wallTexL.offset.x += dt * 0.6;
     this.wallTexR.offset.x -= dt * 0.6;
+    (this.beacons.material as THREE.PointsMaterial).opacity = 0.55 + 0.45 * Math.sin(this.t * 3);
+    this.t += dt;
   }
 }
