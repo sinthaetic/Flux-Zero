@@ -9,6 +9,6 @@ Lägg dina mp3-filer här (de laddas av `src/audio/music.ts`). Saknas en fil spe
 | `lastlap.mp3`  | Sista varvet                        | ja     |
 | `record.mp3`   | Målgång med nytt rekord / topp 10   | nej    |
 
-Nu finns: `race.mp3` (Suno track 1), `menu.mp3` (Suno track 2) och `lastlap.mp3` (Suno track 3). `record.mp3` saknas ännu.
+Nu finns alla fyra: `race.mp3`, `menu.mp3`, `lastlap.mp3` (Suno) och `record.mp3` (fanfar).
 
 Tips: använd musik du har rätt att distribuera. Gör loopar sömlösa (klipp på takt). Håll filerna under ~3 MB var för snabb start på mobil.
