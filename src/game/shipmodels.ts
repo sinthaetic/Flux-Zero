@@ -47,14 +47,14 @@ export interface ShipDef {
 }
 
 export const SHIPS: ShipDef[] = [
-  { id: 'vektor', nameKey: 'shipVektor', roleKey: 'roleVektor', stats: { speed: 6, accel: 6, handling: 6, shield: 6 }, base: '#d9d7cf', stripe: '#19e6ff', stripe2: '#8a9099', dark: '#1a2140', accent: 0xff2bd6, glow: 0x19e6ff, number: '07', fuseW: 1, podX: 1.25, podW: 0.34, podLen: 1, fin: 1, scale: 1.5, livery: 'chevron' },
-  { id: 'kestrel', nameKey: 'shipKestrel', roleKey: 'roleKestrel', stats: { speed: 9, accel: 6, handling: 5, shield: 3 }, base: '#aaa596', stripe: '#ff7a1a', stripe2: '#3a3d44', dark: '#2a1a10', accent: 0xff6a00, glow: 0xff9a1f, number: '23', fuseW: 0.75, podX: 1.5, podW: 0.26, podLen: 1.15, fin: 1.4, scale: 1.5, noseLen: 1.3, podZ: 0.35, canard: 0.6, tail: 'center', sweep: -0.9, wingT: 0.08, canopyZ: 0.35, livery: 'racing' },
-  { id: 'bastion', nameKey: 'shipBastion', roleKey: 'roleBastion', stats: { speed: 4, accel: 5, handling: 7, shield: 9 }, base: '#6f7a5a', stripe: '#d9d7cf', stripe2: '#9ad12a', dark: '#0f2a22', accent: 0xb6ff2a, glow: 0x7dffb0, number: '88', fuseW: 1.25, podX: 1.1, podW: 0.46, podLen: 0.88, fin: 0.7, scale: 1.45, noseLen: 0.85, rearWing: 1.9, nose: 'blunt', tail: 'v', sweep: 0.3, wingT: 0.18, canopyS: 1.15, livery: 'bands' },
-  { id: 'shard', nameKey: 'shipShard', roleKey: 'roleShard', stats: { speed: 5, accel: 9, handling: 8, shield: 3 }, base: '#3b3f4a', stripe: '#ff2bd6', stripe2: '#c9ccd4', dark: '#0d0820', accent: 0x19e6ff, glow: 0xff5ae0, number: '13', fuseW: 0.9, podX: 1.75, podW: 0.3, podLen: 0.85, fin: 0.5, scale: 1.5, noseLen: 1.1, podZ: -0.3, canard: 1.3, rearWing: 1.2, nose: 'fork', tail: 'v', sweep: -0.3, livery: 'split' },
-  { id: 'corvid', nameKey: 'shipCorvid', roleKey: 'roleCorvid', stats: { speed: 7, accel: 6, handling: 6, shield: 5 }, base: '#25272e', stripe: '#ff3b2e', stripe2: '#8a8f99', dark: '#0b0d12', accent: 0xff3b2e, glow: 0xff6a3a, number: '44', fuseW: 1.1, podX: 1.0, podW: 0.3, podLen: 0.9, fin: 0.4, scale: 1.5, noseLen: 1.2, delta: 2.3, tail: 'none', wingT: 0.05, livery: 'stealth' },
-  { id: 'mammoth', nameKey: 'shipMammoth', roleKey: 'roleMammoth', stats: { speed: 3, accel: 4, handling: 7, shield: 10 }, base: '#9b9a92', stripe: '#ffb21f', stripe2: '#2a2c31', dark: '#23262c', accent: 0xffa000, glow: 0xffb040, number: '99', fuseW: 1.5, podX: 1.25, podW: 0.55, podLen: 0.8, fin: 0.5, scale: 1.45, noseLen: 0.7, rearWing: 2.2, heavy: true, nose: 'blunt', tail: 'none', wingT: 0.22, canopyS: 1.2, canopyZ: -0.3, livery: 'bands' },
-  { id: 'helix', nameKey: 'shipHelix', roleKey: 'roleHelix', stats: { speed: 8, accel: 7, handling: 6, shield: 3 }, base: '#e3e6e8', stripe: '#00c2a8', stripe2: '#8a9099', dark: '#12202e', accent: 0x00ffd5, glow: 0x5affea, number: '31', fuseW: 0.8, podX: 1.35, podW: 0.28, podLen: 1.2, fin: 1.0, scale: 1.5, noseLen: 1.5, canard: 0.9, centerEngine: true, tail: 'center', sweep: 0.8, wingT: 0.07, canopyZ: 0.2, livery: 'racing' },
-  { id: 'ember', nameKey: 'shipEmber', roleKey: 'roleEmber', stats: { speed: 6, accel: 8, handling: 5, shield: 5 }, base: '#b45620', stripe: '#2a2c31', stripe2: '#d9d7cf', dark: '#1a0608', accent: 0xffd400, glow: 0xff4020, number: '66', fuseW: 1.15, podX: 1.5, podW: 0.42, podLen: 1.0, fin: 1.2, scale: 1.5, noseLen: 0.9, rearWing: 1.6, canard: 0.5, nose: 'blunt', tail: 'none', canopyZ: 0.95, canopyS: 1.1, wingT: 0.14, livery: 'flame' },
+  { id: 'vektor', nameKey: 'shipVektor', roleKey: 'roleVektor', stats: { speed: 6, accel: 6, handling: 6, shield: 6 }, base: '#dfe6f5', stripe: '#19e6ff', stripe2: '#ff2bd6', dark: '#1a2140', accent: 0xff2bd6, glow: 0x19e6ff, number: '07', fuseW: 1, podX: 1.25, podW: 0.34, podLen: 1, fin: 1, scale: 1.5, livery: 'chevron' },
+  { id: 'kestrel', nameKey: 'shipKestrel', roleKey: 'roleKestrel', stats: { speed: 9, accel: 6, handling: 5, shield: 3 }, base: '#ffb21f', stripe: '#16181f', stripe2: '#ff3b2e', dark: '#2a1a10', accent: 0xff6a00, glow: 0xff9a1f, number: '23', fuseW: 0.75, podX: 1.5, podW: 0.26, podLen: 1.15, fin: 1.4, scale: 1.5, noseLen: 1.3, podZ: 0.35, canard: 0.6, tail: 'center', sweep: -0.9, wingT: 0.08, canopyZ: 0.35, livery: 'racing' },
+  { id: 'bastion', nameKey: 'shipBastion', roleKey: 'roleBastion', stats: { speed: 4, accel: 5, handling: 7, shield: 9 }, base: '#2c8f6a', stripe: '#e8f0ff', stripe2: '#b6ff2a', dark: '#0f2a22', accent: 0xb6ff2a, glow: 0x7dffb0, number: '88', fuseW: 1.25, podX: 1.1, podW: 0.46, podLen: 0.88, fin: 0.7, scale: 1.45, noseLen: 0.85, rearWing: 1.9, nose: 'blunt', tail: 'v', sweep: 0.3, wingT: 0.18, canopyS: 1.15, livery: 'bands' },
+  { id: 'shard', nameKey: 'shipShard', roleKey: 'roleShard', stats: { speed: 5, accel: 9, handling: 8, shield: 3 }, base: '#2a1650', stripe: '#ff2bd6', stripe2: '#19e6ff', dark: '#0d0820', accent: 0x19e6ff, glow: 0xff5ae0, number: '13', fuseW: 0.9, podX: 1.75, podW: 0.3, podLen: 0.85, fin: 0.5, scale: 1.5, noseLen: 1.1, podZ: -0.3, canard: 1.3, rearWing: 1.2, nose: 'fork', tail: 'v', sweep: -0.3, livery: 'split' },
+  { id: 'corvid', nameKey: 'shipCorvid', roleKey: 'roleCorvid', stats: { speed: 7, accel: 6, handling: 6, shield: 5 }, base: '#303541', stripe: '#ff3b2e', stripe2: '#ffb21f', dark: '#0b0d12', accent: 0xff3b2e, glow: 0xff6a3a, number: '44', fuseW: 1.1, podX: 1.0, podW: 0.3, podLen: 0.9, fin: 0.4, scale: 1.5, noseLen: 1.2, delta: 2.3, tail: 'none', wingT: 0.05, livery: 'stealth' },
+  { id: 'mammoth', nameKey: 'shipMammoth', roleKey: 'roleMammoth', stats: { speed: 3, accel: 4, handling: 7, shield: 10 }, base: '#8d939c', stripe: '#ff7a00', stripe2: '#16181f', dark: '#23262c', accent: 0xffa000, glow: 0xffb040, number: '99', fuseW: 1.5, podX: 1.25, podW: 0.55, podLen: 0.8, fin: 0.5, scale: 1.45, noseLen: 0.7, rearWing: 2.2, heavy: true, nose: 'blunt', tail: 'none', wingT: 0.22, canopyS: 1.2, canopyZ: -0.3, livery: 'bands' },
+  { id: 'helix', nameKey: 'shipHelix', roleKey: 'roleHelix', stats: { speed: 8, accel: 7, handling: 6, shield: 3 }, base: '#eef1f5', stripe: '#00c2a8', stripe2: '#0a2540', dark: '#12202e', accent: 0x00ffd5, glow: 0x5affea, number: '31', fuseW: 0.8, podX: 1.35, podW: 0.28, podLen: 1.2, fin: 1.0, scale: 1.5, noseLen: 1.5, canard: 0.9, centerEngine: true, tail: 'center', sweep: 0.8, wingT: 0.07, canopyZ: 0.2, livery: 'racing' },
+  { id: 'ember', nameKey: 'shipEmber', roleKey: 'roleEmber', stats: { speed: 6, accel: 8, handling: 5, shield: 5 }, base: '#b3121b', stripe: '#15090b', stripe2: '#ffd400', dark: '#1a0608', accent: 0xffd400, glow: 0xff4020, number: '66', fuseW: 1.15, podX: 1.5, podW: 0.42, podLen: 1.0, fin: 1.2, scale: 1.5, noseLen: 0.9, rearWing: 1.6, canard: 0.5, nose: 'blunt', tail: 'none', canopyZ: 0.95, canopyS: 1.1, wingT: 0.14, livery: 'flame' },
 ];
 
 export interface ShipModel {
@@ -117,132 +117,6 @@ function loft(rings: Array<[number, number, number, number]>, cx = 0, seg = 18, 
   g.computeVertexNormals();
   planarUV(g);
   return g;
-}
-
-/** Tillverkad/använd-känsla: platttoner, fogar, nitar, varningsränder, ventilprickar, stencilmärkning och slitage. */
-function techOverlay(g: CanvasRenderingContext2D, d: ShipDef, W: number, H: number): void {
-  let seed = d.number.charCodeAt(0) * 131 + d.number.charCodeAt(1) * 17 + 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // dämpa de stora mönstren så accentfärgen blir en detalj i stället för hela skrovet
-  g.globalAlpha = 0.5;
-  g.fillStyle = d.base;
-  g.fillRect(0, 0, W, H);
-  g.globalAlpha = 1;
-  // plåtar med egen nyans
-  const rows = [0, 90, 170, 270, 380, 480, 560, 660, H];
-  for (let r = 0; r < rows.length - 1; r++) {
-    let x = 0;
-    while (x < W) {
-      const w = 90 + rnd() * 170;
-      const k = rnd();
-      g.fillStyle = k < 0.33 ? 'rgba(255,255,255,0.09)' : k < 0.66 ? 'rgba(0,0,0,0.09)' : 'rgba(0,0,0,0)';
-      g.fillRect(x, rows[r], w, rows[r + 1] - rows[r]);
-      // fog
-      g.fillStyle = 'rgba(8,8,14,0.55)';
-      g.fillRect(x, rows[r], 3, rows[r + 1] - rows[r]);
-      g.fillStyle = 'rgba(255,255,255,0.18)';
-      g.fillRect(x + 3, rows[r], 1.5, rows[r + 1] - rows[r]);
-      // nitar
-      for (let y = rows[r] + 12; y < rows[r + 1] - 8; y += 34) {
-        g.fillStyle = 'rgba(10,10,16,0.5)';
-        g.fillRect(x + 9, y, 3, 3);
-      }
-      x += w;
-    }
-    g.fillStyle = 'rgba(8,8,14,0.6)';
-    g.fillRect(0, rows[r], W, 3);
-    g.fillStyle = 'rgba(255,255,255,0.2)';
-    g.fillRect(0, rows[r] + 3, W, 1.5);
-  }
-  // varningsfält med diagonala ränder
-  const hazard = (x: number, y: number, w: number, h: number) => {
-    g.save();
-    g.beginPath();
-    g.rect(x, y, w, h);
-    g.clip();
-    g.fillStyle = 'rgba(20,20,26,0.82)';
-    g.fillRect(x, y, w, h);
-    g.fillStyle = 'rgba(235,235,225,0.92)';
-    for (let k = -h; k < w + h; k += 18) {
-      g.beginPath();
-      g.moveTo(x + k, y + h);
-      g.lineTo(x + k + 8, y + h);
-      g.lineTo(x + k + 8 + h, y);
-      g.lineTo(x + k + h, y);
-      g.closePath();
-      g.fill();
-    }
-    g.restore();
-  };
-  hazard(W * 0.06, H * 0.32, 120, 34);
-  hazard(W - 190, H * 0.5, 130, 34);
-  hazard(W * 0.28, H * 0.9, 150, 28);
-  // ventilprickar
-  const dots = (x: number, y: number, cols: number, rws: number) => {
-    for (let i = 0; i < cols; i++)
-      for (let j = 0; j < rws; j++) {
-        g.fillStyle = 'rgba(8,8,12,0.85)';
-        g.beginPath();
-        g.arc(x + i * 11, y + j * 11, 3.2, 0, Math.PI * 2);
-        g.fill();
-      }
-  };
-  dots(W * 0.12, H * 0.56, 7, 4);
-  dots(W - 120, H * 0.2, 6, 3);
-  dots(W * 0.4, H * 0.76, 8, 3);
-  // små textrader och varningsmärken
-  g.fillStyle = 'rgba(14,14,22,0.82)';
-  g.font = '700 13px "Courier New", monospace';
-  g.textAlign = 'left';
-  g.fillText('FZ//RACING DIV.', 20, H * 0.12);
-  g.fillText('MODEL ' + d.number + '-' + d.id.slice(0, 3).toUpperCase(), W - 190, H * 0.38);
-  g.font = '700 10px "Courier New", monospace';
-  g.fillText('NO STEP · CAUTION: EXHAUST', 24, H * 0.46);
-  g.fillText('HEAT SHIELD // DO NOT TOUCH', W - 230, H * 0.74);
-  g.fillRect(W * 0.55, H * 0.7, 80, 3);
-  g.fillRect(W * 0.55, H * 0.7 + 8, 56, 3);
-  // varningstriangel
-  g.beginPath();
-  g.moveTo(W - 60, H * 0.1);
-  g.lineTo(W - 36, H * 0.1 + 42);
-  g.lineTo(W - 84, H * 0.1 + 42);
-  g.closePath();
-  g.fillStyle = 'rgba(255,196,20,0.92)';
-  g.fill();
-  g.fillStyle = 'rgba(14,14,22,0.9)';
-  g.fillRect(W - 62, H * 0.1 + 14, 4, 16);
-  g.fillRect(W - 62, H * 0.1 + 34, 4, 4);
-  // stor stencilsiffra (skuggad) i skrovets färg
-  g.save();
-  g.translate(W * 0.2, H * 0.68);
-  g.rotate(-Math.PI / 2);
-  g.font = '900 96px Orbitron, sans-serif';
-  g.fillStyle = 'rgba(14,14,22,0.7)';
-  g.textAlign = 'center';
-  g.fillText(d.number, 0, 0);
-  g.restore();
-  // kantslitage: rost, repor och sot
-  for (let i = 0; i < 520; i++) {
-    const edge = rnd() < 0.5 ? rnd() * 34 : W - rnd() * 34;
-    const y = rnd() * H;
-    const k = rnd();
-    g.fillStyle = k < 0.5 ? `rgba(${120 + rnd() * 50},${60 + rnd() * 30},30,${0.25 + rnd() * 0.4})` : `rgba(235,235,225,${0.2 + rnd() * 0.3})`;
-    g.fillRect(edge, y, 1 + rnd() * 4, 1 + rnd() * 3);
-  }
-  for (let i = 0; i < 60; i++) {
-    const x = rnd() * W, y = rnd() * H;
-    g.strokeStyle = rnd() < 0.5 ? 'rgba(235,235,230,0.35)' : 'rgba(10,10,14,0.35)';
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x + (rnd() - 0.5) * 50, y + (rnd() - 0.5) * 18);
-    g.stroke();
-  }
-  const soot = g.createLinearGradient(0, H * 0.6, 0, H);
-  soot.addColorStop(0, 'rgba(10,8,8,0)');
-  soot.addColorStop(1, 'rgba(10,8,8,0.55)');
-  g.fillStyle = soot;
-  g.fillRect(0, H * 0.6, W, H * 0.4);
 }
 
 function liveryTexture(d: ShipDef): THREE.CanvasTexture {
@@ -382,7 +256,6 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
     g.fill();
   }
   g.restore();
-  techOverlay(g, d, W, H);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -477,7 +350,7 @@ function detailMaps(d: ShipDef): { orm: THREE.CanvasTexture; bump: THREE.CanvasT
   const co = mk(), cb = mk();
   const o = co.getContext('2d')!, b = cb.getContext('2d')!;
   // lack: halvblank, delvis metallisk
-  o.fillStyle = 'rgb(255,128,64)';
+  o.fillStyle = 'rgb(255,92,70)';
   o.fillRect(0, 0, W, H);
   b.fillStyle = 'rgb(140,140,140)';
   b.fillRect(0, 0, W, H);
@@ -560,9 +433,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
   const dark = std({ color: new THREE.Color(d.dark), metalness: 0.75, roughness: 0.45, envMapIntensity: 1.5 });
   const trim = std({ color: 0xaeb8c8, metalness: 1, roughness: 0.27 });
   const glass = std({ color: 0x07162a, metalness: 1, roughness: 0.05, envMapIntensity: 1.9 });
-  const finMat = std({ color: new THREE.Color(d.stripe), metalness: 0.35, roughness: 0.5 });
-  const hoseDark = std({ color: 0x15161b, metalness: 0.2, roughness: 0.7 });
-  const hoseAcc = std({ color: new THREE.Color(d.stripe2).lerp(new THREE.Color(0xff7a1a), 0.4), metalness: 0.1, roughness: 0.6 });
+  const finMat = std({ color: new THREE.Color(d.stripe2), metalness: 0.55, roughness: 0.4 });
   const accent = new THREE.MeshBasicMaterial({ color: d.accent });
   const glowMat = new THREE.MeshBasicMaterial({ color: d.glow, side: THREE.DoubleSide });
   const box = (wd: number, ht: number, dp: number, x: number, y: number, z: number, mat: THREE.Material) => {
@@ -573,7 +444,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
   const w = d.fuseW;
 
   if (glbScenes.has(d.id)) {
-    return fromGlb(d, { paint: hull, dark, trim, glass, accent, glow: glowMat, hose: hoseDark, hoseacc: hoseAcc, fin: finMat });
+    return fromGlb(d, { paint: hull, dark, trim, glass, accent, glow: glowMat });
   }
 
   // skrov
@@ -681,28 +552,6 @@ export function buildShipModel(d: ShipDef): ShipModel {
     box(0.05, 0.09, 1.1 * L, px + s * pw * 0.98, 0.34, 0.2 * L + pz, trim);
     // positionsljus på poddens nos
     box(0.07, 0.07, 0.1, px, 0.3, -1.85 * L + pz, accent);
-    // bränsletank längs poddens yttersida med metallband
-    const tank = new THREE.CylinderGeometry(pw * 0.42, pw * 0.42, 1.2 * L, 14);
-    tank.rotateX(Math.PI / 2);
-    tank.translate(px + s * pw * 1.18, 0.36, 1.25 * L + pz);
-    planarUV(tank);
-    addMesh(new THREE.Mesh(tank, hull));
-    for (const dz of [-0.55, 0.55]) {
-      const band = new THREE.CylinderGeometry(pw * 0.46, pw * 0.46, 0.08, 14);
-      band.rotateX(Math.PI / 2);
-      band.translate(px + s * pw * 1.18, 0.36, (1.25 + dz) * L + pz);
-      addMesh(new THREE.Mesh(band, trim));
-    }
-    // slangar från skrovet till poddens insida
-    for (const zz of [0.15, 0.65]) {
-      const x0 = s * 0.62 * w, x1 = px - s * pw * 0.92;
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(x0, 0.32, zz),
-        new THREE.Vector3((x0 + x1) / 2, 0.64, zz + 0.08),
-        new THREE.Vector3(x1, 0.38, zz + 0.2),
-      ]);
-      addMesh(new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.038, 6), zz < 0.4 ? hoseAcc : hoseDark));
-    }
     const ring = new THREE.Mesh(new THREE.TorusGeometry(pw * 0.8, 0.04, 6, 18), accent);
     ring.position.set(px, 0.24, 2.83 * L + pz);
     addMesh(ring);
@@ -791,13 +640,6 @@ export function buildShipModel(d: ShipDef): ShipModel {
     cd.position.set(0, 0.2, cz + 0.58);
     addMesh(cd);
     engines.push(new THREE.Vector3(0, 0.2, cz + 0.62));
-  }
-  // antenner och sensorspröt
-  for (const [ax, az, h] of [[0.28 * w, 1.55, 0.95], [-0.2 * w, 1.75, 0.65]] as Array<[number, number, number]>) {
-    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, h, 6), trim);
-    ant.position.set(ax, 0.55 + h / 2, az);
-    addMesh(ant);
-    box(0.05, 0.05, 0.05, ax, 0.55 + h, az, accent);
   }
   // ryggås och avgasrör
   box(0.1 * w, 0.1, 2.2, 0, 0.5, 0.35, dark);
