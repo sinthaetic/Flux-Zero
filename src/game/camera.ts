@@ -12,6 +12,7 @@ export class ChaseCam {
   private look = new THREE.Vector3();
   private tmp = new THREE.Vector3();
   private rollSm = 0;
+  private brakeK = 0;
   private shake = 0;
   private t = 0;
   private init = false;
@@ -32,13 +33,16 @@ export class ChaseCam {
   update(dt: number, ship: Ship, track: Track, shipFrame: Frame, cinematic = false): void {
     this.t += dt;
     const bk = ship.boostK;
-    const back = (cinematic ? 13 : 6.2) + bk * 2.6;
-    const height = (cinematic ? 4.2 : 2.5) - bk * 0.3;
+    // Dynamisk vy: högre grundläge (överblick), lägre och längre bak vid boost (fartkänsla),
+    // högre och närmare vid broms (se skeppet och kurvan).
+    this.brakeK += ((ship.braking ? 1 : 0) - this.brakeK) * Math.min(1, dt * 4);
+    const back = (cinematic ? 13 : 7.4) + bk * 2.8 - this.brakeK * 0.8;
+    const height = (cinematic ? 4.2 : 3.7) - bk * 1.1 + this.brakeK * 0.7;
     const lateral = ship.x * (cinematic ? 0.5 : 0.78);
     track.frameAt(ship.s - back, this.f);
     this.tmp.copy(this.f.pos).addScaledVector(this.f.right, lateral).addScaledVector(this.f.up, height);
-    track.frameAt(ship.s + 26, this.f2);
-    const lookT = this.f2.pos.clone().addScaledVector(this.f2.right, ship.x * 0.5).addScaledVector(this.f2.up, 1.2);
+    track.frameAt(ship.s + 22, this.f2);
+    const lookT = this.f2.pos.clone().addScaledVector(this.f2.right, ship.x * 0.5).addScaledVector(this.f2.up, 0.6);
 
     if (!this.init) {
       this.pos.copy(this.tmp);
