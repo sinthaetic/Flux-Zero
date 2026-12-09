@@ -4,10 +4,10 @@ export const TRACK_WIDTH = 26;
 const SAMPLES = 2000;
 import type { StringKey } from '../strings';
 
-export type TrackId = 'neon' | 'sun' | 'dusk' | 'cyber';
-export type Theme = 'night' | 'day' | 'dusk' | 'cyber';
+export type TrackId = 'neon' | 'sun' | 'dusk' | 'cyber' | 'mecha';
+export type Theme = 'night' | 'day' | 'dusk' | 'cyber' | 'mecha';
 /** Stadsteman (mörkt, lysande skyltar) – resten är utomhusmiljöer med kust/himmel. */
-export const isNight = (t: Theme): boolean => t === 'night' || t === 'cyber';
+export const isNight = (t: Theme): boolean => t === 'night' || t === 'cyber' || t === 'mecha';
 
 export interface TrackDef {
   id: TrackId;
@@ -38,6 +38,8 @@ export interface TrackDef {
   forks?: ForkDef[];
   /** Landmärke: kontrollpunkter [a, b] som varvar runt ett torn (spiralen) – tornet byggs i mitten. */
   spire?: [number, number];
+  /** Vertikala loopar: kontrollpunkter [a, b] (in/ut). Ramen bärs då genom loopen i stället för att utgå från världens uppåt. */
+  loops?: Array<[number, number]>;
 }
 
 export interface ForkDef {
@@ -139,6 +141,8 @@ export class Track {
   readonly holes: Hole[] = [];
   readonly skips: Skip[] = [];
   readonly rolls: Roll[] = [];
+  /** Sträckor [s0, s1] där banan går i en vertikal loop. */
+  readonly loops: Array<{ s0: number; s1: number }> = [];
   /** Halv vägbredd per sampling. */
   readonly half: Float32Array;
 
@@ -224,11 +228,28 @@ export class Track {
     const U = new THREE.Vector3();
     const flatR = new Float32Array(n * 3);
 
+    const LB = 36;
+    const zones = (def.loops ?? []).map(([a, b]) => [Math.round(nearest(a) / this.ds), Math.round(nearest(b) / this.ds)] as const);
+    for (const [i0, i1] of zones) this.loops.push({ s0: i0 * this.ds, s1: i1 * this.ds });
+    const Rm = new THREE.Vector3();
+    const Rf = new THREE.Vector3();
     for (let i = 0; i < n; i++) {
       const a = pts[wi(i - 1)];
       const b = pts[wi(i + 1)];
       T.subVectors(b, a).normalize();
-      R.crossVectors(T, WORLD_UP).normalize();
+      Rf.crossVectors(T, WORLD_UP);
+      const flatOk = Rf.length() > 1e-3;
+      if (flatOk) Rf.normalize();
+      const z = zones.find(([i0, i1]) => i >= i0 && i <= i1 + LB);
+      if (z) {
+        // loop: bär ramen (rotationsminimerande) så att höger inte vänder vid lodrät tangent
+        if (i === z[0]) Rm.copy(Rf);
+        else Rm.addScaledVector(T, -Rm.dot(T)).normalize();
+        const w = i <= z[1] ? 0 : Math.min(1, (i - z[1]) / LB);
+        const ww = w * w * (3 - 2 * w);
+        R.copy(Rm);
+        if (flatOk && ww > 0) R.lerp(Rf, ww).normalize();
+      } else R.copy(Rf);
       this.pos.set([pts[i].x, pts[i].y, pts[i].z], i * 3);
       this.tan.set([T.x, T.y, T.z], i * 3);
       flatR.set([R.x, R.y, R.z], i * 3);
@@ -288,6 +309,14 @@ export class Track {
       this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side, fork: true }, { s0: sb - hole, s1: sb, side: fk.side, fork: true });
       this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
     }
+  }
+
+  /** Ligger s i en vertikal loop (med marginal `m`)? */
+  inLoop(s: number, m = 0): boolean {
+    if (!this.loops.length) return false;
+    const w = this.wrap(s);
+    for (const l of this.loops) if (w >= l.s0 - m && w <= l.s1 + m) return true;
+    return false;
   }
 
   /** Banans rullning (rad) vid s. */

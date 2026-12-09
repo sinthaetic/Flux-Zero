@@ -35,6 +35,21 @@ function turtle() {
       }
       return api;
     },
+    /** Vertikal loop (cirkel i lodrätt plan). `shift` flyttar utfarten i sidled (+ = höger) så in- och utfart inte krockar. */
+    loop(r: number, shift: number, name: string) {
+      api.mark(name + 'a');
+      const n = Math.max(24, Math.ceil((r * 2 * Math.PI) / 12));
+      const fx = Math.cos(th), fz = Math.sin(th), rx = -Math.sin(th), rz = Math.cos(th);
+      const x0 = x, y0 = y, z0 = z;
+      for (let i = 1; i <= n; i++) {
+        const ph = (2 * Math.PI * i) / n;
+        const f = r * Math.sin(ph), u = r * (1 - Math.cos(ph)), lat = (shift * ph) / (2 * Math.PI);
+        pts.push([x0 + fx * f + rx * lat, y0 + u, z0 + fz * f + rz * lat]);
+      }
+      x = x0 + rx * shift;
+      z = z0 + rz * shift;
+      return api.mark(name + 'b');
+    },
     mark(name: string) {
       marks[name] = pts.length - 1;
       heads[name] = th;
@@ -65,7 +80,7 @@ function turtle() {
 
 const SCALE = { neon: 1.6, cyber: 1.45, sun: 1.7 };
 
-type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[]; spire?: [number, number] };
+type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[]; spire?: [number, number]; loops?: Array<[number, number]> };
 
 /** Rak bro mellan två punkter (för en sidoväg som går över dalen): sidoförskjutning håller sig vid kanten och tonar ut. */
 function bridge(pa: P, pb: P, side: 1 | -1, x0: number, taper: number, step = 40, bulge = 0): { control: P[]; n: number } {
@@ -147,6 +162,60 @@ function neonControl(): Built {
       const ia = Math.round(br.n * 0.44);
       return { a: m.f1a, b: m.f1b, side: 1 as const, control: br.control, jumps: [[ia, ia + 2]] as Array<[number, number]>, narrows: [[ia + 4, ia + 8, 0.62]] as Array<[number, number, number]>, hole: 55, x0: 6.5, taper: 70 };
     })()],
+  };
+}
+
+/** Titanverket: mechabana – dubbelloop, spiraler åt alla håll, upp-och-nervänd sträcka, korkskruv och en DNA-dubbelspiral. */
+function mechaControl(): Built {
+  const t = turtle();
+  t.fwd(380)
+    .loop(54, 34, 'L1')
+    .fwd(170)
+    .loop(50, -34, 'L2')
+    .fwd(140)
+    .turn(1, 90, 90)
+    .fwd(120)
+    .turn(-1, 360, 75, 100)
+    .fwd(80)
+    .mark('r1a')
+    .fwd(260)
+    .mark('r1b')
+    .fwd(80)
+    .turn(1, 360, 75, -100)
+    .fwd(260)
+    .turn(1, 90, 90)
+    .fwd(60)
+    .mark('r2a')
+    .fwd(300)
+    .mark('r2b')
+    .fwd(80)
+    .jump(80, 'j1')
+    .fwd(100)
+    .turn(1, 60, 100)
+    .turn(-1, 60, 100)
+    .fwd(200)
+    .turn(1, 90, 90)
+    .fwd(80)
+    .hole(140, 'h1')
+    .fwd(60)
+    .loop(52, 34, 'L3')
+    .fwd(190)
+    .turn(1, 360, 70, 60)
+    .fwd(130)
+    .turn(-1, 360, 70, -60)
+    .fwd(100)
+    .turn(1, 90, 90)
+    .fwd(269.2);
+  const r = t.end();
+  const m = r.marks;
+  return {
+    control: r.pts.slice(0, -1),
+    jumps: [[m.j1a, m.j1b]],
+    holes: [[m.h1a, m.h1b, -1]],
+    narrows: [],
+    skips: [],
+    rolls: [[m.r1a, m.r1b, Math.PI, 150], [m.r2a, m.r2b, Math.PI * 2]],
+    loops: [[m.L1a, m.L1b], [m.L2a, m.L2b], [m.L3a, m.L3b]],
   };
 }
 
@@ -338,6 +407,7 @@ function cyberControl(): Built {
 const DUSK = duskControl();
 const NEON = neonControl();
 const CYBER = cyberControl();
+const MECHA = mechaControl();
 const SUN = sunControl();
 
 export const TRACKS: TrackDef[] = [
@@ -345,6 +415,7 @@ export const TRACKS: TrackDef[] = [
   { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes, narrows: SUN.narrows, skips: SUN.skips, forks: SUN.forks },
   { id: 'dusk', nameKey: 'trackDusk', subKey: 'trackDuskSub', theme: 'dusk', scale: 1.7, control: DUSK.control, tunnel: DUSK.tunnel, jumps: DUSK.jumps, holes: DUSK.holes, narrows: DUSK.narrows, skips: DUSK.skips, rolls: DUSK.rolls },
   { id: 'cyber', nameKey: 'trackCyber', subKey: 'trackCyberSub', theme: 'cyber', scale: 1.45, control: CYBER.control, jumps: CYBER.jumps, holes: CYBER.holes, narrows: CYBER.narrows, skips: CYBER.skips, rolls: CYBER.rolls, forks: CYBER.forks, spire: CYBER.spire },
+  { id: 'mecha', nameKey: 'trackMecha', subKey: 'trackMechaSub', theme: 'mecha', scale: 1.3, control: MECHA.control, jumps: MECHA.jumps, holes: MECHA.holes, narrows: MECHA.narrows, skips: MECHA.skips, rolls: MECHA.rolls, loops: MECHA.loops },
 ];
 
 export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

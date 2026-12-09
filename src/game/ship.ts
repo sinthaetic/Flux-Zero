@@ -480,8 +480,14 @@ export class Ship {
         res.landed = true;
       } else {
         // backkrön: lämnar du marken när vägen faller undan snabbare än tyngdkraften
-        const gvy = track.pitchAt(this.s) * this.speed;
-        if (!this.freeAir && this.speed > 110 && (gvy - this.prevGvy) / Math.max(dt, 1e-3) < -FREE_G * 1.15) {
+        const inLoop = track.inLoop(this.s, 8);
+        const gvy = inLoop ? 0 : track.pitchAt(this.s) * this.speed;
+        if (inLoop) {
+          // i en loop klistrar skeppet fast vid banan (ingen backkrön)
+          this.freeAir = false;
+          this.airH = 0;
+          this.airSlope = 0;
+        } else if (!this.freeAir && this.speed > 110 && (gvy - this.prevGvy) / Math.max(dt, 1e-3) < -FREE_G * 1.15) {
           this.freeAir = true;
           this.vy = this.prevGvy;
           this.airH = 0.01;

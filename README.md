@@ -88,6 +88,9 @@ Obs: öppen insättning går att fuska med – lägg valideringen i en Edge Func
 ## Väder
 `src/game/weather.ts`: regnet kommer och går i slumpade faser (klart → uppbyggnad → regn → ev. åska → avtagande) med olika chans per miljö. Regnstrimmor (faller mot världens "ner"), blöt blank väg, mulen himmel/dimma, vattenspray bakom skeppen, droppar på linsen (i post-shadern), blixtar och åska + regnljud. Inställning: Växlande / Torrt / Regn.
 
+## Loopar och mecha-banan
+`TrackDef.loops` markerar vertikala loopar (turtle: `loop(r, shift, namn)` – en cirkel i lodrätt plan med sidoförskjutning så in- och utfart inte krockar). Inne i en loop bärs ramen med rotationsminimering i stället för att utgå från världens uppåt (annars vänder höger/vänster vid lodrät tangent) och tonas tillbaka till vanliga ramar efter utfarten. `Ship` klistras fast vid banan i loopar (ingen backkrön/luftfärd, `Track.inLoop`). **Titanverket** (`mecha`) har tre loopar (dubbelloop + en till), spiraler åt vänster/höger både upp och ner, en upp-och-nervänd sträcka (roll π), en korkskruv (roll 2π) och en DNA-dubbelspiral. Scenografi: jätterobotar (`buildMecha`) och kugghjul som snurrar i mitten av varje loop.
+
 ## Förgreningar (vägval)
 `TrackDef.forks` ger en bana en sidoväg: en egen öppen `Track` mellan två punkter på huvudbanan. Skepp byter väg vid avfarten (`Game.stepShip`) beroende på sidoläge (`x`), `ship.fork` pekar då på sidovägen och `s`/`x` är lokala; `ship.prog` ger normaliserat framsteg för placering, varvlinje och gummiband. Huvudvägens ena halva tas bort (hål) en bit efter delningen/före anslutningen. Neon City: huvudvägen störtdyker ned i dalen (längre, två boostplattor), sidovägen är en smal bro rakt över med hopp (kortare, plattor vid inkörning och efter det smala partiet). Föremål (missil/mina/puls) fungerar inte på sidovägar ännu.
 

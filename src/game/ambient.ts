@@ -51,7 +51,7 @@ export class Ambient {
 
   private buildHolos(theme: Theme, n: number): void {
     const L = this.track.length;
-    const pal = theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0xffd36a] : theme === 'night' ? [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a] : [0xff9a5a, 0xff4d8a, 0xffd36a];
+    const pal = theme === 'mecha' ? [0xff6a1a, 0xffffff, 0x7ad0ff] : theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0xffd36a] : theme === 'night' ? [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a] : [0xff9a5a, 0xff4d8a, 0xffd36a];
     const f = this.f;
     const geo = new THREE.PlaneGeometry(1, 1);
     for (let i = 0; i < n; i++) {
@@ -87,7 +87,7 @@ export class Ambient {
     const geo = new THREE.BoxGeometry(1.4, 0.6, 6);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const im = new THREE.InstancedMesh(geo, mat, n);
-    const pal = (theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0xffffff, 0xffd36a] : theme === 'night' ? [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xffffff, 0x7a5cff] : [0xff9a5a, 0xffd36a, 0xffffff]).map((c) => new THREE.Color(c));
+    const pal = (theme === 'mecha' ? [0xff6a1a, 0xffffff, 0x7ad0ff, 0xff3030] : theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0xffffff, 0xffd36a] : theme === 'night' ? [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xffffff, 0x7a5cff] : [0xff9a5a, 0xffd36a, 0xffffff]).map((c) => new THREE.Color(c));
     for (let i = 0; i < n; i++) {
       const dir = hash(i + 200) > 0.45 ? 1 : -1;
       this.lanes.push({

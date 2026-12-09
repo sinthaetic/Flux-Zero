@@ -18,6 +18,7 @@ export interface ThemeCfg {
 }
 export const THEMES: Record<Theme, ThemeCfg> = {
   night: { fog: FOG_COLOR, near: 60, far: 950, hemiSky: 0x8aa8ff, hemiGround: 0x301050, hemiI: 1.6, sun: 0xff7ad9, sunI: 1.4, sunPos: [-0.4, 0.8, 0.5] },
+  mecha: { fog: 0x14100e, near: 70, far: 1050, hemiSky: 0xb0c4d8, hemiGround: 0x3a1a10, hemiI: 1.5, sun: 0xffa060, sunI: 1.5, sunPos: [-0.5, 0.55, 0.45] },
   cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
   dusk: { fog: 0x9a4458, near: 140, far: 1800, hemiSky: 0xffb48a, hemiGround: 0x502040, hemiI: 1.6, sun: 0xffa050, sunI: 1.7, sunPos: [-0.6, 0.28, 0.4] },
   day: { fog: 0xbcdcf4, near: 160, far: 2100, hemiSky: 0xd8ecff, hemiGround: 0x9a7a55, hemiI: 1.9, sun: 0xfff0d0, sunI: 2.1, sunPos: [-0.5, 0.7, 0.45] },
@@ -120,7 +121,7 @@ function roadTexture(): THREE.CanvasTexture {
 /** Asfalt/betong: skiftande rutor, fogar, hjulspår, oljefläckar och korn. Returnerar färg, råhet och relief. */
 function asphaltSet(theme: Theme): { map: THREE.CanvasTexture; rough: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
   const night = isNight(theme);
-  const base = theme === 'cyber' ? [22, 36, 42] : night ? [26, 30, 52] : theme === 'dusk' ? [70, 56, 66] : [78, 82, 96];
+  const base = theme === 'mecha' ? [44, 44, 50] : theme === 'cyber' ? [22, 36, 42] : night ? [26, 30, 52] : theme === 'dusk' ? [70, 56, 66] : [78, 82, 96];
   let seed = theme === 'cyber' ? 17 : night ? 11 : 23;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const draw = (kind: 'map' | 'rough' | 'bump') => (g: CanvasRenderingContext2D) => {
@@ -444,9 +445,22 @@ function checkerTexture(): THREE.CanvasTexture {
   });
 }
 
-function skyTexture(cy = false): THREE.CanvasTexture {
+function skyTexture(cy = false, mc = false): THREE.CanvasTexture {
   return canvasTex(8, 512, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 512);
+    if (mc) {
+      grad.addColorStop(0, '#05070a');
+      grad.addColorStop(0.35, '#12161c');
+      grad.addColorStop(0.46, '#3a3036');
+      grad.addColorStop(0.495, '#a8501c');
+      grad.addColorStop(0.5, '#ffa04a');
+      grad.addColorStop(0.505, '#1a1412');
+      grad.addColorStop(0.6, '#0c0a09');
+      grad.addColorStop(1, '#050505');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 8, 512);
+      return;
+    }
     if (cy) {
       grad.addColorStop(0, '#010609');
       grad.addColorStop(0.35, '#04141c');
@@ -523,6 +537,7 @@ export class World {
     const theme = (this.theme = track.def.theme);
     const day = !isNight(theme);
     const cy = theme === 'cyber';
+    const mc = theme === 'mecha';
     const pal = PAL[theme === 'dusk' ? 'dusk' : 'day'];
     const L = track.length;
     const n = track.n;
@@ -619,8 +634,8 @@ export class World {
     const wtl = wallTexture();
     const wtr = wallTexture();
     this.wallTex.push([wtl, wtr]);
-    mkWall(wallL, day ? pal.barL : cy ? 0xff7a1a : 0xff2bd6, wtl);
-    mkWall(wallR, day ? pal.barR : cy ? 0x2affd0 : 0x19e6ff, wtr);
+    mkWall(wallL, day ? pal.barL : mc ? 0xff6a1a : cy ? 0xff7a1a : 0xff2bd6, wtl);
+    mkWall(wallR, day ? pal.barR : mc ? 0xdfe9f4 : cy ? 0x2affd0 : 0x19e6ff, wtr);
 
     // --- solida skyddsbarriärer (jersey-profil) längs kanterna ---
     {
@@ -711,7 +726,7 @@ export class World {
     const ARCH_STEP = 60;
     const archCount = Math.floor(n / ARCH_STEP);
     const arches = new THREE.InstancedMesh(archGeo, new THREE.MeshBasicMaterial(), archCount);
-    const palette = (day ? pal.arch : cy ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0xffd36a] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a]).map((c) => new THREE.Color(c));
+    const palette = (day ? pal.arch : mc ? [0xff6a1a, 0xffffff, 0x7ad0ff, 0xff3030] : cy ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0xffd36a] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a]).map((c) => new THREE.Color(c));
     const m4 = new THREE.Matrix4();
     for (let a = 0; a < archCount; a++) {
       const s = (a * ARCH_STEP + 30) * track.ds;
@@ -882,7 +897,7 @@ export class World {
     }
 
     // --- varningsmarkörer: hoppkanter och hål ---
-    const stripMat = new THREE.MeshBasicMaterial({ color: day ? pal.accent : cy ? 0x2affd0 : 0xff9a1f, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    const stripMat = new THREE.MeshBasicMaterial({ color: day ? pal.accent : mc ? 0xff6a1a : cy ? 0x2affd0 : 0xff9a1f, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     const addStrip = (s: number, cx: number, w: number, d: number) => {
       track.frameAt(s, f);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), stripMat);
@@ -894,7 +909,7 @@ export class World {
       for (const s of [gp.s0 - 1, gp.s1 + 1]) {
         addStrip(s, 0, TRACK_WIDTH, 1.6);
         track.frameAt(s, f);
-        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: day ? pal.accent : cy ? 0x2affd0 : 0xff9a1f }));
+        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: day ? pal.accent : mc ? 0xff6a1a : cy ? 0x2affd0 : 0xff9a1f }));
         gate.matrixAutoUpdate = false;
         gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
         g.add(gate);
@@ -1029,11 +1044,12 @@ export class World {
     }
 
     // --- stad ---
-    g.add(this.buildCity(track, quality === 'high' ? 560 : 320));
+    g.add(this.buildCity(track, quality === 'high' ? 560 : 320, theme === 'mecha' ? 230 : 620));
     if (track.def.spire) this.buildSpire(track);
+    if (theme === 'mecha') this.buildMecha(track, quality === 'high' ? 9 : 5);
 
     // --- himmel ---
-    const skyMat = new THREE.MeshBasicMaterial({ map: skyTexture(cy), side: THREE.BackSide, fog: false, depthWrite: false });
+    const skyMat = new THREE.MeshBasicMaterial({ map: skyTexture(cy, mc), side: THREE.BackSide, fog: false, depthWrite: false });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 24, 16), skyMat);
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
@@ -1267,7 +1283,141 @@ export class World {
   }
 
   /** Tunnel: valv av mörk betong med lysremsor och portaler. */
+  /** Mecha-scenografi: jättelika robotar runt banan och kugghjul i mitten av looparna. */
+  private buildMecha(track: Track, count: number): void {
+    const g = this.group;
+    const r = rng(777);
+    const body: THREE.BufferGeometry[] = [];
+    const glow: THREE.BufferGeometry[] = [];
+    const col = (geo: THREE.BufferGeometry, c: THREE.Color): THREE.BufferGeometry => {
+      const n = geo.getAttribute('position').count;
+      const a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
+      return geo;
+    };
+    const steel = [0x2b3039, 0x343a45, 0x232830, 0x3d4450].map((c) => new THREE.Color(c));
+    const orange = new THREE.Color(0xff6a1a);
+    const white = new THREE.Color(0xd8e0ea);
+    const dark = new THREE.Color(0x101216);
+    const sx: number[] = [], sy: number[] = [], sz: number[] = [];
+    for (let i = 0; i < track.n; i += 3) {
+      sx.push(track.pos[i * 3]);
+      sy.push(track.pos[i * 3 + 1]);
+      sz.push(track.pos[i * 3 + 2]);
+    }
+    const placed: Array<[number, number]> = [];
+    let tries = 0;
+    while (placed.length < count && tries++ < 600) {
+      const i = Math.floor(r() * sx.length);
+      const ang = r() * Math.PI * 2;
+      const dist = 260 + r() * 300;
+      const x = sx[i] + Math.cos(ang) * dist;
+      const z = sz[i] + Math.sin(ang) * dist;
+      let min = Infinity;
+      let near = 0;
+      for (let j = 0; j < sx.length; j++) {
+        const d = Math.hypot(sx[j] - x, sz[j] - z);
+        if (d < min) { min = d; near = j; }
+      }
+      if (min < 210) continue;
+      if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 300)) continue;
+      placed.push([x, z]);
+      const S = 4.6 + r() * 2;
+      const yaw = Math.atan2(sx[near] - x, sz[near] - z); // vänd mot banan (framsidan = +z)
+      const base = Math.min(...sy) - 260 - r() * 40;
+      const m = new THREE.Matrix4().makeRotationY(yaw);
+      m.setPosition(x, base, z);
+      m.multiply(new THREE.Matrix4().makeScale(S, S, S));
+      const steelC = steel[Math.floor(r() * steel.length)];
+      const add = (list: THREE.BufferGeometry[], w: number, h: number, d: number, px: number, py: number, pz: number, c: THREE.Color, rz = 0) => {
+        const b = new THREE.BoxGeometry(w, h, d);
+        if (rz) b.rotateZ(rz);
+        b.translate(px, py, pz);
+        b.applyMatrix4(m);
+        list.push(col(b, c));
+      };
+      for (const sd of [-1, 1]) {
+        add(body, 22, 8, 34, sd * 15, 4, 6, dark); // fot
+        add(body, 14, 34, 16, sd * 15, 25, 0, steelC); // underben
+        add(body, 18, 10, 20, sd * 15, 44, 6, orange); // knäskydd
+        add(body, 16, 28, 18, sd * 15, 60, 0, steelC); // lår
+        add(body, 22, 22, 26, sd * 40, 112, 0, orange); // axelpansar
+        add(body, 12, 30, 14, sd * 44, 90, 0, steelC); // överarm
+        add(body, 14, 34, 16, sd * 46, 60, 4, dark); // underarmskanon
+        add(body, 3, 16, 6, sd * 8, 138, -2, white, sd * 0.3); // antennfena
+        add(glow, 3, 2.6, 1, sd * 46, 44, 14, orange); // kanonmynning
+      }
+      add(body, 52, 14, 28, 0, 78, 0, dark); // bäcken
+      add(body, 30, 12, 22, 0, 86, 0, steelC); // midja
+      add(body, 56, 40, 34, 0, 102, 0, steelC); // bål
+      add(body, 40, 6, 2, 0, 92, 17.5, orange); // ventiler
+      add(body, 18, 16, 20, 0, 128, 2, white); // huvud
+      add(glow, 22, 7, 1.5, 0, 129, 12.4, new THREE.Color(0x9ae0ff)); // visir
+      add(glow, 20, 20, 1.5, 0, 104, 17.9, new THREE.Color(0xff9a4a)); // reaktor
+      for (const sd of [-1, 1]) {
+        add(glow, 22, 2.4, 1.5, sd * 40, 119, 13.2, new THREE.Color(0xff8a3a)); // axelljus
+        add(glow, 3, 30, 1.5, sd * 15, 25, 8.4, new THREE.Color(0x9ae0ff)); // benljus
+      }
+    }
+    if (body.length) {
+      const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.4, roughness: 0.6, emissive: 0x4a2410, emissiveIntensity: 0.9 }));
+      mesh.frustumCulled = false;
+      g.add(mesh);
+      const gm = new THREE.Mesh(mergeGeometries(glow)!, new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      gm.frustumCulled = false;
+      g.add(gm);
+    }
+    // kugghjul i mitten av varje loop (snurrar sakta)
+    const f = makeFrame();
+    for (const lp of track.loops) {
+      track.frameAt(lp.s0, f);
+      const p0 = f.pos.clone();
+      const right = f.right.clone();
+      const up0 = f.up.clone();
+      const tan = f.tan.clone();
+      let ymax = -Infinity;
+      for (let s = lp.s0; s <= lp.s1; s += track.ds * 2) {
+        track.frameAt(s, f);
+        ymax = Math.max(ymax, f.pos.y);
+      }
+      const R = (ymax - p0.y) / 2;
+      track.frameAt(lp.s1, f);
+      const lat = f.pos.clone().sub(p0).dot(right);
+      const center = p0.clone().addScaledVector(up0, R).addScaledVector(right, lat / 2);
+      const gr = R * 0.62;
+      const parts: THREE.BufferGeometry[] = [];
+      const disc = new THREE.CylinderGeometry(gr, gr, 9, 28);
+      disc.rotateX(Math.PI / 2);
+      parts.push(col(disc, new THREE.Color(0x2a2f38)));
+      const hub = new THREE.CylinderGeometry(gr * 0.3, gr * 0.3, 12, 16);
+      hub.rotateX(Math.PI / 2);
+      parts.push(col(hub, orange));
+      const teeth = 14;
+      for (let k = 0; k < teeth; k++) {
+        const a = (k / teeth) * Math.PI * 2;
+        const t = new THREE.BoxGeometry(gr * 0.34, gr * 0.3, 9);
+        t.translate(0, gr * 1.04, 0);
+        t.rotateZ(a);
+        parts.push(col(t, k % 2 ? orange : white));
+      }
+      const gmesh = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.5 }));
+      const holder = new THREE.Object3D();
+      holder.matrixAutoUpdate = true;
+      holder.position.copy(center);
+      holder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(tan, up0, right));
+      holder.add(gmesh);
+      g.add(holder);
+      this.gears.push({ o: gmesh, w: (this.gears.length % 2 ? -1 : 1) * 0.45 });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(gr * 1.28, 0.7, 6, 48), new THREE.MeshBasicMaterial({ color: 0xff6a1a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      ring.position.copy(center);
+      ring.quaternion.copy(holder.quaternion);
+      g.add(ring);
+    }
+  }
+
   /** Spiraltornet: ett högt, ljusprydt torn mitt i korkskruven (banan varvar upp runt det). */
+  private gears: Array<{ o: THREE.Object3D; w: number }> = [];
   private spireLamp?: THREE.Mesh;
   private finishMat?: THREE.MeshBasicMaterial;
   private finishBeam?: THREE.MeshBasicMaterial;
@@ -1422,10 +1572,10 @@ export class World {
     }
   }
 
-  private buildCity(track: Track, count: number): THREE.Mesh {
+  private buildCity(track: Track, count: number, hMax = 620): THREE.Mesh {
     const r = rng(1234);
     const parts: THREE.BufferGeometry[] = [];
-    const tint = (this.theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0x19e6ff, 0xffd36a, 0x7a5cff] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0x7a5cff, 0xb6ff2a, 0x3a7bff]).map((c) => new THREE.Color(c));
+    const tint = (this.theme === 'mecha' ? [0xff6a1a, 0x7ad0ff, 0xffffff, 0xff3a2a, 0x9aa8b8, 0xffb060] : this.theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0x19e6ff, 0xffd36a, 0x7a5cff] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0x7a5cff, 0xb6ff2a, 0x3a7bff]).map((c) => new THREE.Color(c));
     const beacons: number[] = [];
     const sx: number[] = [], sz: number[] = [], sy: number[] = [];
     for (let i = 0; i < track.n; i += 3) {
@@ -1457,7 +1607,7 @@ export class World {
         if (dd < min) min = dd;
       }
       if (Math.sqrt(min) < 45 + Math.max(w, d) * 0.7) continue;
-      const h = 80 + Math.pow(r(), 2.2) * 620;
+      const h = 80 + Math.pow(r(), 2.2) * hMax;
       const base = sy[i] - 260 - r() * 60;
       const geo = new THREE.BoxGeometry(w, h, d);
       const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
@@ -1501,6 +1651,7 @@ export class World {
     if (this.finishMat) this.finishMat.opacity = 0.6 + 0.4 * Math.sin(this.t * 5);
     if (this.finishBeam) this.finishBeam.opacity = 0.4 + 0.25 * Math.sin(this.t * 3);
     if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
+    for (const gr of this.gears) gr.o.rotation.z += dt * gr.w;
     this.t += dt;
   }
 }
