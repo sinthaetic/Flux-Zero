@@ -830,7 +830,7 @@ export class World {
       const bp: Pad[] = [];
       const lenB = fk.track.length;
       // plattor vid inkörningen och efter det smala partiet belönar den som tar bron rent
-      const bridgePads: Array<[number, number]> = [[90, 0], [lenB * 0.74, 0]];
+      const bridgePads: Array<[number, number]> = fk.pads ? fk.pads.map((f, i) => [lenB * f, i % 2 ? 4 : -4] as [number, number]) : [[90, 0], [lenB * 0.74, 0]];
       for (const gp of fk.track.gaps) bridgePads.push([gp.s0 - 95, 0], [gp.s0 - 150, -6], [gp.s0 - 150, 6]);
       {
         for (const [s, x] of bridgePads) {

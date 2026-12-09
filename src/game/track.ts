@@ -62,6 +62,8 @@ export interface ForkDef {
   sideKey?: StringKey;
   /** Sidovägen går högre än huvudvägen (standard) – styr pilarnas riktning på skyltarna. */
   sideHigh?: boolean;
+  /** Boostplattor på sidovägen (andel av längden); standard: nära starten och vid 74 %. */
+  pads?: number[];
 }
 
 export interface Fork {
@@ -74,6 +76,7 @@ export interface Fork {
   mainKey: StringKey;
   sideKey: StringKey;
   sideHigh: boolean;
+  pads?: number[];
 }
 
 export interface Roll {
@@ -280,8 +283,8 @@ export class Track {
         jumps: fk.jumps,
         narrows: fk.narrows,
       });
-      this.holes.push({ s0: sa, s1: sa + hole, side: fk.side }, { s0: sb - hole, s1: sb, side: fk.side });
-      this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true });
+      this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side }, { s0: sb - hole, s1: sb, side: fk.side });
+      this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
     }
   }
 

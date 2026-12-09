@@ -5,10 +5,10 @@ export type WeatherMode = 'auto' | 'off' | 'rain';
 
 /** Hur ofta och hur hårt det regnar på respektive miljö. */
 const PROFILE: Record<Theme, { chance: number; max: number; storm: number }> = {
-  night: { chance: 0.75, max: 1, storm: 0.55 },
-  cyber: { chance: 0.92, max: 1, storm: 0.6 },
-  dusk: { chance: 0.55, max: 0.9, storm: 0.35 },
-  day: { chance: 0.35, max: 0.75, storm: 0.12 },
+  night: { chance: 0.4, max: 1, storm: 0.5 },
+  cyber: { chance: 0.55, max: 1, storm: 0.55 },
+  dusk: { chance: 0.3, max: 0.9, storm: 0.35 },
+  day: { chance: 0.15, max: 0.75, storm: 0.12 },
 };
 
 export interface WeatherShip {
@@ -18,6 +18,7 @@ export interface WeatherShip {
 }
 
 const MAX_DROPS = 12;
+/** Regnar det under det här loppet? Avgörs en gång per lopp (inte vid varje väntetimer). */
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 interface Drop {
@@ -127,18 +128,22 @@ export class Weather {
   }
 
   /** Ny bana/tema: slumpa fram en ny väderkurva. */
+  private willRain = false;
+
   begin(theme: Theme, inMenu: boolean): void {
     this.theme = theme;
     this.stormy = false;
     this.drops.length = 0;
     const p = PROFILE[theme];
+    this.willRain = Math.random() < p.chance;
     this.rain = this.wet = 0;
     if (this.mode === 'rain') {
       this.phase = 'rain';
       this.peak = 0.85;
       this.timer = 1e9;
       this.rain = this.wet = 0.8;
-    } else if (this.mode === 'auto' && inMenu && Math.random() < p.chance * 0.6) {
+    } else if (this.mode === 'auto' && inMenu && this.willRain && Math.random() < 0.4) {
+      this.willRain = false;
       this.startRain(true);
     } else {
       this.phase = 'clear';
@@ -148,7 +153,10 @@ export class Weather {
 
   /** Ett lopp startar: är det klart väder kommer regnet snart nog att dyka upp. */
   raceStart(): void {
-    if (this.mode === 'auto' && this.phase === 'clear' && Math.random() < PROFILE[this.theme].chance) this.timer = Math.min(this.timer, rnd(12, 40));
+    if (this.mode !== 'auto' || this.phase !== 'clear') return;
+    this.willRain = Math.random() < PROFILE[this.theme].chance;
+    if (this.willRain) this.timer = Math.min(this.timer, rnd(12, 40));
+    else this.timer = Math.max(this.timer, 60);
   }
 
   setMode(m: WeatherMode): void {
@@ -227,8 +235,10 @@ export class Weather {
       case 'clear':
         this.rain = Math.max(0, this.rain - dt * 0.2);
         if (this.timer <= 0) {
-          if (Math.random() < p.chance) this.startRain();
-          else this.timer = rnd(15, 45);
+          if (this.willRain) {
+            this.willRain = Math.random() < 0.12; // högst en skur, ibland en till
+            this.startRain();
+          } else this.timer = rnd(15, 45);
         }
         break;
       case 'build':

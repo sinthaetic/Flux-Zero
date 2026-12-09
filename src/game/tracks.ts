@@ -63,12 +63,12 @@ function turtle() {
   return api;
 }
 
-const SCALE = { neon: 1.6, cyber: 1.45 };
+const SCALE = { neon: 1.6, cyber: 1.45, sun: 1.7 };
 
 type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[]; spire?: [number, number] };
 
 /** Rak bro mellan två punkter (för en sidoväg som går över dalen): sidoförskjutning håller sig vid kanten och tonar ut. */
-function bridge(pa: P, pb: P, side: 1 | -1, x0: number, taper: number, step = 40): { control: P[]; n: number } {
+function bridge(pa: P, pb: P, side: 1 | -1, x0: number, taper: number, step = 40, bulge = 0): { control: P[]; n: number } {
   const dx = pb[0] - pa[0], dz = pb[2] - pa[2];
   const D = Math.hypot(dx, dz);
   const n = Math.max(4, Math.round(D / step));
@@ -78,7 +78,7 @@ function bridge(pa: P, pb: P, side: 1 | -1, x0: number, taper: number, step = 40
   for (let i = 0; i <= n; i++) {
     const t = (D * i) / n;
     const e = Math.min(sm(Math.min(1, t / taper)), sm(Math.min(1, (D - t) / taper)));
-    const off = side * x0 * (1 - e);
+    const off = side * (x0 * (1 - e) + bulge * Math.sin((Math.PI * t) / D));
     control.push([pa[0] + (dx * i) / n + rx * off, pa[1] + ((pb[1] - pa[1]) * i) / n, pa[2] + (dz * i) / n + rz * off]);
   }
   return { control, n };
@@ -159,10 +159,12 @@ function sunControl(): Built {
     .fwd(90, 4)
     .turn(1, 90, 120, 5)
     .fwd(150, 10)
-    .fwd(120, 40)
-    .fwd(100, -35)
-    .fwd(120, 55)
-    .fwd(100, -20)
+    .mark('f1a')
+    .fwd(120, 60)
+    .fwd(100, -50)
+    .fwd(120, 70)
+    .fwd(100, -40)
+    .mark('f1b')
     .turn(1, 90, 70)
     .fwd(80)
     .narrowFrom('n1')
@@ -176,7 +178,9 @@ function sunControl(): Built {
     .fwd(260, -10)
     .turn(-1, 180, 42, -5)
     .mark('k1b')
-    .fwd(160, -5)
+    .fwd(80, -5)
+    .mark('f2a')
+    .fwd(80, -5)
     .mark('tin')
     .fwd(120, -3)
     .narrowFrom('n2')
@@ -184,7 +188,9 @@ function sunControl(): Built {
     .mark('n2b')
     .fwd(111, -2)
     .mark('tout')
-    .fwd(60)
+    .fwd(40)
+    .mark('f2b')
+    .fwd(20)
     .hole(130, 'h1')
     .fwd(40, -2)
     .turn(1, 90, 100, -5)
@@ -195,6 +201,11 @@ function sunControl(): Built {
     .fwd(140);
   const r = t.end();
   const m = r.marks;
+  // Vägval 1: kustbacken (berg-och-dalbana) eller viadukten – rak och jämn men med ett gap och ett smalt parti
+  const via = bridge(r.pts[m.f1a], r.pts[m.f1b], 1, 6.5 / SCALE.sun, 70 / SCALE.sun);
+  const ja = Math.round(via.n * 0.45);
+  // Vägval 2: tunneln (smal) eller kustslingan – bred, öppen, längre, med en rad boostplattor
+  const arc = bridge(r.pts[m.f2a], r.pts[m.f2b], 1, 6.5 / SCALE.sun, 70 / SCALE.sun, 40, 105);
   return {
     control: r.pts.slice(0, -1),
     tunnel: [m.tin, m.tout],
@@ -202,6 +213,10 @@ function sunControl(): Built {
     holes: [[m.h1a, m.h1b, -1]],
     narrows: [[m.n1a, m.n1b, 0.62], [m.n2a, m.n2b, 0.6]],
     skips: [[m.k1a, m.k1b]],
+    forks: [
+      { a: m.f1a, b: m.f1b, side: 1, control: via.control, jumps: [[ja, ja + 2]], narrows: [[ja + 3, Math.min(via.n, ja + 6), 0.62]], hole: 55, x0: 6.5, taper: 70, mainKey: 'routeHills', sideKey: 'routeViaduct', sideHigh: true },
+      { a: m.f2a, b: m.f2b, side: 1, control: arc.control, hole: 55, x0: 6.5, taper: 70, mainKey: 'routeTunnel', sideKey: 'routeCoast', sideHigh: false, pads: [0.12, 0.3, 0.48, 0.66, 0.84] },
+    ],
   };
 }
 
@@ -327,7 +342,7 @@ const SUN = sunControl();
 
 export const TRACKS: TrackDef[] = [
   { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips, rolls: NEON.rolls, forks: NEON.forks },
-  { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes, narrows: SUN.narrows, skips: SUN.skips },
+  { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes, narrows: SUN.narrows, skips: SUN.skips, forks: SUN.forks },
   { id: 'dusk', nameKey: 'trackDusk', subKey: 'trackDuskSub', theme: 'dusk', scale: 1.7, control: DUSK.control, tunnel: DUSK.tunnel, jumps: DUSK.jumps, holes: DUSK.holes, narrows: DUSK.narrows, skips: DUSK.skips, rolls: DUSK.rolls },
   { id: 'cyber', nameKey: 'trackCyber', subKey: 'trackCyberSub', theme: 'cyber', scale: 1.45, control: CYBER.control, jumps: CYBER.jumps, holes: CYBER.holes, narrows: CYBER.narrows, skips: CYBER.skips, rolls: CYBER.rolls, forks: CYBER.forks, spire: CYBER.spire },
 ];
