@@ -233,6 +233,13 @@ export class UI {
     this.bannerEl.textContent = text;
     this.bannerTimer = window.setTimeout(() => (this.bannerEl.className = 'banner'), 1700);
   }
+  /** Målgångssekvens: rutiga band, stort "MÅL!" och placering innan resultatet visas. */
+  finishSplash(place: number, ms = 2400): void {
+    const d = el('div', 'finish-splash');
+    d.innerHTML = `<i class="chk top"></i><i class="chk bot"></i><b>${t('finishBig')}</b><span>${t('finishPlace', { n: place })}</span>`;
+    this.hud.parentElement?.append(d);
+    window.setTimeout(() => d.remove(), ms);
+  }
   countdown(text: string): void {
     clearTimeout(this.bannerTimer);
     this.bannerEl.className = 'banner';

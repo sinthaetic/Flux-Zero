@@ -82,6 +82,8 @@ const sv = {
 
   // Resultat
   finished: 'Målgång!',
+  finishBig: 'MÅL!',
+  finishPlace: 'PLACERING {n} / 8',
   totalTime: 'Total tid',
   bestLap: 'Bästa varv',
   newRecord: 'Nytt personbästa!',
@@ -279,6 +281,8 @@ const en: Dictionary = {
   restart: 'Restart',
   toMenu: 'Menu',
   finished: 'Finish!',
+  finishBig: 'FINISH!',
+  finishPlace: 'PLACE {n} / 8',
   totalTime: 'Total time',
   bestLap: 'Best lap',
   newRecord: 'New personal best!',

@@ -740,6 +740,7 @@ export class World {
         g.add(wg);
       }
     }
+    track.frameAt(0, f);
     const checker = new THREE.Mesh(
       new THREE.PlaneGeometry(TRACK_WIDTH, 4),
       new THREE.MeshBasicMaterial({ map: checkerTexture(), polygonOffset: true, polygonOffsetFactor: -2 }),
@@ -748,6 +749,41 @@ export class World {
     const flat = new THREE.Matrix4().makeBasis(f.right, f.tan, f.up).setPosition(f.pos.clone().addScaledVector(f.up, 0.05));
     checker.matrix.copy(flat);
     g.add(checker);
+    // tydlig mållinje: lysande linje, ljusstolpar och en rutig banderoll högt ovanför vägen
+    {
+      this.finishMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(TRACK_WIDTH, 1.6), this.finishMat);
+      line.matrixAutoUpdate = false;
+      line.matrix.makeBasis(f.right, f.tan, f.up).setPosition(f.pos.clone().addScaledVector(f.up, 0.12));
+      g.add(line);
+      const beamMat = new THREE.MeshBasicMaterial({ color: day ? 0xffffff : 0x9af4ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+      this.finishBeam = beamMat;
+      for (const sx of [-1, 1]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(1.3, 46, 1.3), beamMat);
+        beam.matrixAutoUpdate = false;
+        beam.matrix.makeBasis(f.right, f.up, f.tan).setPosition(f.pos.clone().addScaledVector(f.right, sx * (HALF + 0.9)).addScaledVector(f.up, 23));
+        g.add(beam);
+      }
+      const bannerTex = canvasTex(1024, 160, (c) => {
+        c.fillStyle = '#05060f';
+        c.fillRect(0, 0, 1024, 160);
+        for (let i = 0; i < 64; i++) for (let r = 0; r < 2; r++) {
+          c.fillStyle = (i + r) % 2 ? '#05060f' : '#f2f6ff';
+          c.fillRect(i * 16, r * 16 + (r ? 128 : 0), 16, 16);
+        }
+        c.font = '900 84px system-ui, sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.shadowColor = '#19e6ff';
+        c.shadowBlur = 24;
+        c.fillStyle = '#ffffff';
+        c.fillText('START · FINISH', 512, 82);
+      });
+      const bn = new THREE.Mesh(new THREE.PlaneGeometry(TRACK_WIDTH + 2, 4.2), new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.DoubleSide }));
+      bn.matrixAutoUpdate = false;
+      bn.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos.clone().addScaledVector(f.up, 14.5));
+      g.add(bn);
+    }
 
     // --- boostplattor ---
     this.padTex = padTexture();
@@ -873,6 +909,30 @@ export class World {
       edge.matrixAutoUpdate = false;
       edge.matrix.makeBasis(f.right, f.tan, f.up).setPosition(f.pos.clone().addScaledVector(f.up, 0.1));
       g.add(edge);
+    }
+    // varning före hål: pulserande pilar på halvan som försvinner (pekar åt säkra sidan) + röda varningsportar
+    this.warnMat = new THREE.MeshBasicMaterial({ map: chevronTexture(false), transparent: true, blending: day ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    const redGate = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+    for (const h of track.holes) {
+      if (h.fork) continue;
+      for (let k = 0; k < 9; k++) {
+        const s = h.s0 - 24 - k * 20;
+        track.frameAt(s, f);
+        const hw = track.halfAt(s);
+        const dir = f.right.clone().multiplyScalar(-h.side);
+        const yAxis = new THREE.Vector3().crossVectors(f.up, dir);
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(hw * 1.0, 6.2), this.warnMat);
+        m.matrixAutoUpdate = false;
+        m.matrix.makeBasis(dir, yAxis, f.up.clone()).setPosition(f.pos.clone().addScaledVector(f.right, h.side * hw * 0.5).addScaledVector(f.up, 0.14));
+        g.add(m);
+      }
+      for (const d of [120, 80]) {
+        track.frameAt(h.s0 - d, f);
+        const wg = new THREE.Mesh(archGeo, redGate);
+        wg.matrixAutoUpdate = false;
+        wg.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
+        g.add(wg);
+      }
     }
 
     // --- genvägar: ramp i högerfilen (start) och landningsplatta (slut) ---
@@ -1209,6 +1269,9 @@ export class World {
   /** Tunnel: valv av mörk betong med lysremsor och portaler. */
   /** Spiraltornet: ett högt, ljusprydt torn mitt i korkskruven (banan varvar upp runt det). */
   private spireLamp?: THREE.Mesh;
+  private finishMat?: THREE.MeshBasicMaterial;
+  private finishBeam?: THREE.MeshBasicMaterial;
+  private warnMat?: THREE.MeshBasicMaterial;
   private buildSpire(track: Track): void {
     const [a, b] = track.def.spire!;
     const sc = track.def.scale;
@@ -1434,6 +1497,9 @@ export class World {
       r.offset.x -= dt * 0.6;
     }
     (this.beacons.material as THREE.PointsMaterial).opacity = 0.55 + 0.45 * Math.sin(this.t * 3);
+    if (this.warnMat) this.warnMat.opacity = 0.6 + 0.4 * Math.abs(Math.sin(this.t * 6));
+    if (this.finishMat) this.finishMat.opacity = 0.6 + 0.4 * Math.sin(this.t * 5);
+    if (this.finishBeam) this.finishBeam.opacity = 0.4 + 0.25 * Math.sin(this.t * 3);
     if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
     this.t += dt;
   }

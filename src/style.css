@@ -100,6 +100,17 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .banner.count { font-size: clamp(60px, 22vh, 170px); animation: count 0.95s ease-out forwards; text-shadow: 0 0 30px var(--magenta), 0 0 70px rgba(255, 43, 214, 0.6); }
 .banner.gold { color: var(--lime); text-shadow: 0 0 24px var(--lime); }
 .banner.hot { color: var(--orange); text-shadow: 0 0 24px var(--orange); }
+/* målgång */
+.finish-splash { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2em; animation: fsIn 2.4s ease-out forwards; z-index: 5; }
+.finish-splash b { font: 900 clamp(56px, 20vh, 160px) var(--display); letter-spacing: 0.16em; color: #fff; text-shadow: 0 0 30px var(--cyan), 0 0 80px rgba(25, 230, 255, 0.7); animation: fsPop 0.7s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.finish-splash span { font: 700 clamp(16px, 4.5vh, 34px) var(--display); letter-spacing: 0.3em; color: var(--lime); text-shadow: 0 0 18px var(--lime); }
+.finish-splash .chk { position: absolute; left: 0; right: 0; height: 7vh; background: repeating-conic-gradient(#f2f6ff 0 25%, #05060f 0 50%) 0 0 / 7vh 7vh; opacity: 0.9; }
+.finish-splash .chk.top { top: 0; animation: fsSlideL 2.4s linear both; }
+.finish-splash .chk.bot { bottom: 0; animation: fsSlideR 2.4s linear both; }
+@keyframes fsIn { 0% { background: rgba(255, 255, 255, 0.55); } 12% { background: rgba(255, 255, 255, 0); } 85% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes fsPop { 0% { transform: scale(2.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes fsSlideL { from { background-position-x: 0; } to { background-position-x: -60vh; } }
+@keyframes fsSlideR { from { background-position-x: 0; } to { background-position-x: 60vh; } }
 @keyframes pop { 0% { opacity: 0; transform: scale(1.6); } 12% { opacity: 1; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: scale(0.95); } }
 @keyframes count { 0% { opacity: 0; transform: scale(2); } 20% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.7); } }
 .toast { position: absolute; left: 50%; bottom: calc(18% + var(--sab)); transform: translate(-50%, 20px); background: var(--panel); padding: 0.6em 1.2em; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--edge); opacity: 0; transition: 0.25s; max-width: 80vw; text-align: center; }

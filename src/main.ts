@@ -297,6 +297,7 @@ game.events = {
   },
   lap: (n, ms, isBest) => {
     audio.lapSfx();
+    if (n >= LAPS) return; // målgångssekvensen tar över
     if (isBest) ui.banner(`${t('newBestLap')}  ${fmtTime(ms)}`, 'gold');
     else if (n < LAPS) ui.banner(`${t('lapTime', { n })}  ${fmtTime(ms)}`);
   },
@@ -348,6 +349,9 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
   lastResult = { bestMs: best };
   input.releaseAll();
   audio.finishSfx();
+  ui.finishSplash(place);
+  await new Promise((r) => setTimeout(r, 2300));
+  if (game.state !== 'finished') return; // spelaren hann lämna loppet
   if (pb || qualifies) {
     setTimeout(() => audio.recordSfx(), 900);
     music.play('record', 0.4);

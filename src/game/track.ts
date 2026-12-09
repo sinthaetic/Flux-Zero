@@ -103,6 +103,8 @@ export interface Hole {
   s0: number;
   s1: number;
   side: -1 | 1;
+  /** Hålet hör till en förgrening (avfart/påfart) – inga extra varningar. */
+  fork?: boolean;
 }
 
 export interface Frame {
@@ -283,7 +285,7 @@ export class Track {
         jumps: fk.jumps,
         narrows: fk.narrows,
       });
-      this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side }, { s0: sb - hole, s1: sb, side: fk.side });
+      this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side, fork: true }, { s0: sb - hole, s1: sb, side: fk.side, fork: true });
       this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
     }
   }
