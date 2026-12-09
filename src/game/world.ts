@@ -933,7 +933,10 @@ export class World {
     const cols: THREE.Matrix4[] = [];
     for (let i = 0; i < track.n; i += 22) {
       track.frameAt(i * track.ds, f);
-      const h = f.pos.y - seaY - 1.5;
+      // vridna partier: inga pelare där vägen lutar mycket/är upp och ner (de skulle gå rakt genom vägen eller skeppet)
+      const roll = track.rollAt(i * track.ds);
+      if (Math.cos(roll) < 0.75) continue;
+      const h = f.pos.y - seaY - 1.5 - Math.abs(Math.sin(roll)) * (TRACK_WIDTH / 2 + 2);
       if (h < 4) continue;
       cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
     }
@@ -969,21 +972,57 @@ export class World {
       if (Math.sqrt(min) < 55 + rad * 0.9) continue;
       const h = 30 + r() * 150;
       const c = rock[Math.floor(r() * rock.length)];
-      const addCone = (rr: number, hh: number, y0: number, color: THREE.Color) => {
-        const geo = new THREE.ConeGeometry(rr, hh, 6, 1).toNonIndexed();
-        geo.rotateY(r() * 3);
-        geo.translate(x, y0 + hh / 2, z);
-        const colors = new Float32Array(geo.getAttribute('position').count * 3);
-        for (let v = 0; v < colors.length; v += 3) {
-          const k = 0.85 + r() * 0.0;
-          colors[v] = color.r * k; colors[v + 1] = color.g * k; colors[v + 2] = color.b * k;
-        }
-        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        geo.deleteAttribute('uv');
-        parts.push(geo);
+      const baseY = seaY - 6;
+      // deterministisk skakning av hörnen (samma position → samma förskjutning så ytan hänger ihop)
+      const jit = (vx: number, vy: number, vz: number, k: number) => {
+        const n = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + x * 0.013 + z * 0.017) * 43758.5453;
+        return (n - Math.floor(n) - 0.5) * k;
       };
-      addCone(rad, h, seaY - 6, c);
-      addCone(rad * 0.62, h * 0.45, seaY - 6 + h * 0.62, green);
+      const finish = (geo: THREE.BufferGeometry, colorOf: (y: number, face: number) => THREE.Color) => {
+        const g2 = geo.index ? geo.toNonIndexed() : geo;
+        g2.deleteAttribute('uv');
+        g2.computeVertexNormals();
+        const pos = g2.getAttribute('position');
+        const colors = new Float32Array(pos.count * 3);
+        for (let v = 0; v < pos.count; v += 3) {
+          const face = 0.88 + r() * 0.24; // varje facett lite olik ljus → kantig, naturlig klippa
+          const cy = (pos.getY(v) + pos.getY(v + 1) + pos.getY(v + 2)) / 3;
+          const col = colorOf(cy, face);
+          for (let q = 0; q < 3; q++) {
+            colors[(v + q) * 3] = col.r; colors[(v + q) * 3 + 1] = col.g; colors[(v + q) * 3 + 2] = col.b;
+          }
+        }
+        g2.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        parts.push(g2);
+      };
+      // klippkropp: avsmalnande, skrovlig, med mörkare bas och ljusare topp
+      const body = new THREE.CylinderGeometry(rad * (0.55 + r() * 0.2), rad, h, 8, 3, true).toNonIndexed();
+      body.rotateY(r() * 3);
+      const bp = body.getAttribute('position');
+      for (let v = 0; v < bp.count; v++) {
+        const vx = bp.getX(v), vy = bp.getY(v), vz = bp.getZ(v);
+        bp.setXYZ(v, vx + jit(vx, vy, vz, rad * 0.28), vy + jit(vz, vx, vy, h * 0.1), vz + jit(vy, vz, vx, rad * 0.28));
+      }
+      body.translate(x, baseY + h / 2, z);
+      const dark = c.clone().multiplyScalar(0.55);
+      const light = c.clone().multiplyScalar(1.15);
+      finish(body, (y, f) => dark.clone().lerp(light, Math.max(0, Math.min(1, (y - baseY) / h))).multiplyScalar(f));
+      // gräslock: låg, oregelbunden kupol – inga barrträd
+      const topR = rad * 0.62;
+      const cap = new THREE.SphereGeometry(topR, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).toNonIndexed();
+      const cp = cap.getAttribute('position');
+      for (let v = 0; v < cp.count; v++) {
+        const vx = cp.getX(v), vy = cp.getY(v), vz = cp.getZ(v);
+        cp.setXYZ(v, vx + jit(vx, vy, vz, topR * 0.25), vy * 0.28 + jit(vz, vx, vy, 1.2), vz + jit(vy, vz, vx, topR * 0.25));
+      }
+      cap.translate(x, baseY + h - 1.5, z);
+      finish(cap, (_y, f) => green.clone().multiplyScalar(0.8 * f));
+      // skum vid vattenlinjen
+      const foam = new THREE.RingGeometry(rad * 0.92, rad * 1.22, 14, 1).rotateX(-Math.PI / 2);
+      foam.translate(x, seaY + 0.25, z);
+      const fp = foam.getAttribute('position');
+      for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
+      finish(foam, () => new THREE.Color(0xd8f0ee));
       placed++;
     }
     if (parts.length) {
