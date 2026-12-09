@@ -3,6 +3,7 @@ const ua = navigator.userAgent;
 export const isIOS =
   /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const isAndroid = /Android/i.test(ua);
+export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 export const isStandalone =
   matchMedia('(display-mode: standalone)').matches ||

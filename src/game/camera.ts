@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Track, Frame, makeFrame } from './track';
 import { Ship, BASE_SPEED } from './ship';
+import { reducedMotion } from '../env';
 
 /** Följekamera med fartberoende synfält, boost-skak och lutning. */
 export class ChaseCam {
@@ -56,7 +57,7 @@ export class ChaseCam {
 
     // skak
     this.shake = Math.max(0, this.shake - dt * 2.2);
-    const sh = this.shake * 0.35 + bk * 0.07 + (ship.speed / BASE_SPEED) * 0.01;
+    const sh = (this.shake * 0.35 + bk * 0.07 + (ship.speed / BASE_SPEED) * 0.01) * (reducedMotion ? 0.15 : 1);
     if (sh > 0.001) {
       cam.position.addScaledVector(cam.getWorldDirection(this.tmp).cross(cam.up), (Math.random() - 0.5) * sh);
       cam.position.addScaledVector(cam.up, (Math.random() - 0.5) * sh);
@@ -67,7 +68,7 @@ export class ChaseCam {
     this.rollSm += (rollT - this.rollSm) * Math.min(1, dt * 4);
     cam.rotateZ(this.rollSm);
 
-    const fovT = this.fovBase + bk * 24 + (ship.speed / BASE_SPEED) * 4;
+    const fovT = this.fovBase + bk * (reducedMotion ? 8 : 24) + (ship.speed / BASE_SPEED) * 4;
     cam.fov += (fovT - cam.fov) * Math.min(1, dt * 5);
     cam.updateProjectionMatrix();
     void shipFrame;

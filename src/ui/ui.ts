@@ -98,6 +98,13 @@ export class UI {
     this.leftBtn = this.fields.left as HTMLButtonElement;
     this.rightBtn = this.fields.right as HTMLButtonElement;
     this.fields.pause.addEventListener('click', () => a.pause());
+    this.bannerEl.setAttribute('role', 'status');
+    this.bannerEl.setAttribute('aria-live', 'polite');
+    this.toastEl.setAttribute('role', 'status');
+    this.toastEl.setAttribute('aria-live', 'polite');
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && ['leaderboard', 'help', 'settings'].includes(this.currentScreen)) a.closeScreen();
+    });
     this.rotate.innerHTML = `<div class="rot-ico"></div><b>${t('rotateTitle')}</b><span>${t('rotateBody')}</span>`;
   }
 
@@ -187,7 +194,14 @@ export class UI {
   private open(name: string, cls: string, html: string): HTMLElement {
     this.currentScreen = name;
     const s = el('div', `screen ${cls}`, html);
+    if (cls.includes('modal') || cls.includes('calibrate')) {
+      s.setAttribute('role', 'dialog');
+      s.setAttribute('aria-modal', 'true');
+      s.setAttribute('aria-label', name);
+    }
     this.screen.replaceChildren(s);
+    // flytta fokus in i dialogen (tangentbord/skärmläsare); inte på touch-meny för att undvika fokusring
+    s.querySelector<HTMLElement>('.btn.primary, .cal-btn, button')?.focus({ preventScroll: true });
     return s;
   }
 

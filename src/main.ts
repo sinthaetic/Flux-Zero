@@ -148,7 +148,7 @@ const ui = new UI(root, actions);
 input.bindButtons(ui.leftBtn, ui.rightBtn, ui.boostBtn, ui.brakeBtn);
 input.onPause = () => {
   if (game.state === 'racing') pauseGame();
-  else if (game.state === 'paused') actions.resume();
+  else if (game.state === 'paused' && ui.current === 'pause') actions.resume();
 };
 
 function applyControlMode(): void {

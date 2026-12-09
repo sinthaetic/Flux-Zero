@@ -203,4 +203,11 @@ input[type='range'] { width: 100%; accent-color: var(--cyan); height: 32px; }
   .guide-body { min-height: 0; }
   .banner { top: 28%; }
 }
-@media (prefers-reduced-motion: reduce) { .rot-ico, .cal-btn { animation: none; } }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--lime); outline-offset: 3px; }
+button:focus:not(:focus-visible) { outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  .rot-ico, .cal-btn, .screen { animation: none; }
+  .banner.show, .banner.count { animation: fadeonly 1.4s linear forwards; }
+  .btn, .toast, .bar i { transition: none; }
+}
+@keyframes fadeonly { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
