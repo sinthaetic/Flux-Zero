@@ -13,6 +13,8 @@ const KICK_DECAY = 2.6;
 export const CENT_K = 0.13 * 0.3;
 /** Minsta fart för att klara ett hopp. */
 export const GAP_MIN = 90;
+/** Tyngdkraft för frifall efter backkrön. */
+const FREE_G = 85;
 
 function glowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -63,6 +65,9 @@ export class Ship {
   airH = 0;
   airSlope = 0;
   inGap = false;
+  freeAir = false;
+  private vy = 0;
+  private prevGvy = 0;
   private koFall = false;
   lastFall: { s: number; x: number; speed: number } | null = null;
   private respawnS = 0;
@@ -188,6 +193,8 @@ export class Ship {
     this.airH = 0;
     this.airSlope = 0;
     this.inGap = false;
+    this.freeAir = false;
+    this.prevGvy = 0;
     this.koFall = false;
     this.group.visible = true;
     this.underglow.visible = true;
@@ -290,7 +297,7 @@ export class Ship {
     if (!drive && !opts.cruise) this.speed = 0;
 
     // sidled
-    if (this.inGap) steerIn *= 0.2; // lite styrning i luften
+    if (this.inGap || this.freeAir) steerIn *= this.inGap ? 0.2 : 0.4; // lite styrning i luften
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
     const grip = braking ? 1.35 : 1; // broms ger bättre grepp i kurvor
     const latMax = (17 + this.speed * 0.02) * grip * this.handlingK;
@@ -301,8 +308,8 @@ export class Ship {
     this.hitCd = Math.max(0, this.hitCd - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt * 2.5);
     const LIMIT = track.halfAt(this.s) - 1.7;
-    if (this.inGap && Math.abs(this.x) > LIMIT) this.x = Math.sign(this.x) * LIMIT;
-    if (!this.inGap && Math.abs(this.x) > LIMIT) {
+    if ((this.inGap || this.freeAir) && Math.abs(this.x) > LIMIT) this.x = Math.sign(this.x) * LIMIT;
+    if (!this.inGap && !this.freeAir && Math.abs(this.x) > LIMIT) {
       const side = Math.sign(this.x);
       this.x = side * LIMIT;
       const kickOut = this.kick * side;
@@ -333,6 +340,7 @@ export class Ship {
       if (gap) {
         if (!this.inGap) {
           this.inGap = true;
+          this.freeAir = false;
           if (this.speed < GAP_MIN) {
             this.fall(track.wrap(this.s) - (gap.s0 - 30), 0);
             res.fell = true;
@@ -347,7 +355,30 @@ export class Ship {
         this.airSlope = 0;
         res.landed = true;
       } else {
-        const hole = track.holeAt(this.s, this.x);
+        // backkrön: lämnar du marken när vägen faller undan snabbare än tyngdkraften
+        const gvy = track.pitchAt(this.s) * this.speed;
+        if (!this.freeAir && this.speed > 110 && (gvy - this.prevGvy) / Math.max(dt, 1e-3) < -FREE_G * 1.15) {
+          this.freeAir = true;
+          this.vy = this.prevGvy;
+          this.airH = 0.01;
+        }
+        if (this.freeAir) {
+          this.vy -= FREE_G * dt;
+          const rel = this.vy - gvy;
+          this.airH += rel * dt;
+          this.airSlope = rel / Math.max(60, this.speed);
+          if (this.airH <= 0) {
+            this.freeAir = false;
+            this.airH = 0;
+            this.airSlope = 0;
+            if (rel < -28) {
+              res.landed = true;
+              this.speed *= 0.97;
+            }
+          }
+        }
+        this.prevGvy = gvy;
+        const hole = this.freeAir ? null : track.holeAt(this.s, this.x);
         if (hole) {
           this.fall(track.wrap(this.s) - (hole.s0 - 35), -hole.side * 5);
           res.fell = true;
@@ -395,7 +426,7 @@ export class Ship {
     this.q.setFromRotationMatrix(this.m);
     const yaw = -Math.atan2(this.vx, Math.max(40, this.speed)) * 1.6;
     const roll = -this.steerSm * 0.5 - k * 9 * (this.speed / BASE_SPEED) + Math.sin(this.t * 1.7) * 0.035 + this.hitFlash * Math.sin(this.t * 60) * 0.12;
-    const pitch = -this.boostK * 0.06 + Math.sin(this.t * 2.1 + 1) * 0.015 + (this.inGap ? Math.atan(this.airSlope) : 0);
+    const pitch = -this.boostK * 0.06 + Math.sin(this.t * 2.1 + 1) * 0.015 + (this.airH > 0 ? Math.atan(this.airSlope) : 0);
     this.qa.setFromEuler(this.euler.set(pitch, yaw, roll, 'YXZ'));
     if (ko > 0) this.qa.premultiply(new THREE.Quaternion().setFromAxisAngle(f.tan, this.koFall ? ko * 2 : -this.koSide * ko * 9)); // trillar
     this.q.multiply(this.qa);
@@ -403,7 +434,7 @@ export class Ship {
     // blink efter återkomst + ljusstråle
     const blink = this.invuln > 0 ? Math.floor(this.t * 16) % 2 === 0 : true;
     this.group.visible = blink;
-    this.underglow.visible = blink && this.koT <= 0 && !this.inGap;
+    this.underglow.visible = blink && this.koT <= 0 && this.airH < 1.2;
     const bm = this.beam.material as THREE.MeshBasicMaterial;
     this.beam.visible = this.spawnFx > 0;
     if (this.beam.visible) {

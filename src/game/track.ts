@@ -177,6 +177,14 @@ export class Track {
     }
   }
 
+  /** Vägens lutning dy/ds vid s (stigning). */
+  pitchAt(s: number): number {
+    const u = this.wrap(s) / this.ds;
+    const i = Math.floor(u) % this.n;
+    const a = ((i - 1 + this.n) % this.n) * 3 + 1;
+    const b = ((i + 1) % this.n) * 3 + 1;
+    return (this.pos[b] - this.pos[a]) / (2 * this.ds);
+  }
   /** Halv vägbredd vid s. */
   halfAt(s: number): number {
     const u = this.wrap(s) / this.ds;
