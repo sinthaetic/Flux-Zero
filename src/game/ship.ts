@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Track, Frame, makeFrame } from './track';
+import { Track, Frame, makeFrame, type Skip } from './track';
 import type { ItemId } from './items';
 import { SHIPS, buildShipModel, type ShipDef, type ShipStats } from './shipmodels';
 
@@ -73,6 +73,8 @@ export class Ship {
   airSlope = 0;
   inGap = false;
   freeAir = false;
+  /** Genväg: flyger rakt över banan i en båge. */
+  flight: { t: number; T: number; sA: number; sB: number; pa: THREE.Vector3; pb: THREE.Vector3; H: number } | null = null;
   private vy = 0;
   private prevGvy = 0;
   private koFall = false;
@@ -211,6 +213,7 @@ export class Ship {
     this.airSlope = 0;
     this.inGap = false;
     this.freeAir = false;
+    this.flight = null;
     this.prevGvy = 0;
     this.koFall = false;
     this.group.visible = true;
@@ -224,9 +227,65 @@ export class Ship {
     this.hitFlash = Math.max(this.hitFlash, 0.6);
   }
 
+  private startFlight(track: Track, sk: Skip): void {
+    const L = track.length;
+    const base = Math.floor(this.s / L) * L;
+    const sA = base + sk.s0;
+    const sB = base + sk.s1;
+    const fa = track.frameAt(sA, makeFrame());
+    const fb = track.frameAt(sB, makeFrame());
+    const x = Math.min(this.x, 9);
+    const pa = fa.pos.clone().addScaledVector(fa.right, x).addScaledVector(fa.up, HOVER);
+    const pb = fb.pos.clone().addScaledVector(fb.right, x).addScaledVector(fb.up, HOVER);
+    const dist = pa.distanceTo(pb);
+    this.flight = { t: 0, T: dist / Math.max(this.speed, 140), sA, sB, pa, pb, H: Math.max(14, Math.min(55, dist * 0.14)) };
+    this.x = x;
+    this.vx = 0;
+    this.kick = 0;
+  }
+
+  private updateFlight(dt: number, track: Track, res: ShipUpdate): ShipUpdate {
+    const fl = this.flight!;
+    fl.t += dt;
+    const u = Math.min(1, fl.t / fl.T);
+    this.s = fl.sA + (fl.sB - fl.sA) * u;
+    this.airH = 4 * fl.H * u * (1 - u) + 2;
+    this.speed += (Math.max(this.speed, 150) - this.speed) * Math.min(1, dt);
+    this.steerSm = 0;
+    if (u >= 1) {
+      this.flight = null;
+      this.airH = 0;
+      this.airSlope = 0;
+      this.s = fl.sB;
+      this.prevGvy = 0;
+      this.freeAir = false;
+      this.hitFlash = 0.5;
+      res.landed = true;
+      void track;
+    }
+    return res;
+  }
+
+  private placeFlight(): void {
+    const fl = this.flight!;
+    const u = Math.min(1, fl.t / fl.T);
+    const up = this.tmp.set(0, 1, 0);
+    const pos = this.tmp2.copy(fl.pa).lerp(fl.pb, u);
+    pos.y += 4 * fl.H * u * (1 - u);
+    this.group.position.copy(pos);
+    const dir = new THREE.Vector3().subVectors(fl.pb, fl.pa).normalize();
+    dir.y += (4 * fl.H * (1 - 2 * u)) / fl.pa.distanceTo(fl.pb);
+    dir.normalize();
+    const right = new THREE.Vector3().crossVectors(dir, up).normalize();
+    const up2 = new THREE.Vector3().crossVectors(right, dir);
+    this.m.makeBasis(right, up2, dir.clone().negate());
+    this.group.quaternion.setFromRotationMatrix(this.m);
+    this.group.quaternion.multiply(this.qa.setFromEuler(this.euler.set(0, 0, Math.sin(u * Math.PI * 2) * 0.35, 'YXZ')));
+  }
+
   /** Träffad av ett vapen. Returnerar false om skölden tog smällen. */
   hit(side: number): boolean {
-    if (this.koT > 0 || this.invuln > 0) return false;
+    if (this.koT > 0 || this.invuln > 0 || this.flight) return false;
     if (this.shieldT > 0) {
       this.shieldT = 0;
       this.hitFlash = 0.8;
@@ -310,6 +369,7 @@ export class Ship {
       return res;
     }
     const drive = opts.drive ?? true;
+    if (this.flight) return this.updateFlight(dt, track, res);
     const k = track.curvatureAt(this.s);
 
     // boost
@@ -333,7 +393,7 @@ export class Ship {
     if (!drive && !opts.cruise) this.speed = 0;
 
     // sidled
-    if (this.inGap || this.freeAir) steerIn *= this.inGap ? 0.2 : 0.4; // lite styrning i luften
+    if (this.inGap || this.freeAir || this.flight) steerIn *= this.freeAir ? 0.4 : 0.2; // lite styrning i luften
     if (this.spinT > 0) steerIn = Math.sin(this.t * 11) * 0.5;
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
     const grip = braking ? 1.35 : 1; // broms ger bättre grepp i kurvor
@@ -371,6 +431,15 @@ export class Ship {
     const prevS = this.s;
     this.s += this.speed * dt;
 
+    // genväg: kör över rampen i högerfilen med god fart
+    if (drive && !this.inGap && !this.freeAir && this.speed > 120) {
+      const sk = track.skipCross(prevS, this.s, this.x);
+      if (sk) {
+        this.startFlight(track, sk);
+        res.boostStarted = true;
+        return res;
+      }
+    }
     // hopp (luftfärd) och hål
     if (drive) {
       const gap = track.gapAt(this.s);
@@ -468,6 +537,7 @@ export class Ship {
     if (ko > 0) this.qa.premultiply(new THREE.Quaternion().setFromAxisAngle(f.tan, this.koFall ? ko * 2 : -this.koSide * ko * 9)); // trillar
     this.q.multiply(this.qa);
     this.group.quaternion.copy(this.q);
+    if (this.flight) this.placeFlight();
     this.shieldMesh.visible = this.shieldT > 0 && (this.shieldT > 1.5 || Math.floor(this.t * 10) % 2 === 0);
     if (this.shieldMesh.visible) (this.shieldMesh.material as THREE.MeshBasicMaterial).opacity = 0.2 + Math.sin(this.t * 6) * 0.06;
     // blink efter återkomst + ljusstråle

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Track, TRACK_WIDTH, makeFrame, type Theme } from './track';
+import { Track, TRACK_WIDTH, SKIP_X, makeFrame, type Theme } from './track';
 
 export const WALL_H = 2.6;
 export const FOG_COLOR = 0x050818;
@@ -18,6 +18,7 @@ export interface ThemeCfg {
 }
 export const THEMES: Record<Theme, ThemeCfg> = {
   night: { fog: FOG_COLOR, near: 60, far: 950, hemiSky: 0x8aa8ff, hemiGround: 0x301050, hemiI: 1.6, sun: 0xff7ad9, sunI: 1.4, sunPos: [-0.4, 0.8, 0.5] },
+  dusk: { fog: 0x9a4458, near: 140, far: 1800, hemiSky: 0xffb48a, hemiGround: 0x502040, hemiI: 1.6, sun: 0xffa050, sunI: 1.7, sunPos: [-0.6, 0.28, 0.4] },
   day: { fog: 0xbcdcf4, near: 160, far: 2100, hemiSky: 0xd8ecff, hemiGround: 0x9a7a55, hemiI: 1.9, sun: 0xfff0d0, sunI: 2.1, sunPos: [-0.5, 0.7, 0.45] },
 };
 const HALF = TRACK_WIDTH / 2;
@@ -115,6 +116,35 @@ function roadTexture(): THREE.CanvasTexture {
   });
 }
 
+interface Pal {
+  sky: Array<[number, string]>;
+  sea: string;
+  seaLine: string;
+  rock: number[];
+  cap: number;
+  hill: [number, number];
+  cloud: number;
+  sunCol: number;
+  barL: number;
+  barR: number;
+  arch: number[];
+  accent: number;
+}
+const PAL: Record<'day' | 'dusk', Pal> = {
+  day: {
+    sky: [[0, '#2a6fd0'], [0.3, '#5aa0ea'], [0.46, '#a9d2f5'], [0.5, '#eaf5ff'], [0.505, '#bcdcf4'], [1, '#9ec8e8']],
+    sea: '#1b86b8', seaLine: '255,255,255',
+    rock: [0xd9a066, 0xc4764a, 0xb98a5c, 0xe0b27a], cap: 0x58a05a, hill: [0x86a9c8, 0xbcdcf4], cloud: 0xffffff, sunCol: 0xffe2a0,
+    barL: 0xff6a2a, barR: 0x10b8c8, arch: [0xffffff, 0xff6a2a, 0xffffff, 0x10b8c8], accent: 0xffb020,
+  },
+  dusk: {
+    sky: [[0, '#1a0f3c'], [0.3, '#5a2570'], [0.44, '#c4406a'], [0.49, '#ff8a4a'], [0.5, '#ffd08a'], [0.505, '#7a3050'], [1, '#4a2040']],
+    sea: '#3a1624', seaLine: '255,150,70',
+    rock: [0x5a2a22, 0x7a3a2a, 0x3a2020, 0x8a4a30], cap: 0x3b2a2a, hill: [0x4a2250, 0x9a4060], cloud: 0xff9a70, sunCol: 0xff9a50,
+    barL: 0xff3a6a, barR: 0xffb020, arch: [0xffd0a0, 0xff3a6a, 0xffb020, 0xffffff], accent: 0xff9a1f,
+  },
+};
+
 function roadTextureDay(): THREE.CanvasTexture {
   return canvasTex(512, 512, (g) => {
     g.fillStyle = '#323646';
@@ -144,26 +174,21 @@ function roadTextureDay(): THREE.CanvasTexture {
   });
 }
 
-function skyTextureDay(): THREE.CanvasTexture {
+function skyTextureDay(pal: Pal): THREE.CanvasTexture {
   return canvasTex(8, 512, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, '#2a6fd0');
-    grad.addColorStop(0.3, '#5aa0ea');
-    grad.addColorStop(0.46, '#a9d2f5');
-    grad.addColorStop(0.5, '#eaf5ff');
-    grad.addColorStop(0.505, '#bcdcf4');
-    grad.addColorStop(1, '#9ec8e8');
+    for (const [o, c] of pal.sky) grad.addColorStop(o, c);
     g.fillStyle = grad;
     g.fillRect(0, 0, 8, 512);
   });
 }
 
-function seaTexture(): THREE.CanvasTexture {
+function seaTexture(pal: Pal): THREE.CanvasTexture {
   return canvasTex(256, 256, (g) => {
-    g.fillStyle = '#1b86b8';
+    g.fillStyle = pal.sea;
     g.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 140; i++) {
-      g.strokeStyle = `rgba(255,255,255,${0.05 + Math.random() * 0.18})`;
+      g.strokeStyle = `rgba(${pal.seaLine},${0.05 + Math.random() * 0.18})`;
       g.lineWidth = 1 + Math.random() * 2;
       const x = Math.random() * 256, y = Math.random() * 256, l = 8 + Math.random() * 26;
       g.beginPath();
@@ -335,7 +360,8 @@ export class World {
   constructor(readonly track: Track, quality: 'high' | 'low') {
     const g = this.group;
     const theme = (this.theme = track.def.theme);
-    const day = theme === 'day';
+    const day = theme !== 'night';
+    const pal = PAL[theme === 'dusk' ? 'dusk' : 'day'];
     const L = track.length;
     const n = track.n;
     const f = makeFrame();
@@ -415,8 +441,8 @@ export class World {
     };
     this.wallTexL = wallTexture();
     this.wallTexR = wallTexture();
-    mkWall(wallL, day ? 0xff6a2a : 0xff2bd6, this.wallTexL);
-    mkWall(wallR, day ? 0x10b8c8 : 0x19e6ff, this.wallTexR);
+    mkWall(wallL, day ? pal.barL : 0xff2bd6, this.wallTexL);
+    mkWall(wallR, day ? pal.barR : 0x19e6ff, this.wallTexR);
 
     // --- bågar ---
     const archParts: THREE.BufferGeometry[] = [];
@@ -433,7 +459,7 @@ export class World {
     const ARCH_STEP = 60;
     const archCount = Math.floor(n / ARCH_STEP);
     const arches = new THREE.InstancedMesh(archGeo, new THREE.MeshBasicMaterial(), archCount);
-    const palette = (day ? [0xffffff, 0xff6a2a, 0xffffff, 0x10b8c8] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a]).map((c) => new THREE.Color(c));
+    const palette = (day ? pal.arch : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a]).map((c) => new THREE.Color(c));
     const m4 = new THREE.Matrix4();
     for (let a = 0; a < archCount; a++) {
       const s = (a * ARCH_STEP + 30) * track.ds;
@@ -473,6 +499,7 @@ export class World {
     });
     const padGeo = new THREE.PlaneGeometry(8, 16);
     const blocked = (s: number): boolean =>
+      track.skips.some((k) => (s > k.s0 - 130 && s < k.s0 + 20) || (s > k.s1 - 20 && s < k.s1 + 40)) ||
       track.halfAt(s) < HALF - 0.5 || track.halfAt(s + 60) < HALF - 0.5 ||
       track.gaps.some((g) => s > g.s0 - 40 && s < g.s1 + 40) || track.holes.some((h) => s > h.s0 - 30 && s < h.s1 + 20);
     const padList: Array<[number, number]> = PAD_SPEC.map(([fr, x]) => [fr * L, x] as [number, number]).filter(([s]) => !blocked(s));
@@ -490,7 +517,7 @@ export class World {
     }
 
     // --- varningsmarkörer: hoppkanter och hål ---
-    const stripMat = new THREE.MeshBasicMaterial({ color: day ? 0xffb020 : 0xff9a1f, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    const stripMat = new THREE.MeshBasicMaterial({ color: day ? pal.accent : 0xff9a1f, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     const addStrip = (s: number, cx: number, w: number, d: number) => {
       track.frameAt(s, f);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), stripMat);
@@ -502,7 +529,7 @@ export class World {
       for (const s of [gp.s0 - 1, gp.s1 + 1]) {
         addStrip(s, 0, TRACK_WIDTH, 1.6);
         track.frameAt(s, f);
-        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: day ? 0xffb020 : 0xff9a1f }));
+        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: day ? pal.accent : 0xff9a1f }));
         gate.matrixAutoUpdate = false;
         gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
         g.add(gate);
@@ -517,6 +544,47 @@ export class World {
       edge.matrixAutoUpdate = false;
       edge.matrix.makeBasis(f.right, f.tan, f.up).setPosition(f.pos.clone().addScaledVector(f.up, 0.1));
       g.add(edge);
+    }
+
+    // --- genvägar: ramp i högerfilen (start) och landningsplatta (slut) ---
+    if (track.skips.length) {
+      const skipMat = new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+      const chevTex = chevronTexture(false);
+      const chevMat = new THREE.MeshBasicMaterial({ map: chevTex, color: 0xff2bd6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+      for (const sk of track.skips) {
+        for (const [s, isStart] of [[sk.s0, true], [sk.s1, false]] as const) {
+          const hw = track.halfAt(s);
+          const w = hw - SKIP_X;
+          const cx = (hw + SKIP_X) / 2;
+          track.frameAt(s, f);
+          const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.6), skipMat);
+          strip.matrixAutoUpdate = false;
+          strip.matrix.makeBasis(f.right, f.tan, f.up).setPosition(f.pos.clone().addScaledVector(f.right, cx).addScaledVector(f.up, 0.1));
+          g.add(strip);
+          const parts: THREE.BufferGeometry[] = [];
+          const bx = (bw: number, bh: number, x: number, y: number) => {
+            const b = new THREE.BoxGeometry(bw, bh, 0.7);
+            b.translate(x, y, 0);
+            parts.push(b);
+          };
+          bx(0.7, 9, SKIP_X, 4.5);
+          bx(0.7, 9, hw - 0.4, 4.5);
+          bx(w + 0.7, 0.8, cx, 9);
+          const gate = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshBasicMaterial({ color: 0xff2bd6 }));
+          gate.matrixAutoUpdate = false;
+          gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
+          g.add(gate);
+          if (isStart) {
+            for (let k = 1; k <= 4; k++) {
+              track.frameAt(s - k * 28, f);
+              const ch = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.5), chevMat);
+              ch.matrixAutoUpdate = false;
+              ch.matrix.makeBasis(f.tan, f.right.clone().negate(), f.up).setPosition(f.pos.clone().addScaledVector(f.right, cx).addScaledVector(f.up, 0.1));
+              g.add(ch);
+            }
+          }
+        }
+      }
     }
 
     // --- svängpilar på ytterväggen ---
@@ -559,9 +627,9 @@ export class World {
     }
 
     if (day) {
-      this.buildCoast(track, quality);
+      this.buildCoast(track, quality, pal);
       if (track.tunnel) this.buildTunnel(track);
-      const skyMat = new THREE.MeshBasicMaterial({ map: skyTextureDay(), side: THREE.BackSide, fog: false, depthWrite: false });
+      const skyMat = new THREE.MeshBasicMaterial({ map: skyTextureDay(pal), side: THREE.BackSide, fog: false, depthWrite: false });
       this.sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 24, 16), skyMat);
       this.sky.renderOrder = -10;
       this.sky.frustumCulled = false;
@@ -602,7 +670,7 @@ export class World {
   }
 
   /** Dagbana: hav, klippöar, pelare under vägen, moln, sol och berg i fjärran. */
-  private buildCoast(track: Track, quality: 'high' | 'low'): void {
+  private buildCoast(track: Track, quality: 'high' | 'low', pal: Pal): void {
     const g = this.group;
     const r = rng(4242);
     let minY = Infinity;
@@ -610,7 +678,7 @@ export class World {
     const seaY = minY - 38;
 
     // hav (följer kameran, snäpps till texturrutor så mönstret inte "simmar")
-    const tex = seaTexture();
+    const tex = seaTexture(pal);
     tex.repeat.set(60, 60);
     this.sea = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex }));
     this.sea.position.y = seaY;
@@ -639,8 +707,8 @@ export class World {
       sz.push(track.pos[i * 3 + 2]);
     }
     const parts: THREE.BufferGeometry[] = [];
-    const rock = [0xd9a066, 0xc4764a, 0xb98a5c, 0xe0b27a].map((c) => new THREE.Color(c));
-    const green = new THREE.Color(0x58a05a);
+    const rock = pal.rock.map((c) => new THREE.Color(c));
+    const green = new THREE.Color(pal.cap);
     const count = quality === 'high' ? 110 : 60;
     let placed = 0;
     for (let tries = 0; tries < count * 30 && placed < count; tries++) {
@@ -686,9 +754,9 @@ export class World {
 
     // sol, berg och moln fäst vid himlen (följer kameran)
     const sunTex = beaconTexture();
-    const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, color: 0xffe2a0, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
+    const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, color: pal.sunCol, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
     sun.scale.setScalar(420);
-    sun.position.set(-0.5 * 2300, 0.45 * 2300, 0.55 * 2300);
+    sun.position.set(-0.5 * 2300, (pal === PAL.dusk ? 0.1 : 0.45) * 2300, 0.55 * 2300);
     this.skyFollow.push(sun);
     const hills: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 28; i++) {
@@ -696,7 +764,7 @@ export class World {
       const hh = 140 + r() * 260;
       const geo = new THREE.ConeGeometry(260 + r() * 260, hh, 5, 1).toNonIndexed();
       geo.translate(Math.cos(a) * 2350, -60 + hh / 2, Math.sin(a) * 2350);
-      const c = new THREE.Color(0x86a9c8).lerp(new THREE.Color(0xbcdcf4), r() * 0.5);
+      const c = new THREE.Color(pal.hill[0]).lerp(new THREE.Color(pal.hill[1]), r() * 0.5);
       const colors = new Float32Array(geo.getAttribute('position').count * 3);
       for (let v = 0; v < colors.length; v += 3) { colors[v] = c.r; colors[v + 1] = c.g; colors[v + 2] = c.b; }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -706,7 +774,7 @@ export class World {
     const mt = new THREE.Mesh(mergeGeometries(hills)!, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
     mt.frustumCulled = false;
     this.skyFollow.push(mt);
-    const cloudMat = new THREE.SpriteMaterial({ map: beaconTexture(), color: 0xffffff, opacity: 0.8, depthWrite: false, fog: false, transparent: true });
+    const cloudMat = new THREE.SpriteMaterial({ map: beaconTexture(), color: pal.cloud, opacity: 0.8, depthWrite: false, fog: false, transparent: true });
     for (let i = 0; i < 26; i++) {
       const a = r() * Math.PI * 2;
       const el = 0.12 + r() * 0.3;

@@ -4,10 +4,10 @@ import { Ship, BASE_SPEED, CENT_K } from './ship';
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
 /** Basfart (andel av grundfart), gummiband och boostlust per svårighetsgrad. */
-export const DIFFICULTY: Record<Difficulty, { speed: number; rubber: number; boost: number; pads: number; aggr: number }> = {
-  easy: { speed: 0.74, rubber: 0.03, boost: 0.1, pads: 0.25, aggr: 0 },
-  normal: { speed: 0.8, rubber: 0.05, boost: 0.3, pads: 0.5, aggr: 0.1 },
-  hard: { speed: 0.88, rubber: 0.06, boost: 0.6, pads: 0.8, aggr: 0.35 },
+export const DIFFICULTY: Record<Difficulty, { speed: number; rubber: number; boost: number; pads: number; aggr: number; skip: number }> = {
+  easy: { speed: 0.74, rubber: 0.03, boost: 0.1, pads: 0.25, aggr: 0, skip: 0.1 },
+  normal: { speed: 0.8, rubber: 0.05, boost: 0.3, pads: 0.5, aggr: 0.1, skip: 0.3 },
+  hard: { speed: 0.88, rubber: 0.06, boost: 0.6, pads: 0.8, aggr: 0.35, skip: 0.6 },
 };
 
 export interface AiOutput {
@@ -27,6 +27,9 @@ export class AiDriver {
   private clock = 0;
   private padTarget: number | null = null;
   private ramUntil = 0;
+  private skipSeen: object | null = null;
+  private takeSkip = false;
+  private padTargetBlocks = false;
   private ramX = 0;
 
   constructor(private diff: Difficulty, seed: number) {
@@ -115,6 +118,13 @@ export class AiDriver {
     if (this.clock < this.ramUntil) target = this.ramX;
     const SIDE = track.halfAt(me.s + 25) - 3.5;
     target = Math.max(-SIDE - (SIDE > 6 ? 2 : 0), Math.min(SIDE + (SIDE > 6 ? 2 : 0), target));
+    // genväg: ibland, i rätt fil och med fart
+    const sk = track.skipAhead(me.s, 320);
+    if (sk !== this.skipSeen) {
+      this.skipSeen = sk;
+      this.takeSkip = Math.random() < cfg.skip;
+    }
+    if (sk && this.takeSkip && me.speed > 120 && !this.padTargetBlocks) target = Math.min(SIDE + 2, 8);
     // hål i vägen: håll dig på hela halvan
     const hole = track.holeAhead(me.s, 380);
     if (hole) target = -hole.side * 6.5;
@@ -138,7 +148,7 @@ export class AiDriver {
     const scale = this.skill + ahead * cfg.rubber * (ahead > 0 ? 1 : 0.7);
 
     // broms om för snabbt in i kraftig kurva
-    const brake = Math.abs(track.curvatureAt(me.s + 50)) > 0.0095 && me.speed > BASE_SPEED * 1.05 && !track.gapAhead(me.s, 260) && !me.inGap;
+    const brake = Math.abs(track.curvatureAt(me.s + 50)) > 0.0095 && me.speed > BASE_SPEED * 1.05 && !track.gapAhead(me.s, 260) && !me.inGap && !(this.takeSkip && track.skipAhead(me.s, 260));
     return { steer, boost, brake, scale };
   }
 }

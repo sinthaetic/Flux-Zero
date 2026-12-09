@@ -20,6 +20,8 @@ export class ChaseCam {
   private shake = 0;
   private t = 0;
   private init = false;
+  private flightK = 0;
+  private flightDir = new THREE.Vector3(1, 0, 0);
   fovBase = 70;
 
   constructor() {
@@ -65,9 +67,19 @@ export class ChaseCam {
     track.frameAt(ship.s + 18, this.f2);
     this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5 + ship.airH * 0.8);
 
+    // genväg: följ skeppet i luften i stället för vägen
+    const fl = ship.flight;
+    if (fl) this.flightDir.subVectors(fl.pb, fl.pa).normalize();
+    this.flightK += ((fl ? 1 : 0) - this.flightK) * Math.min(1, dt * (fl ? 6 : 3));
+    if (this.flightK < 0.003) this.flightK = 0;
+    if (this.flightK > 0) {
+      const p = ship.group.position;
+      this.pos.lerp(this.tmp.copy(p).addScaledVector(this.flightDir, -10).add(new THREE.Vector3(0, 4.5, 0)), this.flightK);
+      this.look.lerp(this.tmp.copy(p).addScaledVector(this.flightDir, 14), this.flightK);
+    }
     const cam = this.camera;
     cam.position.copy(this.pos);
-    cam.up.copy(this.f.up).lerp(this.tmp.set(0, 1, 0), 0.25).normalize();
+    cam.up.copy(this.f.up).lerp(this.tmp.set(0, 1, 0), 0.25 + 0.75 * this.flightK).normalize();
     cam.lookAt(this.look);
 
     // skak

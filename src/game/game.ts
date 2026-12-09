@@ -146,7 +146,7 @@ export class Game {
     this.sunLight.color.setHex(th.sun);
     this.sunLight.intensity = th.sunI;
     this.sunLight.position.set(...th.sunPos);
-    this.post.setDay(this.track.def.theme === 'day');
+    this.post.setDay(this.track.def.theme !== 'night');
   }
 
   private makeItems(): void {

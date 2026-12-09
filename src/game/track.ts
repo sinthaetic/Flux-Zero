@@ -2,13 +2,13 @@ import * as THREE from 'three';
 
 export const TRACK_WIDTH = 26;
 const SAMPLES = 2000;
-export type TrackId = 'neon' | 'sun';
-export type Theme = 'night' | 'day';
+export type TrackId = 'neon' | 'sun' | 'dusk';
+export type Theme = 'night' | 'day' | 'dusk';
 
 export interface TrackDef {
   id: TrackId;
-  nameKey: 'trackNeon' | 'trackSun';
-  subKey: 'trackNeonSub' | 'trackSunSub';
+  nameKey: 'trackNeon' | 'trackSun' | 'trackDusk';
+  subKey: 'trackNeonSub' | 'trackSunSub' | 'trackDuskSub';
   theme: Theme;
   /** Skala hela banan (ger varvtid ≈ 45–50 s i grundfart). */
   scale: number;
@@ -22,7 +22,16 @@ export interface TrackDef {
   holes?: Array<[number, number, -1 | 1]>;
   /** Smala partier: vägbredden × faktor mellan control[a] och control[b]. */
   narrows?: Array<[number, number, number]>;
+  /** Genvägar: ramp i högerfilen vid control[a]; landning vid control[b]. */
+  skips?: Array<[number, number]>;
 }
+
+export interface Skip {
+  s0: number;
+  s1: number;
+}
+/** Sidoläge (x) som krävs för att ta genvägen. */
+export const SKIP_X = 4.5;
 
 export interface Gap {
   s0: number;
@@ -64,6 +73,7 @@ export class Track {
   tunnel: [number, number] | null = null;
   readonly gaps: Gap[] = [];
   readonly holes: Hole[] = [];
+  readonly skips: Skip[] = [];
   /** Halv vägbredd per sampling. */
   readonly half: Float32Array;
 
@@ -95,6 +105,7 @@ export class Track {
       const s0 = nearest(a), s1 = nearest(b);
       this.gaps.push({ s0, s1, H: Math.max(5, (s1 - s0) * 0.09) });
     }
+    for (const [a, b] of def.skips ?? []) this.skips.push({ s0: nearest(a), s1: nearest(b) });
     for (const [a, b, side] of def.holes ?? []) this.holes.push({ s0: nearest(a), s1: nearest(b), side });
     this.half = new Float32Array(n).fill(TRACK_WIDTH / 2);
     const EASE = 55;
@@ -177,6 +188,22 @@ export class Track {
     }
   }
 
+  /** Genväg som korsas mellan föregående och nuvarande s (i högerfilen). */
+  skipCross(prevS: number, s: number, x: number): Skip | null {
+    if (x < SKIP_X) return null;
+    const L = this.length;
+    for (const k of this.skips) if (Math.floor((prevS - k.s0) / L) < Math.floor((s - k.s0) / L)) return k;
+    return null;
+  }
+  skipAhead(s: number, dist: number): Skip | null {
+    const w = this.wrap(s);
+    for (const k of this.skips) {
+      let d = k.s0 - w;
+      if (d < -this.length / 2) d += this.length;
+      if (d > -5 && d < dist) return k;
+    }
+    return null;
+  }
   /** Vägens lutning dy/ds vid s (stigning). */
   pitchAt(s: number): number {
     const u = this.wrap(s) / this.ds;
