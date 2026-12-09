@@ -390,7 +390,7 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
 }
 
 /** Modeller byggda i Blender (tools/blender) som ersätter de kodade skeppen när de laddats. */
-const GLB_IDS: ShipId[] = ['vektor'];
+const GLB_IDS: ShipId[] = ['vektor', 'kestrel', 'bastion', 'shard', 'corvid', 'mammoth', 'helix', 'ember'];
 const glbScenes = new Map<string, THREE.Object3D>();
 export async function loadShipGlbs(base: string): Promise<boolean> {
   const loader = new GLTFLoader();
@@ -563,6 +563,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
   const finMat = std({ color: new THREE.Color(d.stripe), metalness: 0.35, roughness: 0.5 });
   const hoseDark = std({ color: 0x15161b, metalness: 0.2, roughness: 0.7 });
   const hoseAcc = std({ color: new THREE.Color(d.stripe2).lerp(new THREE.Color(0xff7a1a), 0.4), metalness: 0.1, roughness: 0.6 });
+  const cloth = std({ color: new THREE.Color(d.base).lerp(new THREE.Color(0x8a7f68), 0.45), metalness: 0, roughness: 0.95, envMapIntensity: 0.5 });
   const accent = new THREE.MeshBasicMaterial({ color: d.accent });
   const glowMat = new THREE.MeshBasicMaterial({ color: d.glow, side: THREE.DoubleSide });
   const box = (wd: number, ht: number, dp: number, x: number, y: number, z: number, mat: THREE.Material) => {
@@ -573,7 +574,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
   const w = d.fuseW;
 
   if (glbScenes.has(d.id)) {
-    return fromGlb(d, { paint: hull, dark, trim, glass, accent, glow: glowMat, hose: hoseDark, hoseacc: hoseAcc, fin: finMat });
+    return fromGlb(d, { paint: hull, dark, trim, glass, accent, glow: glowMat, hose: hoseDark, hoseacc: hoseAcc, fin: finMat, cloth });
   }
 
   // skrov
