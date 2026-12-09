@@ -20,6 +20,8 @@ export interface TrackDef {
   jumps?: Array<[number, number]>;
   /** Hål: halva vägbredden saknas (side −1 = vänster, +1 = höger) mellan control[a] och control[b]. */
   holes?: Array<[number, number, -1 | 1]>;
+  /** Smala partier: vägbredden × faktor mellan control[a] och control[b]. */
+  narrows?: Array<[number, number, number]>;
 }
 
 export interface Gap {
@@ -62,6 +64,8 @@ export class Track {
   tunnel: [number, number] | null = null;
   readonly gaps: Gap[] = [];
   readonly holes: Hole[] = [];
+  /** Halv vägbredd per sampling. */
+  readonly half: Float32Array;
 
   constructor(readonly def: TrackDef) {
     const n = this.n;
@@ -92,6 +96,20 @@ export class Track {
       this.gaps.push({ s0, s1, H: Math.max(5, (s1 - s0) * 0.09) });
     }
     for (const [a, b, side] of def.holes ?? []) this.holes.push({ s0: nearest(a), s1: nearest(b), side });
+    this.half = new Float32Array(n).fill(TRACK_WIDTH / 2);
+    const EASE = 55;
+    for (const [a, b, f] of def.narrows ?? []) {
+      const s0 = nearest(a), s1 = nearest(b);
+      for (let i = 0; i < n; i++) {
+        const s = i * this.ds;
+        let e = 0;
+        if (s >= s0 && s <= s1) e = 1;
+        else if (s >= s0 - EASE && s < s0) e = (s - (s0 - EASE)) / EASE;
+        else if (s > s1 && s <= s1 + EASE) e = 1 - (s - s1) / EASE;
+        e = e * e * (3 - 2 * e);
+        this.half[i] = Math.min(this.half[i], (TRACK_WIDTH / 2) * (1 - (1 - f) * e));
+      }
+    }
     // ramper: vägen stiger mot hoppets kant och landningen sänks ned igen
     const RAMP = 60;
     const RAMP_H = 6;
@@ -159,6 +177,13 @@ export class Track {
     }
   }
 
+  /** Halv vägbredd vid s. */
+  halfAt(s: number): number {
+    const u = this.wrap(s) / this.ds;
+    const f = Math.floor(u);
+    const k = u - f;
+    return this.half[f % this.n] * (1 - k) + this.half[(f + 1) % this.n] * k;
+  }
   /** Om s ligger över ett hopp: andel u (0..1) och bågens höjd H. */
   gapAt(s: number): { u: number; H: number; s0: number; len: number } | null {
     const w = this.wrap(s);

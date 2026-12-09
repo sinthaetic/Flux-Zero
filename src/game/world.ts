@@ -361,8 +361,9 @@ export class World {
       const px = track.pos[rt(k)], py = track.pos[rt(k) + 1], pz = track.pos[rt(k) + 2];
       const rx = track.right[rt(k)], ry = track.right[rt(k) + 1], rz = track.right[rt(k) + 2];
       const ux = track.up[rt(k)], uy = track.up[rt(k) + 1], uz = track.up[rt(k) + 2];
-      const lx = px - rx * HALF, ly = py - ry * HALF, lz = pz - rz * HALF;
-      const qx = px + rx * HALF, qy = py + ry * HALF, qz = pz + rz * HALF;
+      const hw = track.half[k];
+      const lx = px - rx * hw, ly = py - ry * hw, lz = pz - rz * hw;
+      const qx = px + rx * hw, qy = py + ry * hw, qz = pz + rz * hw;
       roadPos.push(lx, ly, lz, px, py, pz, qx, qy, qz);
       const v = (i * track.ds) / (TRACK_WIDTH * 1.0);
       roadUv.push(0, v, 0.5, v, 1, v);
@@ -472,6 +473,7 @@ export class World {
     });
     const padGeo = new THREE.PlaneGeometry(8, 16);
     const blocked = (s: number): boolean =>
+      track.halfAt(s) < HALF - 0.5 || track.halfAt(s + 60) < HALF - 0.5 ||
       track.gaps.some((g) => s > g.s0 - 40 && s < g.s1 + 40) || track.holes.some((h) => s > h.s0 - 30 && s < h.s1 + 20);
     const padList: Array<[number, number]> = PAD_SPEC.map(([fr, x]) => [fr * L, x] as [number, number]).filter(([s]) => !blocked(s));
     // boostplattor strax före varje hopp (fart för att klara gapet)
@@ -536,11 +538,11 @@ export class World {
       const mat = new THREE.Matrix4();
       if (k > 0) {
         // högersväng → panel på vänster vägg, tittar mot +right
-        const p = f.pos.clone().addScaledVector(f.right, -(HALF + 0.2)).addScaledVector(f.up, WALL_H + 2.6);
+        const p = f.pos.clone().addScaledVector(f.right, -(track.half[i] + 0.2)).addScaledVector(f.up, WALL_H + 2.6);
         mat.makeBasis(f.tan, f.up, f.right).setPosition(p);
         rightMats.push(mat);
       } else {
-        const p = f.pos.clone().addScaledVector(f.right, HALF + 0.2).addScaledVector(f.up, WALL_H + 2.6);
+        const p = f.pos.clone().addScaledVector(f.right, track.half[i] + 0.2).addScaledVector(f.up, WALL_H + 2.6);
         mat.makeBasis(f.tan.clone().negate(), f.up, f.right.clone().negate()).setPosition(p);
         leftMats.push(mat);
       }

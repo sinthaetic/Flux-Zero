@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import { Track, TRACK_WIDTH, Frame, makeFrame } from './track';
+import { Track, Frame, makeFrame } from './track';
 import { SHIPS, buildShipModel, type ShipDef, type ShipStats } from './shipmodels';
 
 export const BASE_SPEED = 150; // enheter/s  (≈ 540 km/h i mätaren)
 export const BOOST_SPEED = 235;
 export const KMH_PER_UNIT = 3.6;
 const BOOST_COL = new THREE.Color(0xff8a1f);
-const LIMIT = TRACK_WIDTH / 2 - 1.7;
 const HOVER = 1.1;
 const KO_TIME = 1.5;
 const KICK_DECAY = 2.6;
@@ -299,6 +298,7 @@ export class Ship {
     this.kick *= Math.exp(-dt * KICK_DECAY);
     this.hitCd = Math.max(0, this.hitCd - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt * 2.5);
+    const LIMIT = track.halfAt(this.s) - 1.7;
     if (this.inGap && Math.abs(this.x) > LIMIT) this.x = Math.sign(this.x) * LIMIT;
     if (!this.inGap && Math.abs(this.x) > LIMIT) {
       const side = Math.sign(this.x);

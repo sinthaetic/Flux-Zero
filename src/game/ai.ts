@@ -1,4 +1,4 @@
-import { Track, TRACK_WIDTH } from './track';
+import { Track } from './track';
 import { Ship, BASE_SPEED } from './ship';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -17,7 +17,6 @@ export interface AiOutput {
   scale: number;
 }
 
-const SIDE = TRACK_WIDTH / 2 - 3.5;
 
 /** Datorförare: håller en fil, väjer för skepp framför, tar boostplattor och boostar på raksträckor. */
 export class AiDriver {
@@ -114,7 +113,8 @@ export class AiDriver {
       }
     }
     if (this.clock < this.ramUntil) target = this.ramX;
-    target = Math.max(-SIDE - 2, Math.min(SIDE + 2, target));
+    const SIDE = track.halfAt(me.s + 25) - 3.5;
+    target = Math.max(-SIDE - (SIDE > 6 ? 2 : 0), Math.min(SIDE + (SIDE > 6 ? 2 : 0), target));
     // hål i vägen: håll dig på hela halvan
     const hole = track.holeAhead(me.s, 220);
     if (hole) target = -hole.side * 6.5;

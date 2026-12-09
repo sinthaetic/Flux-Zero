@@ -44,6 +44,10 @@ function turtle() {
       api.fwd(len);
       return api.mark(name + 'b');
     },
+    /** Smalt parti börjar här (avslutas med mark(name+'b')). */
+    narrowFrom(name: string) {
+      return api.mark(name + 'a');
+    },
     /** Hål: halva vägen saknas över `len` enheter. */
     hole(len: number, name: string) {
       api.mark(name + 'a');
@@ -57,7 +61,7 @@ function turtle() {
   return api;
 }
 
-type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]> };
+type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]> };
 
 /** Neonstaden: tekniskt stadskvarter – hopp, hål, esser, kikaner och två hårnålar. */
 function neonControl(): Built {
@@ -74,9 +78,11 @@ function neonControl(): Built {
     .fwd(100)
     .hole(150, 'h1')
     .fwd(40, 10)
+    .narrowFrom('n1')
     .turn(1, 45, 60)
     .turn(-1, 90, 60)
     .turn(1, 45, 60)
+    .mark('n1b')
     .fwd(180, 25)
     .jump(80, 'j2')
     .fwd(120, -20)
@@ -90,8 +96,10 @@ function neonControl(): Built {
     .fwd(90)
     .hole(140, 'h2')
     .fwd(40)
+    .narrowFrom('n2')
     .turn(1, 60, 90)
     .turn(-1, 60, 90)
+    .mark('n2b')
     .fwd(287, -20)
     .turn(-1, 90, 80);
   const r = t.end();
@@ -100,6 +108,7 @@ function neonControl(): Built {
     control: r.pts.slice(0, -1),
     jumps: [[m.j1a, m.j1b], [m.j2a, m.j2b]],
     holes: [[m.h1a, m.h1b, 1], [m.h2a, m.h2b, -1]],
+    narrows: [[m.n1a, m.n1b, 0.6], [m.n2a, m.n2b, 0.68]],
   };
 }
 
@@ -118,16 +127,22 @@ function sunControl(): Built {
     .fwd(100, -20)
     .turn(1, 90, 70)
     .fwd(80)
+    .narrowFrom('n1')
     .turn(-1, 40, 60)
     .turn(1, 80, 60)
     .turn(-1, 40, 60)
+    .mark('n1b')
     .fwd(90)
     .turn(1, 180, 42, -10)
     .fwd(260, -10)
     .turn(-1, 180, 42, -5)
     .fwd(160, -5)
     .mark('tin')
-    .fwd(451, -8)
+    .fwd(120, -3)
+    .narrowFrom('n2')
+    .fwd(220, -3)
+    .mark('n2b')
+    .fwd(111, -2)
     .mark('tout')
     .fwd(60)
     .hole(130, 'h1')
@@ -145,6 +160,7 @@ function sunControl(): Built {
     tunnel: [m.tin, m.tout],
     jumps: [[m.j1a, m.j1b], [m.j2a, m.j2b]],
     holes: [[m.h1a, m.h1b, -1]],
+    narrows: [[m.n1a, m.n1b, 0.62], [m.n2a, m.n2b, 0.6]],
   };
 }
 
@@ -152,8 +168,8 @@ const NEON = neonControl();
 const SUN = sunControl();
 
 export const TRACKS: TrackDef[] = [
-  { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes },
-  { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes },
+  { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows },
+  { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes, narrows: SUN.narrows },
 ];
 
 export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];
