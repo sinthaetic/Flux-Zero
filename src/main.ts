@@ -299,7 +299,14 @@ window.matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
-document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    if ((e.target as HTMLElement).closest?.('input[type=range]')) return; // låt reglage gå att dra
+    e.preventDefault();
+  },
+  { passive: false },
+);
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
