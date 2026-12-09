@@ -116,6 +116,124 @@ function roadTexture(): THREE.CanvasTexture {
   });
 }
 
+/** Asfalt/betong: skiftande rutor, fogar, hjulspår, oljefläckar och korn. Returnerar färg, råhet och relief. */
+function asphaltSet(theme: Theme): { map: THREE.CanvasTexture; rough: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const night = theme === 'night';
+  const base = night ? [26, 30, 52] : theme === 'dusk' ? [70, 56, 66] : [78, 82, 96];
+  let seed = night ? 11 : 23;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const draw = (kind: 'map' | 'rough' | 'bump') => (g: CanvasRenderingContext2D) => {
+    const W = 512;
+    seed = night ? 11 : 23;
+    // helyta
+    g.fillStyle = kind === 'map' ? `rgb(${base[0]},${base[1]},${base[2]})` : kind === 'rough' ? 'rgb(150,150,150)' : 'rgb(128,128,128)';
+    g.fillRect(0, 0, W, W);
+    // plattor med egen nyans
+    for (let y = 0; y < W; y += 128) {
+      for (let x = 0; x < W; x += 128) {
+        const v = (rnd() - 0.5) * 14;
+        g.fillStyle = kind === 'map' ? `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${Math.abs(v) / 90})` : 'rgba(0,0,0,0)';
+        g.fillRect(x, y, 128, 128);
+      }
+    }
+    // hjulspår: polerade (låg råhet), mörkare
+    for (const cx of [128, 384]) {
+      for (const dx of [-26, 26]) {
+        const gr = g.createLinearGradient(cx + dx - 18, 0, cx + dx + 18, 0);
+        const a = kind === 'map' ? 'rgba(0,0,0,' : kind === 'rough' ? 'rgba(20,20,20,' : 'rgba(128,128,128,';
+        gr.addColorStop(0, a + '0)');
+        gr.addColorStop(0.5, a + (kind === 'rough' ? '0.75)' : '0.32)'));
+        gr.addColorStop(1, a + '0)');
+        g.fillStyle = gr;
+        g.fillRect(cx + dx - 18, 0, 36, W);
+      }
+    }
+    // fogar (tvärgående) med reparationssträngar
+    for (let y = 0; y < W; y += 128) {
+      g.fillStyle = kind === 'map' ? 'rgba(0,0,0,0.55)' : kind === 'rough' ? 'rgb(235,235,235)' : 'rgb(30,30,30)';
+      g.fillRect(0, y, W, 3);
+      if (kind === 'bump') {
+        g.fillStyle = 'rgb(200,200,200)';
+        g.fillRect(0, y + 3, W, 2);
+      }
+    }
+    // oljefläckar och lagningar
+    for (let i = 0; i < 9; i++) {
+      const x = rnd() * W, y = rnd() * W, r = 10 + rnd() * 30;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, kind === 'rough' ? 'rgba(10,10,10,0.8)' : kind === 'map' ? 'rgba(0,0,0,0.45)' : 'rgba(128,128,128,0.2)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 3; i++) {
+      const x = rnd() * (W - 90), y = rnd() * (W - 60);
+      g.fillStyle = kind === 'map' ? 'rgba(0,0,0,0.25)' : kind === 'bump' ? 'rgb(150,150,150)' : 'rgb(190,190,190)';
+      g.fillRect(x, y, 70 + rnd() * 20, 40 + rnd() * 20);
+    }
+    // korn
+    for (let i = 0; i < 5200; i++) {
+      const x = rnd() * W, y = rnd() * W, v = Math.floor(rnd() * 255);
+      g.fillStyle = kind === 'map' ? `rgba(${v},${v},${v},${rnd() * 0.07})` : `rgba(${v},${v},${v},${0.25 + rnd() * 0.4})`;
+      g.fillRect(x, y, 1.5, 1.5);
+    }
+  };
+  return {
+    map: canvasTex(512, 512, draw('map')),
+    rough: canvasTex(512, 512, draw('rough'), false),
+    bump: canvasTex(512, 512, draw('bump'), false),
+  };
+}
+
+/** Skyddsbarriär: fogar, nitar och varningsränder. */
+function barrierSet(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const draw = (bumpK: boolean) => (g: CanvasRenderingContext2D) => {
+    const W = 256;
+    g.fillStyle = bumpK ? 'rgb(128,128,128)' : '#8d929c';
+    g.fillRect(0, 0, W, W);
+    // varningsband (v 0.38–0.7 från toppen i texturen)
+    g.save();
+    g.beginPath();
+    g.rect(0, 84, W, 70);
+    g.clip();
+    g.fillStyle = bumpK ? 'rgb(120,120,120)' : '#14161c';
+    g.fillRect(0, 84, W, 70);
+    g.fillStyle = bumpK ? 'rgb(150,150,150)' : '#ffc21a';
+    for (let x = -80; x < W + 80; x += 44) {
+      g.beginPath();
+      g.moveTo(x, 154);
+      g.lineTo(x + 22, 154);
+      g.lineTo(x + 22 + 50, 84);
+      g.lineTo(x + 50, 84);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+    // fogar och nitar
+    g.fillStyle = bumpK ? 'rgb(35,35,35)' : 'rgba(0,0,0,0.6)';
+    g.fillRect(0, 0, 4, W);
+    g.fillRect(W / 2, 0, 3, W);
+    g.fillRect(0, 160, W, 3);
+    g.fillRect(0, 78, W, 3);
+    for (let x = 12; x < W; x += 32) for (const y of [20, 60, 180, 230]) {
+      g.fillStyle = bumpK ? 'rgb(215,215,215)' : 'rgba(255,255,255,0.35)';
+      g.fillRect(x, y, 4, 4);
+    }
+    // slitage
+    for (let i = 0; i < 700; i++) {
+      const v = Math.floor(Math.random() * 255);
+      g.fillStyle = bumpK ? `rgba(${v},${v},${v},0.3)` : `rgba(${v > 128 ? 255 : 0},${v > 128 ? 255 : 0},${v > 128 ? 255 : 0},${Math.random() * 0.06})`;
+      g.fillRect(Math.random() * W, Math.random() * W, 2, 2);
+    }
+    const sm = g.createLinearGradient(0, 0, 0, W);
+    sm.addColorStop(0, 'rgba(0,0,0,0)');
+    sm.addColorStop(1, bumpK ? 'rgba(128,128,128,0)' : 'rgba(0,0,0,0.5)');
+    g.fillStyle = sm;
+    g.fillRect(0, 0, W, W);
+  };
+  return { map: canvasTex(256, 256, draw(false)), bump: canvasTex(256, 256, draw(true), false) };
+}
+
 interface Pal {
   sky: Array<[number, string]>;
   sea: string;
@@ -356,6 +474,15 @@ export class World {
   readonly theme: Theme;
   private skyFollow: THREE.Object3D[] = [];
   private sea: THREE.Mesh | null = null;
+  private pbr: THREE.MeshStandardMaterial[] = [];
+
+  /** Miljöreflektioner för vägen och barriärerna. */
+  setEnv(tex: THREE.Texture): void {
+    for (const m of this.pbr) {
+      m.envMap = tex;
+      m.needsUpdate = true;
+    }
+  }
 
   constructor(readonly track: Track, quality: 'high' | 'low') {
     const g = this.group;
@@ -369,6 +496,7 @@ export class World {
     // --- väg + väggar ---
     const roadPos: number[] = [];
     const roadUv: number[] = [];
+    const roadNrm: number[] = [];
     const wallL: number[] = [];
     const wallR: number[] = [];
     const wallUv: number[] = [];
@@ -391,6 +519,7 @@ export class World {
       const lx = px - rx * hw, ly = py - ry * hw, lz = pz - rz * hw;
       const qx = px + rx * hw, qy = py + ry * hw, qz = pz + rz * hw;
       roadPos.push(lx, ly, lz, px, py, pz, qx, qy, qz);
+      for (let q = 0; q < 3; q++) roadNrm.push(ux, uy, uz);
       const v = (i * track.ds) / (TRACK_WIDTH * 1.0);
       roadUv.push(0, v, 0.5, v, 1, v);
       // väggar: [nederkant, överkant] per sida
@@ -413,10 +542,19 @@ export class World {
     const roadGeo = new THREE.BufferGeometry();
     roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPos, 3));
     roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2));
+    roadGeo.setAttribute('normal', new THREE.Float32BufferAttribute(roadNrm, 3));
     roadGeo.setIndex(idx);
     const roadTex = day ? roadTextureDay() : roadTexture();
     roadTex.anisotropy = quality === 'high' ? 8 : 4;
-    const road = new THREE.Mesh(roadGeo, new THREE.MeshBasicMaterial({ map: roadTex }));
+    const asp = asphaltSet(theme);
+    asp.map.anisotropy = asp.rough.anisotropy = asp.bump.anisotropy = roadTex.anisotropy;
+    const roadMat = new THREE.MeshStandardMaterial(
+      day
+        ? { map: roadTex, roughnessMap: asp.rough, roughness: 0.9, metalness: 0.05, bumpMap: asp.bump, bumpScale: 1.6, envMapIntensity: 0.4 }
+        : { map: asp.map, emissiveMap: roadTex, emissive: 0xffffff, emissiveIntensity: 1, roughnessMap: asp.rough, roughness: 0.85, metalness: 0.45, bumpMap: asp.bump, bumpScale: 1.6, envMapIntensity: 0.9 },
+    );
+    this.pbr.push(roadMat);
+    const road = new THREE.Mesh(roadGeo, roadMat);
     road.frustumCulled = false;
     g.add(road);
 
@@ -443,6 +581,77 @@ export class World {
     this.wallTexR = wallTexture();
     mkWall(wallL, day ? pal.barL : 0xff2bd6, this.wallTexL);
     mkWall(wallR, day ? pal.barR : 0x19e6ff, this.wallTexR);
+
+    // --- solida skyddsbarriärer (jersey-profil) längs kanterna ---
+    {
+      const bs = barrierSet();
+      bs.map.anisotropy = bs.bump.anisotropy = 4;
+      const PROFILE: Array<[number, number]> = [
+        [0.0, 0.0],
+        [0.12, 0.55],
+        [0.3, 1.05],
+        [0.85, 1.05],
+        [0.9, 0.0],
+      ];
+      const make = (side: -1 | 1) => {
+        const parts: THREE.BufferGeometry[] = [];
+        for (let k = 0; k < PROFILE.length - 1; k++) {
+          const pos: number[] = [];
+          const uv: number[] = [];
+          const ix: number[] = [];
+          let c = 0;
+          for (let i = 0; i < n; i++) {
+            const hw = track.half[i];
+            const j = (i + 1) % n;
+            const hs = holeQuad(i);
+            if (gapQuad(i) || hs === side) continue;
+            const hj = track.half[j];
+            for (const [ii, hh] of [[i, hw], [j, hj]] as const) {
+              const b = ii * 3;
+              for (const pr of [PROFILE[k], PROFILE[k + 1]]) {
+                const o = hh + pr[0];
+                pos.push(
+                  track.pos[b] + track.right[b] * side * o + track.up[b] * pr[1],
+                  track.pos[b + 1] + track.right[b + 1] * side * o + track.up[b + 1] * pr[1],
+                  track.pos[b + 2] + track.right[b + 2] * side * o + track.up[b + 2] * pr[1],
+                );
+              }
+            }
+            const u0 = (i * track.ds) / 8, u1 = ((i + 1) * track.ds) / 8;
+            const v0 = k / (PROFILE.length - 1), v1 = (k + 1) / (PROFILE.length - 1);
+            uv.push(u0, v0, u0, v1, u1, v0, u1, v1);
+            // vinkel så att framsidan pekar mot banan (in mot mitten)
+            if (side === 1) ix.push(c, c + 2, c + 1, c + 1, c + 2, c + 3);
+            else ix.push(c, c + 1, c + 2, c + 1, c + 3, c + 2);
+            c += 4;
+          }
+          if (!c) continue;
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+          geo.setIndex(ix);
+          geo.computeVertexNormals();
+          parts.push(geo);
+        }
+        if (!parts.length) return;
+        const mat = new THREE.MeshStandardMaterial({
+          map: bs.map,
+          bumpMap: bs.bump,
+          bumpScale: 1.4,
+          roughness: 0.55,
+          metalness: 0.6,
+          color: day ? 0xffffff : side === -1 ? 0xe0b0ff : 0xb0ecff,
+          side: THREE.DoubleSide,
+          envMapIntensity: 0.9,
+        });
+        this.pbr.push(mat);
+        const m = new THREE.Mesh(mergeGeometries(parts)!, mat);
+        m.frustumCulled = false;
+        g.add(m);
+      };
+      make(-1);
+      make(1);
+    }
 
     // --- bågar ---
     const archParts: THREE.BufferGeometry[] = [];

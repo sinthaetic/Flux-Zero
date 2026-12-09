@@ -153,6 +153,7 @@ export class Game {
     this.env?.dispose();
     this.env = buildEnv(this.renderer, this.track.def.theme);
     setShipEnv(this.env);
+    this.world.setEnv(this.env);
   }
 
   private makeItems(): void {
