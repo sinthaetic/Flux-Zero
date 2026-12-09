@@ -323,4 +323,4 @@ if (!load<boolean>('guideSeen', false)) ui.showGuide({ first: true, canInstall: 
 else showMenu();
 
 // Felsökning/test (påverkar inte spelet)
-(window as unknown as { __fz: unknown }).__fz = { game, input };
+(window as unknown as { __fz: unknown }).__fz = { game, input, music, audio };
