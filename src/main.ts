@@ -304,9 +304,13 @@ game.events = {
   land: () => audio.hitSfx(),
   itemGot: () => audio.pickupSfx(),
   itemUsed: () => audio.fireSfx(),
-  itemHit: () => {
+  itemHit: (id) => {
     audio.hitSfx();
-    ui.banner(t('hitBy'), 'hot');
+    ui.banner(t(id === 'missile' ? 'hitMissile' : id === 'mine' ? 'hitMine' : 'hitPulse'), 'hot');
+  },
+  itemScored: (id) => {
+    audio.boostSfx();
+    ui.banner(t(id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
   },
   fell: () => {
     audio.hitSfx();

@@ -27,6 +27,7 @@ export interface GameEvents {
   itemGot(item: ItemId): void;
   itemUsed(item: ItemId): void;
   itemHit(item: ItemId): void;
+  itemScored(item: ItemId): void;
   fell(): void;
   hitWall(): void;
   boost(): void;
@@ -156,7 +157,15 @@ export class Game {
     this.items.events = {
       pickup: (s, id) => s === this.ship && this.events.itemGot?.(id),
       used: (s, id) => s === this.ship && this.events.itemUsed?.(id),
-      hit: (s, id) => s === this.ship && (this.cam.addShake(1), this.events.itemHit?.(id)),
+      hit: (s, id, owner) => {
+        if (s === this.ship) {
+          this.cam.addShake(1);
+          this.events.itemHit?.(id);
+        } else if (owner === this.ship) {
+          this.cam.addShake(0.4);
+          this.events.itemScored?.(id);
+        }
+      },
     };
   }
 

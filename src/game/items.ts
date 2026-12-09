@@ -22,7 +22,20 @@ interface Missile {
   target: Ship | null;
   owner: Ship | null;
   life: number;
+  mesh: THREE.Group;
+  flame: THREE.Mesh;
+  smokeT: number;
+}
+interface Puff {
   mesh: THREE.Mesh;
+  t: number;
+  life: number;
+  grow: number;
+}
+interface Boom {
+  group: THREE.Group;
+  t: number;
+  size: number;
 }
 interface Mine {
   s: number;
@@ -41,7 +54,7 @@ interface Pulse {
 export interface ItemEvents {
   pickup?(ship: Ship, item: ItemId): void;
   used?(ship: Ship, item: ItemId): void;
-  hit?(ship: Ship, item: ItemId): void;
+  hit?(ship: Ship, item: ItemId, owner: Ship | null): void;
 }
 
 const WEIGHTS: Record<'front' | 'mid' | 'back', Array<[ItemId, number]>> = {
@@ -72,9 +85,22 @@ export class ItemSystem {
   private pulses: Pulse[] = [];
   private f: Frame = makeFrame();
   private t = 0;
-  private missileGeo = new THREE.ConeGeometry(0.28, 2.2, 8).rotateX(-Math.PI / 2);
+  private puffs: Puff[] = [];
+  private booms: Boom[] = [];
+  private puffGeo = new THREE.IcosahedronGeometry(0.5, 0);
+  private boomGeo = new THREE.IcosahedronGeometry(1, 1);
+  private boomRing = new THREE.TorusGeometry(1, 0.06, 6, 36);
+  private bodyGeo = new THREE.CylinderGeometry(0.2, 0.2, 1.8, 10).rotateX(Math.PI / 2);
+  private noseGeo = new THREE.ConeGeometry(0.2, 0.75, 10).rotateX(-Math.PI / 2).translate(0, 0, -1.28);
+  private bandGeo = new THREE.CylinderGeometry(0.215, 0.215, 0.22, 10).rotateX(Math.PI / 2).translate(0, 0, 0.1);
+  private finGeo = new THREE.BoxGeometry(0.04, 0.55, 0.55).translate(0, 0.36, 0.72);
+  private flameGeo = new THREE.ConeGeometry(0.17, 1.7, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 1.75);
+  private bodyMat = new THREE.MeshBasicMaterial({ color: 0xdde6f2 });
+  private noseMat = new THREE.MeshBasicMaterial({ color: 0xff2b4a });
+  private bandMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f });
+  private finMat = new THREE.MeshBasicMaterial({ color: 0x19e6ff, side: THREE.DoubleSide });
+  private flameMat = new THREE.MeshBasicMaterial({ color: 0xff8a2b, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   private mineGeo = new THREE.OctahedronGeometry(1.15, 0);
-  private missileMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f });
   private mineMat = new THREE.MeshBasicMaterial({ color: 0xff2b4a });
   private pulseGeo = new THREE.TorusGeometry(1, 0.07, 6, 40).rotateX(Math.PI / 2);
   private pulseMat = new THREE.MeshBasicMaterial({ color: 0x19e6ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -110,6 +136,10 @@ export class ItemSystem {
     for (const m of this.missiles) this.group.remove(m.mesh);
     for (const m of this.mines) this.group.remove(m.mesh);
     for (const p of this.pulses) this.group.remove(p.mesh);
+    for (const p of this.puffs) this.group.remove(p.mesh);
+    for (const b of this.booms) this.group.remove(b.group);
+    this.puffs = [];
+    this.booms = [];
     this.missiles = [];
     this.mines = [];
     this.pulses = [];
@@ -124,6 +154,42 @@ export class ItemSystem {
   private place(obj: THREE.Object3D, s: number, x: number, lift: number): void {
     this.track.frameAt(s, this.f);
     obj.position.copy(this.f.pos).addScaledVector(this.f.right, x).addScaledVector(this.f.up, lift);
+  }
+
+  private puff(at: THREE.Vector3, size: number, life: number, grow: number): void {
+    const mesh = new THREE.Mesh(
+      this.puffGeo,
+      new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    mesh.position.copy(at);
+    mesh.scale.setScalar(size);
+    this.group.add(mesh);
+    this.puffs.push({ mesh, t: 0, life, grow });
+  }
+
+  /** Explosion: ljusklot + chockring + gnistor. */
+  private boom(s: number, x: number, size: number): void {
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(
+      this.boomGeo,
+      new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    const ring = new THREE.Mesh(
+      this.boomRing,
+      new THREE.MeshBasicMaterial({ color: 0xff4a2b, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    g.add(core, ring);
+    this.place(g, s, x, HOVER + 0.3);
+    this.group.add(g);
+    this.booms.push({ group: g, t: 0, size });
+    for (let i = 0; i < 10; i++) {
+      const p = new THREE.Vector3().copy(g.position);
+      p.x += (Math.random() - 0.5) * 3 * size;
+      p.y += Math.random() * 2.5 * size;
+      p.z += (Math.random() - 0.5) * 3 * size;
+      this.puff(p, 0.5 * size, 0.55 + Math.random() * 0.3, 5 + Math.random() * 4);
+    }
   }
 
   /** Spelaren (eller AI) trycker på knappen. */
@@ -154,9 +220,22 @@ export class ItemSystem {
             target = o;
           }
         }
-        const mesh = new THREE.Mesh(this.missileGeo, this.missileMat);
+        const mesh = new THREE.Group();
+        const flame = new THREE.Mesh(this.flameGeo, this.flameMat);
+        mesh.add(
+          new THREE.Mesh(this.bodyGeo, this.bodyMat),
+          new THREE.Mesh(this.noseGeo, this.noseMat),
+          new THREE.Mesh(this.bandGeo, this.bandMat),
+          flame,
+        );
+        for (let k = 0; k < 4; k++) {
+          const fin = new THREE.Mesh(this.finGeo, this.finMat);
+          fin.rotation.z = (k * Math.PI) / 2;
+          mesh.add(fin);
+        }
+        mesh.scale.setScalar(1.5);
         this.group.add(mesh);
-        this.missiles.push({ s: ship.s + 5, x: ship.x, speed: Math.max(300, ship.speed + 140), target, owner: ship, life: 4.5, mesh });
+        this.missiles.push({ s: ship.s + 5, x: ship.x, speed: Math.max(300, ship.speed + 140), target, owner: ship, life: 4.5, mesh, flame, smokeT: 0 });
         break;
       }
       case 'pulse': {
@@ -167,7 +246,7 @@ export class ItemSystem {
           if (o === ship) continue;
           const d = wrapD(o.s - ship.s, L);
           if (Math.abs(d) < 55 && Math.abs(o.x - ship.x) < 30) {
-            if (o.hit(Math.sign(o.x - ship.x) || 1)) this.events.hit?.(o, 'pulse');
+            if (o.hit(Math.sign(o.x - ship.x) || 1)) this.events.hit?.(o, 'pulse', ship);
           }
         }
         break;
@@ -245,16 +324,24 @@ export class ItemSystem {
       for (const o of ships) {
         if (o === m.owner || o.koT > 0) continue;
         if (Math.abs(wrapD(o.s - m.s, L)) < 4.5 && Math.abs(o.x - m.x) < 3.4) {
-          if (o.hit(Math.sign(o.x - m.x) || 1)) this.events.hit?.(o, 'missile');
+          if (o.hit(Math.sign(o.x - m.x) || 1)) this.events.hit?.(o, 'missile', m.owner);
+          this.boom(o.s, o.x, 1);
           done = true;
           break;
         }
       }
       if (done) {
+        if (m.life <= 0) this.boom(m.s, m.x, 0.6);
         this.group.remove(m.mesh);
         this.missiles.splice(i, 1);
       } else {
         this.place(m.mesh, m.s, m.x, HOVER + 0.2);
+        m.flame.scale.set(1, 1, 0.8 + Math.random() * 0.5);
+        m.smokeT -= dt;
+        while (m.smokeT <= 0) {
+          m.smokeT += 0.025;
+          this.puff(m.mesh.position, 0.4 + Math.random() * 0.15, 0.6, 2.2);
+        }
         this.track.frameAt(m.s, this.f);
         m.mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(this.f.right, this.f.up, this.f.tan.clone().negate()));
       }
@@ -268,7 +355,8 @@ export class ItemSystem {
         if (o.koT > 0 || o.airH > 1) continue;
         if (o === m.owner && m.age < 1.2) continue;
         if (Math.abs(wrapD(o.s - m.s, L)) < 3.6 && Math.abs(o.x - m.x) < 3.2) {
-          if (o.hit(Math.sign(o.x - m.x) || (Math.random() < 0.5 ? 1 : -1))) this.events.hit?.(o, 'mine');
+          if (o.hit(Math.sign(o.x - m.x) || (Math.random() < 0.5 ? 1 : -1))) this.events.hit?.(o, 'mine', m.owner);
+          this.boom(m.s, m.x, 1.3);
           done = true;
           break;
         }
@@ -281,6 +369,38 @@ export class ItemSystem {
         m.mesh.rotation.y = this.t * 2;
         m.mesh.scale.setScalar(1 + Math.sin(this.t * 8) * 0.08);
       }
+    }
+    // rök och explosioner
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i];
+      p.t += dt;
+      const k = p.t / p.life;
+      if (k >= 1) {
+        this.group.remove(p.mesh);
+        (p.mesh.material as THREE.Material).dispose();
+        this.puffs.splice(i, 1);
+        continue;
+      }
+      p.mesh.scale.multiplyScalar(1 + p.grow * dt);
+      const mat = p.mesh.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.8 * (1 - k);
+      mat.color.setHex(k < 0.35 ? 0xff9a3a : 0x883018);
+    }
+    for (let i = this.booms.length - 1; i >= 0; i--) {
+      const b = this.booms[i];
+      b.t += dt;
+      const k = b.t / 0.5;
+      if (k >= 1) {
+        this.group.remove(b.group);
+        for (const c of b.group.children) (c as THREE.Mesh).material instanceof THREE.Material && ((c as THREE.Mesh).material as THREE.Material).dispose();
+        this.booms.splice(i, 1);
+        continue;
+      }
+      const [core, ring] = b.group.children as THREE.Mesh[];
+      core.scale.setScalar(b.size * (1 + k * 4.5));
+      (core.material as THREE.MeshBasicMaterial).opacity = (1 - k) ** 2;
+      ring.scale.setScalar(b.size * (1.5 + k * 11));
+      (ring.material as THREE.MeshBasicMaterial).opacity = 1 - k;
     }
     // chockvågor
     for (let i = this.pulses.length - 1; i >= 0; i--) {
