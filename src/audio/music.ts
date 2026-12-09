@@ -1,13 +1,18 @@
 import { BASE_URL } from '../config';
 import type { AudioEngine } from './audio';
 
+/** Sammanhang som styr musiken. Vilken låt som spelas slumpas fram när sammanhanget byts. */
 export type Track = 'menu' | 'race' | 'lastlap' | 'record';
-const FILES: Record<Track, { file: string; loop: boolean }> = {
+type Song = 'menu' | 'race' | 'lastlap' | 'track6' | 'record';
+const FILES: Record<Song, { file: string; loop: boolean }> = {
   menu: { file: 'menu.mp3', loop: true },
   race: { file: 'race.mp3', loop: true },
   lastlap: { file: 'lastlap.mp3', loop: true },
+  track6: { file: 'track6.mp3', loop: true },
   record: { file: 'record.mp3', loop: false },
 };
+/** Låtar som slumpas mellan (menyn, loppet och sista varvet delar samma pool). */
+const POOL: Song[] = ['menu', 'race', 'lastlap', 'track6'];
 
 /** Överlapp (sekunder) mellan slutet och början när en låt loopas. Döljer slut-/intro-delar i låtarna. */
 const LOOP_XFADE = 4;
@@ -17,7 +22,7 @@ const CURVE_IN = Float32Array.from({ length: 64 }, (_, i) => Math.sin((i / 63) *
 const CURVE_OUT = Float32Array.from({ length: 64 }, (_, i) => Math.cos((i / 63) * Math.PI * 0.5));
 
 interface Playing {
-  name: Track;
+  name: Song;
   master: GainNode;
   voices: AudioBufferSourceNode[];
   timer: number;
@@ -29,18 +34,45 @@ interface Playing {
  * Saknas en fil är det tyst – inget kraschar. Använder decodeAudioData + AudioBufferSource.
  */
 export class Music {
-  private buffers = new Map<Track, Promise<AudioBuffer | null>>();
+  private buffers = new Map<Song, Promise<AudioBuffer | null>>();
   private current: Playing | null = null;
   private wanted: Track | null = null;
+  /** Blandad kö: varje låt spelas en gång per runda, och samma låt aldrig två gånger i rad. */
+  private bag: Song[] = [];
+  private last: Song | null = null;
   onEnded: (t: Track) => void = () => {};
 
   constructor(private audio: AudioEngine) {}
 
+  /** Laddar bara fanfaren i förväg – låtarna hämtas när de behövs (de avkodade ljudbuffertarna är stora). */
   preload(): void {
-    (Object.keys(FILES) as Track[]).forEach((t) => this.load(t));
+    void this.load('record');
+    void this.load(this.peek());
   }
 
-  private load(t: Track): Promise<AudioBuffer | null> {
+  private refill(): void {
+    const b = [...POOL];
+    for (let i = b.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [b[i], b[j]] = [b[j], b[i]];
+    }
+    // nästa låt (sist i listan) får inte vara den som just spelades
+    if (b.length > 1 && b[b.length - 1] === this.last) [b[0], b[b.length - 1]] = [b[b.length - 1], b[0]];
+    this.bag = b;
+  }
+
+  private peek(): Song {
+    if (!this.bag.length) this.refill();
+    return this.bag[this.bag.length - 1];
+  }
+
+  private draw(): Song {
+    const s = this.peek();
+    this.bag.pop();
+    return s;
+  }
+
+  private load(t: Song): Promise<AudioBuffer | null> {
     let p = this.buffers.get(t);
     if (!p) {
       p = (async () => {
@@ -60,23 +92,29 @@ export class Music {
   }
 
   async play(name: Track, fade = 1.2): Promise<void> {
-    if (this.wanted === name && this.current?.name === name) return;
-    this.wanted = name;
     const ctx = this.audio.ctx;
     if (!ctx) return;
-    const buf = await this.load(name);
+    if (this.wanted === name) return; // samma sammanhang pågår redan
+    this.wanted = name;
+    const song: Song = name === 'record' ? 'record' : this.draw();
+    if (song !== 'record') this.last = song;
+    const buf = await this.load(song);
     if (this.wanted !== name) return; // under tiden bytte någon låt
     this.fadeOutCurrent(fade);
+    // släpp avkodade buffertar för låtar som varken spelas nu eller kommer härnäst
+    const keep = new Set<Song>([song, 'record', this.peek()]);
+    for (const k of [...this.buffers.keys()]) if (!keep.has(k)) this.buffers.delete(k);
+    void this.load(this.peek()); // hämta nästa låt medan den här spelar
     if (!buf) return;
 
     const master = ctx.createGain();
     master.gain.setValueAtTime(0.0001, ctx.currentTime);
     master.gain.linearRampToValueAtTime(1, ctx.currentTime + fade);
     master.connect(this.audio.musicBus);
-    const cur: Playing = { name, master, voices: [], timer: 0, stopped: false };
+    const cur: Playing = { name: song, master, voices: [], timer: 0, stopped: false };
     this.current = cur;
 
-    const loop = FILES[name].loop;
+    const loop = FILES[song].loop;
     const x = Math.min(LOOP_XFADE, buf.duration / 3);
     const spawn = (at: number, first: boolean): void => {
       if (cur.stopped) return;
