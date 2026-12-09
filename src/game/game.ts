@@ -59,6 +59,8 @@ export class Game {
   difficulty: Difficulty = 'normal';
   finalPlace = 0;
   private bumpCd = 0;
+  private showcase = false;
+  private showT = 0;
   readonly cam = new ChaseCam();
   private streaks = new Streaks();
   private post: Post;
@@ -155,6 +157,60 @@ export class Game {
     });
   }
 
+  /** Skeppsvalsläge: skeppet står still och kameran kretsar runt det. */
+  setShowcase(on: boolean): void {
+    if (!on && !this.showcase) return;
+    this.showcase = on;
+    for (const r of this.rivals) {
+      r.ship.group.visible = !on;
+      r.ship.underglow.visible = !on;
+    }
+    this.cam.camera.clearViewOffset();
+    this.ship.group.scale.setScalar(1);
+    if (on) {
+      this.showT = 0;
+      this.ship.reset(this.track.length * 0.02, 0);
+      this.popShip();
+    } else this.toMenu();
+  }
+
+  /** Liten "pop" när ett skepp byts i showcase. */
+  popShip(): void {
+    this.showT = Math.min(this.showT, 0);
+    this.popT = 0;
+  }
+  private popT = 1;
+
+  private tickShowcase(dt: number): void {
+    this.showT += dt;
+    this.popT = Math.min(1, this.popT + dt / 0.45);
+    const ship = this.ship;
+    ship.update(dt, this.track, 0, false, this.world.pads, { cruise: 0 });
+    const e = 1 - Math.pow(1 - this.popT, 3);
+    ship.group.scale.setScalar(0.55 + 0.45 * e);
+    const f = ship.place(this.track);
+    const c = ship.group.position.clone().addScaledVector(f.up, 0.9);
+    const ang = 0.7 + this.showT * 0.5;
+    const R = 17;
+    const cam = this.cam.camera;
+    cam.position
+      .copy(c)
+      .addScaledVector(f.right, Math.cos(ang) * R)
+      .addScaledVector(f.tan, Math.sin(ang) * R)
+      .addScaledVector(f.up, 4.2);
+    cam.up.copy(f.up);
+    cam.lookAt(c);
+    cam.fov = 32;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (w / h > 1.1) cam.setViewOffset(w, h, -w * 0.2, 0, w, h);
+    else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
+    cam.updateProjectionMatrix();
+    this.world.update(dt, cam.position);
+    this.post.render(this.scene, cam, 0);
+    this.onFrame(dt);
+  }
+
   setDifficulty(d: Difficulty): void {
     this.difficulty = d;
     this.rivals.forEach((r) => r.ai.setDifficulty(d));
@@ -241,6 +297,10 @@ export class Game {
   // ---- huvudloop ----
   private tick(dt: number): void {
     this.adapt(dt);
+    if (this.showcase) {
+      this.tickShowcase(dt);
+      return;
+    }
     const ship = this.ship;
     const track = this.track;
 

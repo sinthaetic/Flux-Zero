@@ -84,7 +84,23 @@ const actions: Actions = {
     returnTo = ui.current === 'pause' ? 'pause' : 'menu';
     ui.showSettings(settingsState());
   },
+  openShips: () => {
+    returnTo = 'menu';
+    game.setShowcase(true);
+    ui.showShips(shipDef(shipId), SHIPS.findIndex((s) => s.id === shipId));
+  },
+  shipStep: (dir) => {
+    const i = SHIPS.findIndex((s) => s.id === shipId);
+    const n = SHIPS[(i + dir + SHIPS.length) % SHIPS.length];
+    shipId = n.id;
+    save('ship', shipId);
+    game.ship.setModel(n);
+    game.popShip();
+    audio.beep(false);
+    ui.showShips(n, SHIPS.indexOf(n));
+  },
   closeScreen: () => {
+    game.setShowcase(false);
     if (game.state === 'paused' || returnTo === 'pause') ui.showPause(input.mode === 'tilt');
     else showMenu();
   },

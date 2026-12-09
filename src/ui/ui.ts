@@ -1,6 +1,6 @@
 import { LAPS } from '../config';
 import { t, LANGS } from '../strings';
-import { SHIPS } from '../game/shipmodels';
+import { SHIPS, type ShipDef } from '../game/shipmodels';
 import { fmtTime } from '../data/format';
 import type { ScoreEntry } from '../data/leaderboard';
 import { isAndroid, isIOS } from '../env';
@@ -20,6 +20,8 @@ export interface Actions {
   recalibrate(): void;
   toMenu(): void;
   share(): void;
+  openShips(): void;
+  shipStep(dir: number): void;
   saveScore(name: string): void;
   setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'lang' | 'ship' | 'diff', value: string | number | boolean): void;
   copyLink(): void;
@@ -138,7 +140,9 @@ export class UI {
     this.toastEl.setAttribute('role', 'status');
     this.toastEl.setAttribute('aria-live', 'polite');
     document.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' && ['leaderboard', 'help', 'settings'].includes(this.currentScreen)) a.closeScreen();
+      if (e.code === 'Escape' && ['leaderboard', 'help', 'settings', 'ships'].includes(this.currentScreen)) a.closeScreen();
+      if (this.currentScreen === 'ships' && e.code === 'ArrowRight') a.shipStep(1);
+      if (this.currentScreen === 'ships' && e.code === 'ArrowLeft') a.shipStep(-1);
     });
     this.rotate.innerHTML = `<div class="rot-ico"></div><b>${t('rotateTitle')}</b><span>${t('rotateBody')}</span>`;
   }
@@ -251,6 +255,7 @@ export class UI {
          <p class="tag">${t('tagline')}</p>
          <button class="btn primary big" data-act="start">${t('start')}</button>
          <div class="row">
+           <button class="btn" data-act="ships">${t('ship')}</button>
            <button class="btn" data-act="lb">${t('leaderboard')}</button>
            <button class="btn" data-act="share">${t('share')}</button>
            <button class="btn" data-act="help">${t('help')}</button>
@@ -361,7 +366,6 @@ export class UI {
            <label>${t('invertTilt')}</label>${onoff('invert', st.invert)}
            <label>${t('sensitivity')}</label><input type="range" min="0.5" max="2" step="0.1" value="${st.sens}" data-k="sens" />
            ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
-           <label>${t('ship')}</label>${seg('ship', SHIPS.map((s) => [s.id, t(s.nameKey)] as [string, string]), st.ship)}
            <label>${t('difficulty')}</label>${seg('diff', [['easy', t('diffEasy')], ['normal', t('diffNormal')], ['hard', t('diffHard')]], st.diff)}
            <label>${t('quality')}</label>${seg('quality', [['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['low', t('qualityLow')]], st.quality)}
          </div>
@@ -407,6 +411,49 @@ export class UI {
        </div>`,
     );
     this.wire(s);
+  }
+
+  showShips(def: ShipDef, index: number): void {
+    const stats: Array<[string, number]> = [
+      [t('statSpeed'), def.stats.speed],
+      [t('statAccel'), def.stats.accel],
+      [t('statHandling'), def.stats.handling],
+      [t('statShield'), def.stats.shield],
+    ];
+    const bars = stats
+      .map(
+        ([l, v], i) =>
+          `<li><span>${l}</span><div class="bar" role="meter" aria-valuemin="1" aria-valuemax="10" aria-valuenow="${v}" aria-label="${l}"><i style="--v:${v / 10};--d:${i * 70}ms"></i></div><b>${v}</b></li>`,
+      )
+      .join('');
+    const dots = SHIPS.map((_, i) => `<i class="${i === index ? 'on' : ''}"></i>`).join('');
+    const s = this.open(
+      'ships',
+      'ships',
+      `<div class="ss-panel">
+         <span class="ss-kicker">${t('shipSelect')} · ${index + 1}/${SHIPS.length}</span>
+         <h2 class="ss-name">${t(def.nameKey)}</h2>
+         <p class="ss-role">${t(def.roleKey)}</p>
+         <ul class="ss-stats">${bars}</ul>
+         <div class="ss-nav">
+           <button class="btn icon" data-act="prev" aria-label="${t('prev')}"><svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7-1.6 1.8L4 12l9.4-8.8z"/></svg></button>
+           <div class="ss-dots" aria-hidden="true">${dots}</div>
+           <button class="btn icon" data-act="next" aria-label="${t('next')}"><svg viewBox="0 0 24 24"><path d="M9 5l8 7-8 7 1.6 1.8L20 12 10.6 3.2z"/></svg></button>
+         </div>
+         <div class="row"><button class="btn" data-act="close">${t('back')}</button><button class="btn primary" data-act="close">${t('select')}</button></div>
+       </div>`,
+    );
+    this.wire(s);
+    let x0 = 0;
+    s.addEventListener('touchstart', (e) => (x0 = e.touches[0].clientX), { passive: true });
+    s.addEventListener(
+      'touchend',
+      (e) => {
+        const dx = e.changedTouches[0].clientX - x0;
+        if (Math.abs(dx) > 50) this.a.shipStep(dx < 0 ? 1 : -1);
+      },
+      { passive: true },
+    );
   }
 
   showResults(d: ResultData): void {
@@ -470,6 +517,9 @@ export class UI {
       recal: () => this.a.recalibrate(),
       menu: () => this.a.toMenu(),
       share: () => this.a.share(),
+      ships: () => this.a.openShips(),
+      prev: () => this.a.shipStep(-1),
+      next: () => this.a.shipStep(1),
     };
     root.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => {
       const fn = map[b.dataset.act!];
