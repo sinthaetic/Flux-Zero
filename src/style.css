@@ -272,3 +272,10 @@ button:focus:not(:focus-visible) { outline: none; }
 /* ---- skärmstruktur: fina scanlines över HUD och menyer ---- */
 .hud::after, .screen-host::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.5; mix-blend-mode: overlay;
   background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 3px); }
+
+.ss-traits { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3em; font-size: 0.85em; line-height: 1.3; }
+.ss-traits li { position: relative; padding-left: 1.3em; color: var(--text); }
+.ss-traits li::before { position: absolute; left: 0; font-weight: 800; }
+.ss-traits .pro::before { content: '+'; color: var(--lime); }
+.ss-traits .con::before { content: '−'; color: #ff5a6e; }
+@media (max-width: 700px) { .ss-traits { font-size: 0.75em; } }

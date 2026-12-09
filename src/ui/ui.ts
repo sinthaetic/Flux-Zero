@@ -1,5 +1,5 @@
 import { LAPS } from '../config';
-import { t, LANGS } from '../strings';
+import { t, LANGS, type StringKey } from '../strings';
 import { SHIPS, type ShipDef } from '../game/shipmodels';
 import { TRACKS } from '../game/tracks';
 import { Track, type TrackDef } from '../game/track';
@@ -479,6 +479,7 @@ export class UI {
          <h2 class="ss-name">${t(def.nameKey)}</h2>
          <p class="ss-role">${t(def.roleKey)}</p>
          <ul class="ss-stats">${bars}</ul>
+         <ul class="ss-traits"><li class="pro">${t(('pro' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li><li class="con">${t(('con' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li></ul>
          <div class="ss-nav">
            <button class="btn icon" data-act="prev" aria-label="${t('prev')}"><svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7-1.6 1.8L4 12l9.4-8.8z"/></svg></button>
            <div class="ss-dots" aria-hidden="true">${dots}</div>

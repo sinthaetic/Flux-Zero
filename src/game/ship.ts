@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Track, Frame, makeFrame, type Skip } from './track';
 import type { ItemId } from './items';
-import { SHIPS, buildShipModel, type ShipDef, type ShipStats } from './shipmodels';
+import { SHIPS, buildShipModel, DEFAULT_TRAITS, type ShipDef, type ShipStats, type ShipTraits } from './shipmodels';
 
 export const BASE_SPEED = 150; // enheter/s  (≈ 540 km/h i mätaren)
 export const BOOST_SPEED = 235;
@@ -47,6 +47,7 @@ export class Ship {
   private body = new THREE.Group();
   private beam: THREE.Mesh;
   stats: ShipStats = SHIPS[0].stats;
+  traits: ShipTraits = DEFAULT_TRAITS;
   // härledda egenskaper
   speedK = 1;
   accelK = 1;
@@ -164,6 +165,7 @@ export class Ship {
     this.flameGlow = [];
     this.baseGlow = def.glow;
     this.stats = def.stats;
+    this.traits = { ...DEFAULT_TRAITS, ...def.traits };
     const st = def.stats;
     this.speedK = 0.92 + (st.speed - 1) * 0.0178;
     this.accelK = 0.8 + (st.accel - 1) * 0.044;
@@ -383,8 +385,8 @@ export class Ship {
     const braking = !!opts.brake && drive;
     this.braking = braking;
     const wantBoost = drive && boostHeld && !braking && this.energy > 0.02 && this.spinT <= 0;
-    if (wantBoost) this.energy = Math.max(0, this.energy - dt * 0.34);
-    else this.energy = Math.min(1, this.energy + dt * (this.boosting ? 0 : 0.09));
+    if (wantBoost) this.energy = Math.max(0, this.energy - dt * 0.34 * this.traits.boostDrain);
+    else this.energy = Math.min(1, this.energy + dt * (this.boosting ? 0 : 0.09 * this.traits.boostRegen));
     if (braking) this.padBoost = 0;
     this.boosting = wantBoost || this.padBoost > 0;
     if (this.boosting && !this.wasBoosting) res.boostStarted = true;
@@ -392,13 +394,13 @@ export class Ship {
     this.boostK += ((this.boosting ? 1 : 0) - this.boostK) * Math.min(1, dt * (this.boosting ? 5 : 2.2));
 
     // fart
-    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.45 : this.boosting ? BOOST_SPEED * this.speedK : BASE_SPEED * this.speedK * (opts.scale ?? 1) * (this.spinT > 0 ? 0.55 : 1));
-    const acc = (this.speed < target ? (this.boosting ? 120 : 48) * this.accelK : braking ? 170 : 40);
+    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.45 : this.boosting ? BOOST_SPEED * this.speedK * this.traits.boostTop : BASE_SPEED * this.speedK * (opts.scale ?? 1) * (this.spinT > 0 ? 0.55 : 1));
+    const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : 48) * this.accelK : braking ? 170 : 40);
     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), acc * dt);
     if (!drive && !opts.cruise) this.speed = 0;
 
     // sidled
-    if (this.inGap || this.freeAir || this.flight) steerIn *= this.freeAir ? 0.4 : 0.2; // lite styrning i luften
+    if (this.inGap || this.freeAir || this.flight) steerIn *= Math.min(1, (this.freeAir ? 0.4 : 0.2) * this.traits.airSteer); // lite styrning i luften
     if (this.spinT > 0) steerIn = Math.sin(this.t * 11) * 0.5;
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
     const grip = braking ? 1.35 : 1; // broms ger bättre grepp i kurvor
@@ -424,11 +426,11 @@ export class Ship {
       }
       if (this.vx * side > 0) this.vx *= -0.25;
       if (kickOut > 0) this.kick *= -0.3;
-      this.speed *= 1 - Math.min(0.5, dt * 1.6); // skrap
+      this.speed *= 1 - Math.min(0.5, dt * 1.6 * this.traits.wallLoss); // skrap
       if (this.hitCd <= 0) {
         this.hitCd = 0.35;
         this.hitFlash = 1;
-        this.speed *= 0.82 + this.stats.shield * 0.012;
+        this.speed *= 1 - (0.18 - this.stats.shield * 0.012) * this.traits.wallLoss;
         res.hitWall = true;
       }
     }
@@ -452,7 +454,7 @@ export class Ship {
         if (!this.inGap) {
           this.inGap = true;
           this.freeAir = false;
-          if (this.speed < GAP_MIN) {
+          if (this.speed < GAP_MIN * this.traits.gapMin) {
             this.fall(track.wrap(this.s) - (gap.s0 - 30), 0);
             res.fell = true;
             return res;
@@ -474,7 +476,7 @@ export class Ship {
           this.airH = 0.01;
         }
         if (this.freeAir) {
-          this.vy -= FREE_G * dt;
+          this.vy -= FREE_G * this.traits.airGrav * dt;
           const rel = this.vy - gvy;
           this.airH += rel * dt;
           this.airSlope = rel / Math.max(60, this.speed);
@@ -484,7 +486,7 @@ export class Ship {
             this.airSlope = 0;
             if (rel < -28) {
               res.landed = true;
-              this.speed *= 0.97;
+              this.speed *= 1 - 0.03 * this.traits.landLoss;
             }
           }
         }
@@ -508,7 +510,7 @@ export class Ship {
         if (Math.abs(d) < 9 + this.speed * dt && Math.abs(this.x - p.x) < 5.5) {
           this.padBoost = 1.7;
           this.padCd = 1.2;
-          this.energy = Math.min(1, this.energy + 0.12);
+          this.energy = Math.min(1, this.energy + 0.12 * this.traits.padEnergy);
           res.padHit = true;
           break;
         }
