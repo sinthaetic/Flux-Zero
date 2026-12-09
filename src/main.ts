@@ -259,6 +259,14 @@ game.events = {
     music.play('lastlap', 0.8);
   },
   hitWall: () => audio.hitSfx(),
+  knockout: () => {
+    audio.hitSfx();
+    ui.banner(t('knockedOut'), 'hot');
+  },
+  respawn: () => {
+    audio.boostSfx();
+    ui.banner(t('respawn'));
+  },
   boost: () => audio.boostSfx(),
   bump: () => audio.hitSfx(),
   finish: (total, laps, place) => void onFinish(total, laps, place),

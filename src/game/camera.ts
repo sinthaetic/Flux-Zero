@@ -42,8 +42,9 @@ export class ChaseCam {
     this.brakeK += ((ship.braking ? 1 : 0) - this.brakeK) * Math.min(1, dt * 4);
     const backT = (cinematic ? 13 : 8.2) + bk * 1.6 - this.brakeK * 0.4;
     const heightT = (cinematic ? 4.2 : 3.8) - bk * 0.6 + this.brakeK * 0.5;
-    const latT = ship.x * (cinematic ? 0.5 : 0.78);
-    const lookLatT = ship.x * 0.5;
+    const cx = Math.max(-13, Math.min(13, ship.x));
+    const latT = cx * (cinematic ? 0.5 : 0.78);
+    const lookLatT = cx * 0.5;
     if (!this.init) {
       this.back = backT;
       this.height = heightT;

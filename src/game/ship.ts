@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Track, TRACK_WIDTH, Frame, makeFrame } from './track';
-import { SHIPS, buildShipModel, type ShipDef } from './shipmodels';
+import { SHIPS, buildShipModel, type ShipDef, type ShipStats } from './shipmodels';
 
 export const BASE_SPEED = 150; // enheter/s  (≈ 540 km/h i mätaren)
 export const BOOST_SPEED = 235;
@@ -8,6 +8,8 @@ export const KMH_PER_UNIT = 3.6;
 const BOOST_COL = new THREE.Color(0xff8a1f);
 const LIMIT = TRACK_WIDTH / 2 - 1.7;
 const HOVER = 1.1;
+const KO_TIME = 1.5;
+const KICK_DECAY = 2.6;
 
 function glowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -26,6 +28,8 @@ export interface ShipUpdate {
   hitWall: boolean;
   padHit: boolean;
   boostStarted: boolean;
+  knockedOut: boolean;
+  respawned: boolean;
 }
 
 export class Ship {
@@ -33,6 +37,23 @@ export class Ship {
   /** Ljuspöl på banan under skeppet. */
   readonly underglow: THREE.Mesh;
   private body = new THREE.Group();
+  private beam: THREE.Mesh;
+  stats: ShipStats = SHIPS[0].stats;
+  // härledda egenskaper
+  speedK = 1;
+  accelK = 1;
+  handlingK = 1;
+  gripK = 1;
+  mass = 1;
+  /** Sidohastighet från knuffar (avklingar). */
+  kick = 0;
+  /** > 0 = utprejad och flyger. */
+  koT = 0;
+  koSide = 1;
+  /** Skydd efter återkomst (inga krockar, blinkar). */
+  invuln = 0;
+  spawnFx = 0;
+  contactCd = 0;
   private flames: THREE.Mesh[] = [];
   private flameGlow: THREE.Sprite[] = [];
   private baseGlow = 0x19e6ff;
@@ -65,6 +86,7 @@ export class Ship {
   private tmp2 = new THREE.Vector3();
   private euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private wasBoosting = false;
+  private beamQ = new THREE.Quaternion();
 
   constructor(def: ShipDef = SHIPS[0]) {
     this.group.add(this.body);
@@ -82,6 +104,12 @@ export class Ship {
       }),
     );
     this.underglow.matrixAutoUpdate = false;
+    this.beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.6, 1.6, 1, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x19e6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.beam.visible = false;
+    this.group.add(this.beam);
     this.setModel(def);
   }
 
@@ -97,6 +125,14 @@ export class Ship {
     this.flames = [];
     this.flameGlow = [];
     this.baseGlow = def.glow;
+    this.stats = def.stats;
+    const st = def.stats;
+    this.speedK = 0.92 + (st.speed - 1) * 0.0178;
+    this.accelK = 0.8 + (st.accel - 1) * 0.044;
+    this.handlingK = 0.88 + (st.handling - 1) * 0.0267;
+    this.gripK = 0.9 + (st.handling - 1) * 0.0222;
+    this.mass = 0.7 + st.shield * 0.1;
+    (this.beam.material as THREE.MeshBasicMaterial).color.setHex(def.glow);
     const model = buildShipModel(def);
     this.body.add(model.group);
     for (const e of model.engines) {
@@ -131,13 +167,29 @@ export class Ship {
     this.wasBoosting = false;
     this.hitCd = 0;
     this.padCd = 0;
+    this.kick = 0;
+    this.koT = 0;
+    this.invuln = 0;
+    this.spawnFx = 0;
+    this.contactCd = 0;
+    this.group.visible = true;
+    this.underglow.visible = true;
   }
 
   /** Knuff från en annan farkost: sidoimpuls och fartförlust. */
   bump(sideImpulse: number, speedMul: number): void {
-    this.vx += sideImpulse;
+    this.kick += sideImpulse;
     this.speed *= speedMul;
     this.hitFlash = Math.max(this.hitFlash, 0.6);
+  }
+
+  /** Prejad ur banan: flyger över kanten en stund och dyker sedan upp igen. */
+  private knockOut(side: number): void {
+    this.koT = KO_TIME;
+    this.koSide = side;
+    this.boosting = false;
+    this.padBoost = 0;
+    this.hitFlash = 1;
   }
 
   /** Autopilot (meny, efter målgång). */
@@ -153,8 +205,30 @@ export class Ship {
     pads: ReadonlyArray<{ s: number; x: number }>,
     opts: { cruise?: number; drive?: boolean; brake?: boolean; scale?: number } = {},
   ): ShipUpdate {
-    const res: ShipUpdate = { hitWall: false, padHit: false, boostStarted: false };
+    const res: ShipUpdate = { hitWall: false, padHit: false, boostStarted: false, knockedOut: false, respawned: false };
     this.t += dt;
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.spawnFx = Math.max(0, this.spawnFx - dt);
+    this.contactCd = Math.max(0, this.contactCd - dt);
+    if (this.koT > 0) {
+      this.koT -= dt;
+      this.x += this.koSide * 13 * Math.max(0, this.koT / KO_TIME) * dt;
+      this.speed *= Math.exp(-dt * 2);
+      this.s += this.speed * dt;
+      this.boostK *= Math.exp(-dt * 4);
+      if (this.koT <= 0) {
+        this.koT = 0;
+        this.x = 0;
+        this.vx = 0;
+        this.kick = 0;
+        this.speed = Math.max(this.speed, BASE_SPEED * 0.55);
+        this.invuln = 2.2;
+        this.spawnFx = 1;
+        this.hitFlash = 0;
+        res.respawned = true;
+      }
+      return res;
+    }
     const drive = opts.drive ?? true;
     const k = track.curvatureAt(this.s);
 
@@ -173,29 +247,39 @@ export class Ship {
     this.boostK += ((this.boosting ? 1 : 0) - this.boostK) * Math.min(1, dt * (this.boosting ? 5 : 2.2));
 
     // fart
-    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.45 : this.boosting ? BOOST_SPEED : BASE_SPEED * (opts.scale ?? 1));
-    const acc = this.speed < target ? (this.boosting ? 120 : 48) : braking ? 170 : 40;
+    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.45 : this.boosting ? BOOST_SPEED * this.speedK : BASE_SPEED * this.speedK * (opts.scale ?? 1));
+    const acc = (this.speed < target ? (this.boosting ? 120 : 48) * this.accelK : braking ? 170 : 40);
     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), acc * dt);
     if (!drive && !opts.cruise) this.speed = 0;
 
     // sidled
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
     const grip = braking ? 1.35 : 1; // broms ger bättre grepp i kurvor
-    const latMax = (17 + this.speed * 0.02) * grip;
-    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * 0.13 * 0.18) / grip;
+    const latMax = (17 + this.speed * 0.02) * grip * this.handlingK;
+    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * 0.13 * 0.18) / (grip * this.gripK);
     this.vx += (tvx - this.vx) * Math.min(1, dt * 6.5);
-    this.x += this.vx * dt;
+    this.x += (this.vx + this.kick) * dt;
+    this.kick *= Math.exp(-dt * KICK_DECAY);
     this.hitCd = Math.max(0, this.hitCd - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt * 2.5);
     if (Math.abs(this.x) > LIMIT) {
       const side = Math.sign(this.x);
       this.x = side * LIMIT;
+      const kickOut = this.kick * side;
+      if (this.invuln <= 0 && kickOut > 5 + this.stats.shield * 0.5) {
+        this.kick = 0;
+        this.knockOut(side);
+        res.knockedOut = true;
+        res.hitWall = true;
+        return res;
+      }
       if (this.vx * side > 0) this.vx *= -0.25;
+      if (kickOut > 0) this.kick *= -0.3;
       this.speed *= 1 - Math.min(0.5, dt * 1.6); // skrap
       if (this.hitCd <= 0) {
         this.hitCd = 0.35;
         this.hitFlash = 1;
-        this.speed *= 0.88;
+        this.speed *= 0.82 + this.stats.shield * 0.012;
         res.hitWall = true;
       }
     }
@@ -229,6 +313,13 @@ export class Ship {
     const bob = Math.sin(this.t * 2.3) * 0.12 + Math.sin(this.t * 5.1) * 0.03;
     const k = track.curvatureAt(this.s);
     this.tmp.copy(f.pos).addScaledVector(f.right, this.x).addScaledVector(f.up, HOVER + bob);
+    let lift = 0;
+    let ko = 0;
+    if (this.koT > 0) {
+      ko = 1 - this.koT / KO_TIME;
+      lift = Math.sin(Math.PI * Math.min(1, ko * 1.15)) * 7;
+      this.tmp.addScaledVector(f.up, lift);
+    }
     this.group.position.copy(this.tmp);
     this.m.makeBasis(f.right, f.up, this.tmp2.copy(f.tan).negate());
     this.q.setFromRotationMatrix(this.m);
@@ -236,8 +327,23 @@ export class Ship {
     const roll = -this.steerSm * 0.5 - k * 9 * (this.speed / BASE_SPEED) + Math.sin(this.t * 1.7) * 0.035 + this.hitFlash * Math.sin(this.t * 60) * 0.12;
     const pitch = -this.boostK * 0.06 + Math.sin(this.t * 2.1 + 1) * 0.015;
     this.qa.setFromEuler(this.euler.set(pitch, yaw, roll, 'YXZ'));
+    if (ko > 0) this.qa.premultiply(new THREE.Quaternion().setFromAxisAngle(f.tan, -this.koSide * ko * 9)); // trillar
     this.q.multiply(this.qa);
     this.group.quaternion.copy(this.q);
+    // blink efter återkomst + ljusstråle
+    const blink = this.invuln > 0 ? Math.floor(this.t * 16) % 2 === 0 : true;
+    this.group.visible = blink;
+    this.underglow.visible = blink && this.koT <= 0;
+    const bm = this.beam.material as THREE.MeshBasicMaterial;
+    this.beam.visible = this.spawnFx > 0;
+    if (this.beam.visible) {
+      const u = this.spawnFx; // 1 → 0
+      bm.opacity = Math.min(1, u * 1.6) * 0.7;
+      const h = 40 * u + 2;
+      this.beam.scale.set(0.4 + (1 - u) * 1.4, h, 0.4 + (1 - u) * 1.4);
+      this.beam.position.set(0, h / 2 - 1, 0);
+      this.beam.quaternion.copy(this.group.quaternion).invert().multiply(this.beamQ.setFromUnitVectors(this.tmp2.set(0, 1, 0), f.up));
+    }
 
     // motorflamma
     const len = 1.2 + (this.speed / BASE_SPEED) * 1.3 + this.boostK * 1.6 + Math.sin(this.t * 40) * 0.15;

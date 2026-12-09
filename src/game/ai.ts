@@ -4,10 +4,10 @@ import { Ship, BASE_SPEED } from './ship';
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
 /** Basfart (andel av grundfart), gummiband och boostlust per svårighetsgrad. */
-export const DIFFICULTY: Record<Difficulty, { speed: number; rubber: number; boost: number; pads: number }> = {
-  easy: { speed: 0.74, rubber: 0.03, boost: 0.1, pads: 0.25 },
-  normal: { speed: 0.8, rubber: 0.05, boost: 0.3, pads: 0.5 },
-  hard: { speed: 0.88, rubber: 0.06, boost: 0.6, pads: 0.8 },
+export const DIFFICULTY: Record<Difficulty, { speed: number; rubber: number; boost: number; pads: number; aggr: number }> = {
+  easy: { speed: 0.74, rubber: 0.03, boost: 0.1, pads: 0.25, aggr: 0 },
+  normal: { speed: 0.8, rubber: 0.05, boost: 0.3, pads: 0.5, aggr: 0.1 },
+  hard: { speed: 0.88, rubber: 0.06, boost: 0.6, pads: 0.8, aggr: 0.35 },
 };
 
 export interface AiOutput {
@@ -27,6 +27,8 @@ export class AiDriver {
   private boostUntil = 0;
   private clock = 0;
   private padTarget: number | null = null;
+  private ramUntil = 0;
+  private ramX = 0;
 
   constructor(private diff: Difficulty, seed: number) {
     const r = (n: number) => {
@@ -98,12 +100,26 @@ export class AiDriver {
         break;
       }
     }
-    target = Math.max(-SIDE, Math.min(SIDE, target));
+    // ibland: knuffa en granne mot kanten
+    if (this.clock > this.ramUntil && me.koT <= 0 && me.invuln <= 0 && Math.random() < cfg.aggr * dt) {
+      for (const o of others) {
+        if (o === me || o.koT > 0) continue;
+        let d = o.s - me.s;
+        d = ((((d + L / 2) % L) + L) % L) - L / 2;
+        if (Math.abs(d) < 7 && Math.abs(o.x - me.x) < 9 && Math.abs(o.x) > 3) {
+          this.ramUntil = this.clock + 0.9;
+          this.ramX = o.x + (o.x > me.x ? 3 : -3);
+          break;
+        }
+      }
+    }
+    if (this.clock < this.ramUntil) target = this.ramX;
+    target = Math.max(-SIDE - 2, Math.min(SIDE + 2, target));
 
     // styrning: önskad sidohastighet + kompensation för centrifugalkraft
     const k = track.curvatureAt(me.s + me.speed * 0.25);
-    const cent = (k * me.speed * me.speed * 0.13 * 0.18);
-    const latMax = 17 + me.speed * 0.02;
+    const cent = (k * me.speed * me.speed * 0.13 * 0.18) / me.gripK;
+    const latMax = (17 + me.speed * 0.02) * me.handlingK;
     const vxDes = Math.max(-11, Math.min(11, (target - me.x) * 1.3));
     const steer = Math.max(-1, Math.min(1, (vxDes + cent) / latMax));
 

@@ -19,6 +19,8 @@ export interface GameEvents {
   lastLap(): void;
   finish(totalMs: number, laps: number[], place: number): void;
   bump(): void;
+  knockout(): void;
+  respawn(): void;
   hitWall(): void;
   boost(): void;
 }
@@ -269,6 +271,11 @@ export class Game {
         this.events.hitWall?.();
       }
       if (r.padHit || r.boostStarted) this.events.boost?.();
+      if (r.knockedOut) {
+        this.cam.addShake(1.4);
+        this.events.knockout?.();
+      }
+      if (r.respawned) this.events.respawn?.();
       this.checkLines(prevS, dt);
       this.updateRivals(dt, true);
       this.collide(dt);
@@ -294,7 +301,7 @@ export class Game {
     }
   }
 
-  /** Skepp mot skepp: sidoknuff, fartförlust för den som kör på bakifrån. */
+  /** Skepp mot skepp: massbaserade sidoknuffar. Tung/bostande skepp knuffar hårt – nära kanten flyger den andre ur banan. */
   private collide(dt: number): void {
     const L = this.track.length;
     const all = [this.ship, ...this.rivals.map((r) => r.ship)];
@@ -303,6 +310,7 @@ export class Game {
       for (let j = i + 1; j < all.length; j++) {
         const a = all[i];
         const b = all[j];
+        if (a.koT > 0 || b.koT > 0 || a.invuln > 0 || b.invuln > 0) continue;
         let ds = a.s - b.s;
         ds = ((((ds + L / 2) % L) + L) % L) - L / 2; // >0: a framför b
         if (Math.abs(ds) > 4.4) continue;
@@ -313,15 +321,20 @@ export class Game {
         const push = (W - Math.abs(dx)) * 0.5;
         a.x += side * push;
         b.x -= side * push;
+        if (a.contactCd > 0 || b.contactCd > 0) continue;
+        a.contactCd = b.contactCd = 0.4;
         const rear = ds >= 0 ? b : a;
         const front = ds >= 0 ? a : b;
-        a.bump(side * 6, 1);
-        b.bump(-side * 6, 1);
-        rear.speed *= 1 - Math.min(0.6, dt * 4);
-        front.speed += dt * 25;
-        if ((a === this.ship || b === this.ship) && this.bumpCd <= 0) {
-          this.bumpCd = 0.3;
-          this.cam.addShake(0.6);
+        const ram = Math.max(0, rear.speed - front.speed);
+        const lat = Math.abs(a.vx - b.vx);
+        const I = 8 + ram * 0.1 + lat * 0.35 + (a.boosting ? 3 : 0) + (b.boosting ? 3 : 0);
+        const tot = a.mass + b.mass;
+        a.bump(side * I * ((2 * b.mass) / tot), 1);
+        b.bump(-side * I * ((2 * a.mass) / tot), 1);
+        rear.speed *= 0.93;
+        front.speed += 4;
+        if (a === this.ship || b === this.ship) {
+          this.cam.addShake(0.7);
           this.events.bump?.();
         }
       }
