@@ -1,0 +1,151 @@
+import { screenAngle } from './env';
+import { load, save } from './storage';
+
+export type ControlMode = 'tilt' | 'buttons';
+export type GyroResult = 'granted' | 'denied' | 'unavailable';
+
+interface IOSDeviceOrientation {
+  requestPermission?: () => Promise<'granted' | 'denied'>;
+}
+
+const MAX_DEG = 28; // lutning som ger fullt rattutslag vid känslighet 1
+const DEAD = 0.05;
+
+/** Samlar styrning från lutning, skärmknappar och tangentbord. */
+export class Input {
+  mode: ControlMode = 'buttons';
+  sensitivity = load<number>('sens', 1);
+  invert = load<boolean>('invert', false);
+  gyroOk = false;
+
+  private angle = 0; // aktuell rattvinkel i grader (höger = positiv)
+  private zero = 0;
+  private haveAngle = false;
+  private steerTilt = 0;
+  private left = false;
+  private right = false;
+  private boostBtn = false;
+  private keys = new Set<string>();
+  onPause: () => void = () => {};
+
+  constructor() {
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyA', 'KeyD', 'ShiftLeft'].includes(e.code)) e.preventDefault();
+      if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
+      this.keys.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  /** Måste anropas direkt i ett tryck-/klick-handler (iOS kräver användargest). */
+  async requestGyro(): Promise<GyroResult> {
+    if (typeof DeviceOrientationEvent === 'undefined') return 'unavailable';
+    const DOE = DeviceOrientationEvent as unknown as IOSDeviceOrientation;
+    if (typeof DOE.requestPermission === 'function') {
+      try {
+        const r = await DOE.requestPermission();
+        if (r !== 'granted') return 'denied';
+      } catch {
+        return 'denied';
+      }
+    }
+    if (!this.listening) {
+      this.listening = true;
+      window.addEventListener('deviceorientation', (e) => this.onOrient(e));
+    }
+    // Vänta på första giltiga händelsen (datorer skickar null-värden).
+    const t0 = performance.now();
+    while (!this.haveAngle && performance.now() - t0 < 900) await new Promise((r) => setTimeout(r, 50));
+    this.gyroOk = this.haveAngle;
+    return this.gyroOk ? 'granted' : 'unavailable';
+  }
+  private listening = false;
+
+  private onOrient(e: DeviceOrientationEvent): void {
+    if (e.beta === null || e.gamma === null) return;
+    const b = (e.beta * Math.PI) / 180;
+    const g = (e.gamma * Math.PI) / 180;
+    // Jordens "upp" uttryckt i enhetens axlar
+    const ux = -Math.cos(b) * Math.sin(g);
+    const uy = Math.sin(b);
+    // Skärmens upp-riktning i enhetens axlar för aktuell orientering
+    let sx = 0, sy = 1;
+    switch (screenAngle()) {
+      case 90: sx = 1; sy = 0; break;
+      case 180: sx = 0; sy = -1; break;
+      case 270: sx = -1; sy = 0; break;
+    }
+    const upS = ux * sx + uy * sy; // längs skärmens upp
+    const rightS = ux * sy - uy * sx; // längs skärmens höger (höger = (sy,-sx))
+    if (Math.hypot(upS, rightS) < 0.15) return; // telefonen ligger plant – vinkeln är ostadig
+    this.angle = (Math.atan2(-rightS, upS) * 180) / Math.PI;
+    this.haveAngle = true;
+  }
+
+  calibrate(): void {
+    if (this.haveAngle) this.zero = this.angle;
+  }
+
+  setInvert(v: boolean): void {
+    this.invert = v;
+    save('invert', v);
+  }
+
+  setSensitivity(v: number): void {
+    this.sensitivity = v;
+    save('sens', v);
+  }
+
+  bindButtons(left: HTMLElement, right: HTMLElement, boost: HTMLElement): void {
+    const hold = (el: HTMLElement, set: (v: boolean) => void) => {
+      const on = (e: PointerEvent) => {
+        e.preventDefault();
+        el.setPointerCapture?.(e.pointerId);
+        set(true);
+        el.classList.add('down');
+      };
+      const off = (e: PointerEvent) => {
+        e.preventDefault();
+        set(false);
+        el.classList.remove('down');
+      };
+      el.addEventListener('pointerdown', on);
+      el.addEventListener('pointerup', off);
+      el.addEventListener('pointercancel', off);
+      el.addEventListener('lostpointercapture', () => {
+        set(false);
+        el.classList.remove('down');
+      });
+    };
+    hold(left, (v) => (this.left = v));
+    hold(right, (v) => (this.right = v));
+    hold(boost, (v) => (this.boostBtn = v));
+  }
+
+  releaseAll(): void {
+    this.left = this.right = this.boostBtn = false;
+    this.keys.clear();
+  }
+
+  steer(dt: number): number {
+    const k = (this.keys.has('ArrowRight') || this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('ArrowLeft') || this.keys.has('KeyA') ? 1 : 0);
+    if (k) return k;
+    const b = (this.right ? 1 : 0) - (this.left ? 1 : 0);
+    if (this.mode === 'buttons' || b) return b;
+    // lutning: skillnad mot kalibrerad nollvinkel, vikt till ±180
+    let d = this.angle - this.zero;
+    d = ((((d + 180) % 360) + 360) % 360) - 180;
+    if (this.invert) d = -d;
+    let v = d / (MAX_DEG / this.sensitivity);
+    v = Math.max(-1, Math.min(1, v));
+    const a = Math.abs(v);
+    v = a < DEAD ? 0 : Math.sign(v) * Math.pow((a - DEAD) / (1 - DEAD), 1.25);
+    this.steerTilt += (v - this.steerTilt) * Math.min(1, dt * 22);
+    return this.steerTilt;
+  }
+
+  boost(): boolean {
+    return this.boostBtn || this.keys.has('Space') || this.keys.has('ArrowUp') || this.keys.has('ShiftLeft');
+  }
+}
