@@ -1,0 +1,422 @@
+import { LAPS } from '../config';
+import { t } from '../strings';
+import { fmtTime } from '../data/format';
+import type { ScoreEntry } from '../data/leaderboard';
+import { isAndroid, isIOS } from '../env';
+
+export interface Actions {
+  start(): void;
+  openLeaderboard(): void;
+  openHelp(): void;
+  openSettings(): void;
+  closeScreen(): void; // tillbaka till föregående (meny/paus)
+  guideDone(): void;
+  installApp(): void;
+  calibrateDone(): void;
+  pause(): void;
+  resume(): void;
+  restart(): void;
+  recalibrate(): void;
+  toMenu(): void;
+  share(): void;
+  saveScore(name: string): void;
+  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality', value: string | number | boolean): void;
+  copyLink(): void;
+  dismissInApp(): void;
+}
+
+export interface SettingsState {
+  music: boolean;
+  sfx: boolean;
+  invert: boolean;
+  control: 'tilt' | 'buttons';
+  tiltAvailable: boolean;
+  sens: number;
+  quality: 'auto' | 'high' | 'low';
+}
+
+export interface ResultData {
+  totalMs: number;
+  laps: number[];
+  bestMs: number;
+  newPersonalBest: boolean;
+  qualifies: boolean;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html) e.innerHTML = html;
+  return e;
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+export class UI {
+  readonly boostBtn: HTMLButtonElement;
+  readonly leftBtn: HTMLButtonElement;
+  readonly rightBtn: HTMLButtonElement;
+  private hud = el('div', 'hud hidden');
+  private screen = el('div', 'screen-host');
+  private bannerEl = el('div', 'banner');
+  private toastEl = el('div', 'toast');
+  private inapp = el('div', 'inapp hidden');
+  private rotate = el('div', 'rotate');
+  private fields!: Record<string, HTMLElement>;
+  private cache: Record<string, string> = {};
+  private bannerTimer = 0;
+  private toastTimer = 0;
+  private currentScreen = '';
+
+  constructor(root: HTMLElement, private a: Actions) {
+    root.append(this.hud, this.bannerEl, this.screen, this.inapp, this.toastEl, this.rotate);
+    this.hud.innerHTML = `
+      <div class="hud-tl panel">
+        <div class="kv"><span>${t('lap')}</span><b data-f="lap">1/${LAPS}</b></div>
+        <div class="kv"><span>${t('time')}</span><b data-f="total">0:00.00</b></div>
+      </div>
+      <div class="hud-tc panel">
+        <b class="big" data-f="lapTime">0:00.00</b>
+        <span class="sub">${t('best')} <i data-f="best">${t('noTime')}</i></span>
+      </div>
+      <button class="icon-btn hud-pause" data-f="pause" aria-label="${t('pause')}"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+      <div class="hud-speed">
+        <div class="spd"><b data-f="spd">0</b><span>${t('kmh')}</span></div>
+        <div class="bar"><i data-f="bar"></i></div>
+      </div>
+      <div class="steer" data-f="steer">
+        <button class="pad-btn" data-f="left" aria-label="${t('steerLeft')}"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+        <button class="pad-btn" data-f="right" aria-label="${t('steerRight')}"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
+      </div>
+      <button class="boost-btn" data-f="boost" style="--p:100"><span>${t('boost')}</span></button>`;
+    this.fields = {};
+    this.hud.querySelectorAll<HTMLElement>('[data-f]').forEach((e) => (this.fields[e.dataset.f!] = e));
+    this.boostBtn = this.fields.boost as HTMLButtonElement;
+    this.leftBtn = this.fields.left as HTMLButtonElement;
+    this.rightBtn = this.fields.right as HTMLButtonElement;
+    this.fields.pause.addEventListener('click', () => a.pause());
+    this.rotate.innerHTML = `<div class="rot-ico"></div><b>${t('rotateTitle')}</b><span>${t('rotateBody')}</span>`;
+  }
+
+  // ---------- HUD ----------
+  showHud(v: boolean): void {
+    this.hud.classList.toggle('hidden', !v);
+  }
+  showSteerButtons(v: boolean): void {
+    this.fields.steer.style.display = v ? '' : 'none';
+  }
+  private set(k: string, v: string): void {
+    if (this.cache[k] !== v) {
+      this.cache[k] = v;
+      this.fields[k].textContent = v;
+    }
+  }
+  updateHud(d: { lap: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean }): void {
+    this.set('lap', t('lapOf', { n: d.lap, total: LAPS }));
+    this.set('total', fmtTime(d.total));
+    this.set('lapTime', fmtTime(d.lapMs));
+    this.set('best', isFinite(d.bestMs) ? fmtTime(d.bestMs) : t('noTime'));
+    this.set('spd', String(Math.round(d.kmh)));
+    const w = `${Math.round(Math.min(1, d.speed01) * 100)}%`;
+    if (this.cache.bar !== w) {
+      this.cache.bar = w;
+      this.fields.bar.style.width = w;
+      this.fields.bar.classList.toggle('hot', d.speed01 > 0.7);
+    }
+    const p = String(Math.round(d.energy * 100));
+    if (this.cache.p !== p) {
+      this.cache.p = p;
+      this.fields.boost.style.setProperty('--p', p);
+    }
+    const b = d.boosting ? '1' : '0';
+    if (this.cache.b !== b) {
+      this.cache.b = b;
+      this.fields.boost.classList.toggle('active', d.boosting);
+    }
+  }
+
+  // ---------- Överlägg ----------
+  banner(text: string, kind = ''): void {
+    clearTimeout(this.bannerTimer);
+    this.bannerEl.className = 'banner';
+    void this.bannerEl.offsetWidth; // starta om animation
+    this.bannerEl.className = `banner show ${kind}`;
+    this.bannerEl.textContent = text;
+    this.bannerTimer = window.setTimeout(() => (this.bannerEl.className = 'banner'), 1700);
+  }
+  countdown(text: string): void {
+    clearTimeout(this.bannerTimer);
+    this.bannerEl.className = 'banner';
+    void this.bannerEl.offsetWidth;
+    this.bannerEl.className = 'banner show count';
+    this.bannerEl.textContent = text;
+    this.bannerTimer = window.setTimeout(() => (this.bannerEl.className = 'banner'), 950);
+  }
+  toast(text: string): void {
+    clearTimeout(this.toastTimer);
+    this.toastEl.textContent = text;
+    this.toastEl.classList.add('show');
+    this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove('show'), 2600);
+  }
+
+  showInApp(app: string): void {
+    const hint = isIOS ? t('inappIos') : isAndroid ? t('inappAndroid') : t('inappGeneric');
+    this.inapp.classList.remove('hidden');
+    this.inapp.innerHTML = `<div><b>${t('inappTitle')}</b><span>${hint}</span><small hidden>${esc(app)}</small></div>
+      <button class="btn small" data-act="copy">${t('copyLink')}</button>
+      <button class="btn small ghost" data-act="x">${t('continueAnyway')}</button>`;
+    this.inapp.querySelector('[data-act=copy]')!.addEventListener('click', () => this.a.copyLink());
+    this.inapp.querySelector('[data-act=x]')!.addEventListener('click', () => {
+      this.inapp.classList.add('hidden');
+      this.a.dismissInApp();
+    });
+  }
+
+  get current(): string {
+    return this.currentScreen;
+  }
+
+  hideScreen(): void {
+    this.currentScreen = '';
+    this.screen.innerHTML = '';
+  }
+
+  private open(name: string, cls: string, html: string): HTMLElement {
+    this.currentScreen = name;
+    const s = el('div', `screen ${cls}`, html);
+    this.screen.replaceChildren(s);
+    return s;
+  }
+
+  // ---------- Skärmar ----------
+  showMenu(bestMs: number): void {
+    const s = this.open(
+      'menu',
+      'menu',
+      `<div class="menu-main">
+         <h1 class="logo"><span>FLUX</span> ZERO</h1>
+         <p class="tag">${t('tagline')}</p>
+         <button class="btn primary big" data-act="start">${t('start')}</button>
+         <div class="row">
+           <button class="btn" data-act="lb">${t('leaderboard')}</button>
+           <button class="btn" data-act="help">${t('help')}</button>
+           <button class="btn icon" data-act="settings" aria-label="${t('settings')}"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8.2 5.2-1.7-.3a6.8 6.8 0 0 0-.7-1.6l1-1.4-1.5-1.5-1.4 1a6.8 6.8 0 0 0-1.6-.7L13.3 7h-2.1l-.3 1.7c-.6.2-1.1.4-1.6.7l-1.4-1L6.4 9.9l1 1.4c-.3.5-.5 1-.7 1.6l-1.7.3v2.1l1.7.3c.2.6.4 1.1.7 1.6l-1 1.4 1.5 1.5 1.4-1c.5.3 1 .5 1.6.7l.3 1.7h2.1l.3-1.7c.6-.2 1.1-.4 1.6-.7l1.4 1 1.5-1.5-1-1.4c.3-.5.5-1 .7-1.6l1.7-.3Z" transform="translate(0 -3)"/></svg></button>
+         </div>
+         <div class="best">${t('bestLapLabel')}: <b>${isFinite(bestMs) ? fmtTime(bestMs) : t('noTime')}</b></div>
+       </div>`,
+    );
+    this.wire(s);
+  }
+
+  showLeaderboard(entries: ScoreEntry[], highlightTs?: number): void {
+    const row = (e: ScoreEntry | undefined, i: number) =>
+      `<li class="${e && e.ts === highlightTs ? 'me' : ''}"><i>${i + 1}</i><b>${e ? esc(e.name) : '–––'}</b><span>${e ? fmtTime(e.ms) : t('noTime')}</span>${e && e.ts === highlightTs ? `<em>${t('lbYou')}</em>` : ''}</li>`;
+    const list = Array.from({ length: 10 }, (_, i) => row(entries[i], i));
+    const s = this.open(
+      'leaderboard',
+      'modal',
+      `<div class="card wide">
+         <header><h2>${t('lbTitle')}</h2><span>${t('lbSubtitle')}</span></header>
+         <div class="lb-cols"><ol>${list.slice(0, 5).join('')}</ol><ol start="6">${list.slice(5).join('')}</ol></div>
+         ${entries.length ? '' : `<p class="muted center">${t('lbEmpty')}</p>`}
+         <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>
+       </div>`,
+    );
+    this.wire(s);
+  }
+
+  showGuide(opts: { first: boolean; canInstall: boolean }): void {
+    let step = 0;
+    const total = 3;
+    const render = () => {
+      const body = [
+        `<h2>${t('step1Title')}</h2>
+         <p class="${isIOS ? 'you' : ''}">${t('step1Ios')}</p>
+         <p class="${isAndroid ? 'you' : ''}">${t('step1Android')}</p>
+         <p class="muted">${t('step1Note')}</p>
+         ${opts.canInstall ? `<button class="btn" data-act="install">${t('installApp')}</button>` : ''}`,
+        `<h2>${t('step2Title')}</h2><p>${t('step2Body')}</p><div class="rot-ico inline"></div>`,
+        `<h2>${t('step3Title')}</h2><p>${t('step3Body')}</p>`,
+      ][step];
+      const last = step === total - 1;
+      const s = this.open(
+        'guide',
+        'modal',
+        `<div class="card">
+           <header><span class="step-no">${step + 1}</span><span class="muted">${t('stepOf', { n: step + 1, total })}</span></header>
+           <div class="guide-body">${body}</div>
+           <div class="dots">${Array.from({ length: total }, (_, i) => `<i class="${i === step ? 'on' : ''}"></i>`).join('')}</div>
+           <footer>
+             ${opts.first && !last ? `<button class="btn ghost" data-act="skip">${t('skip')}</button>` : '<span></span>'}
+             <button class="btn primary" data-act="next">${last ? t('doneGuide') : t('next')}</button>
+           </footer>
+         </div>`,
+      );
+      s.querySelector('[data-act=next]')!.addEventListener('click', () => {
+        if (last) this.a.guideDone();
+        else {
+          step++;
+          render();
+        }
+      });
+      s.querySelector('[data-act=skip]')?.addEventListener('click', () => this.a.guideDone());
+      s.querySelector('[data-act=install]')?.addEventListener('click', () => this.a.installApp());
+    };
+    render();
+  }
+
+  showHelp(canInstall: boolean): void {
+    const s = this.open(
+      'help',
+      'modal',
+      `<div class="card wide">
+         <header><h2>${t('help')}</h2></header>
+         <div class="help-cols">
+           <div><h3>${t('helpControlsTitle')}</h3>
+             <ul><li>${t('helpTilt')}</li><li>${t('helpButtons')}</li><li>${t('helpKeyboard')}</li></ul></div>
+           <div><h3>${t('guideTitle')}</h3>
+             <ul><li><b>1.</b> ${t('step1Title')}<br><small>${t('step1Ios')}<br>${t('step1Android')}</small></li>
+             <li><b>2.</b> ${t('step2Title')}</li><li><b>3.</b> ${t('step3Title')}</li></ul></div>
+         </div>
+         <footer>
+           <button class="btn" data-act="guide">${t('showGuide')}</button>
+           ${canInstall ? `<button class="btn" data-act="install">${t('installApp')}</button>` : ''}
+           <button class="btn primary" data-act="close">${t('close')}</button>
+         </footer>
+       </div>`,
+    );
+    this.wire(s);
+    s.querySelector('[data-act=guide]')!.addEventListener('click', () => this.showGuide({ first: false, canInstall }));
+  }
+
+  showSettings(st: SettingsState): void {
+    const seg = (key: string, opts: Array<[string, string]>, cur: string, disabled?: string) =>
+      `<div class="seg">${opts
+        .map(([v, label]) => `<button class="${v === cur ? 'on' : ''}" data-k="${key}" data-v="${v}" ${disabled === v ? 'disabled' : ''}>${label}</button>`)
+        .join('')}</div>`;
+    const onoff = (key: string, on: boolean) => seg(key, [['1', t('on')], ['0', t('off')]], on ? '1' : '0');
+    const s = this.open(
+      'settings',
+      'modal',
+      `<div class="card wide">
+         <header><h2>${t('settingsTitle')}</h2></header>
+         <div class="set-grid">
+           <label>${t('music')}</label>${onoff('music', st.music)}
+           <label>${t('sfx')}</label>${onoff('sfx', st.sfx)}
+           <label>${t('control')}</label>${seg('control', [['tilt', t('controlTilt')], ['buttons', t('controlButtons')]], st.control, st.tiltAvailable ? undefined : 'tilt')}
+           <label>${t('invertTilt')}</label>${onoff('invert', st.invert)}
+           <label>${t('sensitivity')}</label><input type="range" min="0.5" max="2" step="0.1" value="${st.sens}" data-k="sens" />
+           <label>${t('quality')}</label>${seg('quality', [['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['low', t('qualityLow')]], st.quality)}
+         </div>
+         <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>
+       </div>`,
+    );
+    this.wire(s);
+    s.querySelectorAll<HTMLButtonElement>('.seg button').forEach((b) =>
+      b.addEventListener('click', () => {
+        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality';
+        const v = b.dataset.v!;
+        b.parentElement!.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+        this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' ? v === '1' : v);
+      }),
+    );
+    s.querySelector<HTMLInputElement>('input[type=range]')!.addEventListener('input', (e) =>
+      this.a.setting('sens', parseFloat((e.target as HTMLInputElement).value)),
+    );
+  }
+
+  showCalibrate(): void {
+    const s = this.open(
+      'calibrate',
+      'calibrate',
+      `<button class="cal-btn" data-act="cal"><span class="rot-ico inline"></span><b>${t('calibrateBtn')}</b></button>`,
+    );
+    s.querySelector('[data-act=cal]')!.addEventListener('click', () => this.a.calibrateDone());
+  }
+
+  showPause(canCalibrate: boolean): void {
+    const s = this.open(
+      'pause',
+      'modal',
+      `<div class="card narrow">
+         <header><h2>${t('paused')}</h2></header>
+         <div class="stack">
+           <button class="btn primary" data-act="resume">${t('resume')}</button>
+           ${canCalibrate ? `<button class="btn" data-act="recal">${t('calibrateAgain')}</button>` : ''}
+           <button class="btn" data-act="settings">${t('settings')}</button>
+           <button class="btn" data-act="restart">${t('restart')}</button>
+           <button class="btn ghost" data-act="menu">${t('toMenu')}</button>
+         </div>
+       </div>`,
+    );
+    this.wire(s);
+  }
+
+  showResults(d: ResultData): void {
+    const laps = d.laps
+      .map((ms, i) => `<li class="${ms === d.bestMs ? 'best' : ''}"><span>${t('lapTime', { n: i + 1 })}</span><b>${fmtTime(ms)}</b></li>`)
+      .join('');
+    const s = this.open(
+      'results',
+      'modal',
+      `<div class="card wide results">
+         <header><h2>${t('finished')}</h2>${d.newPersonalBest ? `<span class="chip">${t('newRecord')}</span>` : ''}</header>
+         <div class="res-cols">
+           <div>
+             <div class="kv big"><span>${t('totalTime')}</span><b>${fmtTime(d.totalMs)}</b></div>
+             <div class="kv big accent"><span>${t('bestLap')}</span><b>${fmtTime(d.bestMs)}</b></div>
+             <ul class="laps">${laps}</ul>
+           </div>
+           <div class="name-box">
+             ${
+               d.qualifies
+                 ? `<p class="chip alt">${t('topTen')}</p><label>${t('enterInitials')}</label>
+                    <form data-act="form"><input name="n" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${t('initialsPlaceholder')}" inputmode="text" />
+                    <button class="btn primary" type="submit">${t('save')}</button></form>`
+                 : ''
+             }
+             <p class="saved hidden" data-f="saved">${t('saved')}</p>
+           </div>
+         </div>
+         <footer>
+           <button class="btn" data-act="share">${t('share')}</button>
+           <button class="btn" data-act="menu">${t('toMenu')}</button>
+           <button class="btn primary" data-act="restart">${t('playAgain')}</button>
+         </footer>
+       </div>`,
+    );
+    this.wire(s);
+    const form = s.querySelector<HTMLFormElement>('form');
+    if (form) {
+      const input = form.querySelector('input')!;
+      input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-ZÅÄÖ]/g, '').slice(0, 3)));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = input.value.padEnd(3, 'A').slice(0, 3);
+        this.a.saveScore(name);
+        form.classList.add('hidden');
+        s.querySelector('[data-f=saved]')!.classList.remove('hidden');
+      });
+    }
+  }
+
+  private wire(root: HTMLElement): void {
+    const map: Record<string, () => void> = {
+      start: () => this.a.start(),
+      lb: () => this.a.openLeaderboard(),
+      help: () => this.a.openHelp(),
+      settings: () => this.a.openSettings(),
+      close: () => this.a.closeScreen(),
+      resume: () => this.a.resume(),
+      restart: () => this.a.restart(),
+      recal: () => this.a.recalibrate(),
+      menu: () => this.a.toMenu(),
+      share: () => this.a.share(),
+    };
+    root.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => {
+      const fn = map[b.dataset.act!];
+      if (fn) b.addEventListener('click', fn);
+    });
+    root.querySelector('[data-act=install]')?.addEventListener('click', () => this.a.installApp());
+  }
+}

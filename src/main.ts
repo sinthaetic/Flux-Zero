@@ -1,0 +1,312 @@
+import '@fontsource/orbitron/latin-700.css';
+import '@fontsource/orbitron/latin-900.css';
+import '@fontsource/rajdhani/latin-600.css';
+import '@fontsource/rajdhani/latin-700.css';
+import './style.css';
+
+import { setLang, t } from './strings';
+import { LAPS, BASE_URL } from './config';
+import { load, save } from './storage';
+import { detectInAppBrowser, isTouch } from './env';
+import { Game, Quality } from './game/game';
+import { BASE_SPEED } from './game/ship';
+import { Input, ControlMode } from './input';
+import { AudioEngine } from './audio/audio';
+import { Music } from './audio/music';
+import { UI, Actions, SettingsState } from './ui/ui';
+import { createStore } from './data/leaderboard';
+import { fmtTime } from './data/format';
+import { shareTime, copyLink } from './data/share';
+
+setLang('sv');
+document.title = t('documentTitle');
+
+const canvas = document.getElementById('game') as HTMLCanvasElement;
+const root = document.getElementById('ui') as HTMLElement;
+
+const game = new Game(canvas);
+const input = new Input();
+const audio = new AudioEngine();
+const music = new Music(audio);
+const store = createStore();
+
+let bestLapMs = load<number>('best', Infinity) ?? Infinity;
+if (bestLapMs === null) bestLapMs = Infinity;
+let controlPref = load<ControlMode | 'auto'>('control', 'auto');
+let quality = load<Quality>('quality', 'auto');
+let started = false; // Starta har tryckts minst en gång (ljud/sensorer upplåsta)
+let lastResult: { bestMs: number } | null = null;
+let installEvt: (Event & { prompt: () => Promise<void> }) | null = null;
+let returnTo: 'menu' | 'pause' | 'guide' = 'menu';
+let lastScoreTs = 0;
+
+game.setQuality(quality);
+game.bestLapMs = bestLapMs;
+game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost() };
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installEvt = e as typeof installEvt;
+});
+
+// ---------- UI-åtgärder ----------
+const settingsState = (): SettingsState => ({
+  music: audio.musicOn,
+  sfx: audio.sfxOn,
+  invert: input.invert,
+  control: input.mode,
+  tiltAvailable: isTouch,
+  sens: input.sensitivity,
+  quality,
+});
+
+const actions: Actions = {
+  start: () => void onStart(),
+  openLeaderboard: () => void openLeaderboard(),
+  openHelp: () => {
+    returnTo = 'menu';
+    ui.showHelp(!!installEvt);
+  },
+  openSettings: () => {
+    returnTo = ui.current === 'pause' ? 'pause' : 'menu';
+    ui.showSettings(settingsState());
+  },
+  closeScreen: () => {
+    if (game.state === 'paused' || returnTo === 'pause') ui.showPause(input.mode === 'tilt');
+    else showMenu();
+  },
+  guideDone: () => {
+    save('guideSeen', true);
+    showMenu();
+  },
+  installApp: () => {
+    void installEvt?.prompt();
+    installEvt = null;
+  },
+  calibrateDone: () => {
+    input.calibrate();
+    ui.hideScreen();
+    if (game.state === 'paused') {
+      game.resume();
+    } else {
+      game.beginCountdown();
+      ui.showHud(true);
+    }
+  },
+  pause: () => pauseGame(),
+  resume: () => {
+    ui.hideScreen();
+    game.resume();
+    audio.resume();
+  },
+  restart: () => {
+    ui.hideScreen();
+    startRace();
+  },
+  recalibrate: () => ui.showCalibrate(),
+  toMenu: () => {
+    audio.stopEngine();
+    music.play('menu');
+    game.toMenu();
+    ui.showHud(false);
+    showMenu();
+  },
+  share: async () => {
+    const r = await shareTime(lastResult ? fmtTime(lastResult.bestMs) : isFinite(bestLapMs) ? fmtTime(bestLapMs) : null);
+    if (r === 'copied') ui.toast(t('shareCopied'));
+    else if (r === 'failed') ui.toast(t('shareFailed'));
+  },
+  saveScore: (name) => {
+    if (!lastResult) return;
+    lastScoreTs = Date.now();
+    void store.submit({ name, ms: lastResult.bestMs, ts: lastScoreTs });
+    save('initials', name);
+  },
+  setting: (key, v) => {
+    switch (key) {
+      case 'music': audio.setMusic(v as boolean); break;
+      case 'sfx': audio.setSfx(v as boolean); break;
+      case 'invert': input.setInvert(v as boolean); break;
+      case 'sens': input.setSensitivity(v as number); break;
+      case 'control':
+        controlPref = v as ControlMode;
+        save('control', controlPref);
+        applyControlMode();
+        break;
+      case 'quality':
+        quality = v as Quality;
+        save('quality', quality);
+        game.setQuality(quality);
+        break;
+    }
+  },
+  copyLink: async () => ui.toast((await copyLink()) ? t('linkCopied') : t('shareFailed')),
+  dismissInApp: () => undefined,
+};
+
+const ui = new UI(root, actions);
+input.bindButtons(ui.leftBtn, ui.rightBtn, ui.boostBtn);
+input.onPause = () => {
+  if (game.state === 'racing') pauseGame();
+  else if (game.state === 'paused') actions.resume();
+};
+
+function applyControlMode(): void {
+  const wantTilt = controlPref === 'tilt' || (controlPref === 'auto' && isTouch);
+  input.mode = wantTilt && input.gyroOk ? 'tilt' : 'buttons';
+  ui.showSteerButtons(isTouch && input.mode === 'buttons');
+}
+
+function showMenu(): void {
+  ui.showMenu(bestLapMs);
+}
+
+async function openLeaderboard(): Promise<void> {
+  const top = await store.top(10);
+  ui.showLeaderboard(top, lastScoreTs || undefined);
+}
+
+function pauseGame(): void {
+  if (game.state !== 'racing') return;
+  game.pause();
+  input.releaseAll();
+  ui.showPause(input.mode === 'tilt');
+}
+
+function startRace(): void {
+  game.beginCountdown();
+  ui.showHud(true);
+  audio.startEngine();
+  music.play('menu');
+}
+
+async function onStart(): Promise<void> {
+  // OBS: ordningen är viktig – iOS kräver att sensortillståndet begärs direkt i tryck-händelsen.
+  const wantTilt = controlPref !== 'buttons' && isTouch;
+  const gyro = wantTilt && !input.gyroOk ? input.requestGyro() : Promise.resolve(input.gyroOk ? 'granted' : 'unavailable');
+  audio.unlock();
+  music.preload();
+  void music.play('menu');
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen && isTouch) {
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
+      await (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape')?.catch(() => undefined);
+    }
+  } catch {
+    /* ej stödd – ignorera */
+  }
+  const res = await gyro;
+  if (wantTilt && res !== 'granted') ui.toast(res === 'denied' ? t('gyroDenied') : t('gyroMissing'));
+  started = true;
+  applyControlMode();
+  audio.startEngine();
+  if (input.mode === 'tilt') {
+    ui.showCalibrate();
+    game.state = 'menu';
+  } else {
+    ui.hideScreen();
+    game.beginCountdown();
+    ui.showHud(true);
+  }
+}
+
+// ---------- Spelhändelser ----------
+game.events = {
+  countdown: (n) => {
+    ui.countdown(String(n));
+    audio.beep(false);
+  },
+  go: () => {
+    ui.countdown(t('go'));
+    audio.beep(true);
+    music.play('race');
+  },
+  lap: (n, ms, isBest) => {
+    audio.lapSfx();
+    if (isBest) ui.banner(`${t('newBestLap')}  ${fmtTime(ms)}`, 'gold');
+    else if (n < LAPS) ui.banner(`${t('lapTime', { n })}  ${fmtTime(ms)}`);
+  },
+  lastLap: () => {
+    ui.banner(t('lastLap'), 'hot');
+    music.play('lastlap', 0.8);
+  },
+  hitWall: () => audio.hitSfx(),
+  boost: () => audio.boostSfx(),
+  finish: (total, laps) => void onFinish(total, laps),
+};
+
+async function onFinish(total: number, laps: number[]): Promise<void> {
+  const best = Math.min(...laps);
+  const pb = best < bestLapMs;
+  if (pb) {
+    bestLapMs = best;
+    game.bestLapMs = best;
+    save('best', best);
+  }
+  const qualifies = await store.qualifies(best);
+  lastResult = { bestMs: best };
+  input.releaseAll();
+  audio.finishSfx();
+  if (pb || qualifies) {
+    setTimeout(() => audio.recordSfx(), 900);
+    music.play('record', 0.4);
+  } else music.play('menu');
+  ui.showHud(false);
+  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies });
+}
+music.onEnded = (n) => {
+  if (n === 'record') music.play('menu');
+};
+
+// ---------- HUD-loop & ljud ----------
+game.onFrame = () => {
+  const s = game.ship;
+  const active = game.state === 'racing' || game.state === 'countdown' || game.state === 'paused';
+  if (game.state === 'racing' || game.state === 'finished') {
+    audio.setEngine(s.speed / BASE_SPEED, s.boostK);
+  }
+  if (!active) return;
+  const best = Math.min(bestLapMs, ...game.lapTimes);
+  ui.updateHud({
+    lap: game.lapNumber,
+    total: game.totalMs,
+    lapMs: game.currentLapMs,
+    bestMs: best,
+    kmh: game.speedKmh,
+    speed01: s.speed / 235,
+    energy: s.energy,
+    boosting: s.boosting,
+  });
+};
+
+// ---------- Livscykel ----------
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    pauseGame();
+    audio.suspend();
+  } else if (started) audio.resume();
+});
+window.matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
+  if (e.matches && isTouch) pauseGame();
+});
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('dblclick', (e) => e.preventDefault());
+canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => navigator.serviceWorker.register(`${BASE_URL}sw.js`).catch(() => undefined));
+}
+
+// ---------- Start ----------
+const inApp = detectInAppBrowser();
+if (inApp) ui.showInApp(inApp);
+applyControlMode();
+game.toMenu();
+game.start();
+if (!load<boolean>('guideSeen', false)) ui.showGuide({ first: true, canInstall: false });
+else showMenu();
+
+// Felsökning/test (påverkar inte spelet)
+(window as unknown as { __fz: unknown }).__fz = { game, input };
