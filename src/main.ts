@@ -17,6 +17,7 @@ import { UI, Actions, SettingsState } from './ui/ui';
 import { createStore } from './data/leaderboard';
 import { fmtTime } from './data/format';
 import { shareTime, copyLink } from './data/share';
+import { wakeLock } from './wakelock';
 
 const langPref = load<Lang | 'auto'>('lang', 'auto');
 setLang(detectLang(langPref === 'auto' ? null : langPref));
@@ -191,6 +192,7 @@ async function onStart(): Promise<void> {
   // OBS: ordningen är viktig – iOS kräver att sensortillståndet begärs direkt i tryck-händelsen.
   const wantTilt = controlPref !== 'buttons' && isTouch;
   const gyro = wantTilt && !input.gyroOk ? input.requestGyro() : Promise.resolve(input.gyroOk ? 'granted' : 'unavailable');
+  void wakeLock.enable(); // hindra att skärmen dimmar/släcks (kräver användargest)
   audio.unlock();
   music.preload();
   void music.play('menu');
