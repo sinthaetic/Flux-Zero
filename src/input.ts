@@ -14,7 +14,7 @@ const DEAD = 0.05;
 /** Samlar styrning från lutning, skärmknappar och tangentbord. */
 export class Input {
   mode: ControlMode = 'buttons';
-  sensitivity = load<number>('sens', 1);
+  sensitivity = load<number>('sens', 1.25);
   invert = load<boolean>('invert', false);
   gyroOk = false;
 
@@ -31,6 +31,7 @@ export class Input {
 
   constructor() {
     window.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea')) return; // låt tangenterna skriva i textfält (initialer)
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyA', 'KeyD', 'KeyS', 'ArrowDown', 'ShiftLeft'].includes(e.code)) e.preventDefault();
       if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
       this.keys.add(e.code);

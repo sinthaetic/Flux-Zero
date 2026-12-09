@@ -499,7 +499,7 @@ export class UI {
     const form = s.querySelector<HTMLFormElement>('form');
     if (form) {
       const input = form.querySelector('input')!;
-      input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-ZÅÄÖ]/g, '').slice(0, 3)));
+      input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-Z0-9ÅÄÖ]/g, '').slice(0, 3)));
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         const name = input.value.padEnd(3, 'A').slice(0, 3);
