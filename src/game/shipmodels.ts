@@ -36,17 +36,24 @@ export interface ShipDef {
   delta?: number; // svepande huvudvinge, halv spännvidd
   heavy?: boolean; // pansarplåtar och stötfångare
   centerEngine?: boolean; // tredje motor i mitten
+  tail?: 'pods' | 'center' | 'v' | 'none'; // stjärtfenor
+  nose?: 'point' | 'blunt' | 'fork'; // nosform
+  sweep?: number; // armvingens pilning (− = framåtpilad)
+  wingT?: number; // armvingens tjocklek
+  canopyZ?: number; // cockpitens läge i längdled
+  canopyS?: number; // cockpitens storlek
+  livery?: 'chevron' | 'racing' | 'bands' | 'split' | 'flame' | 'stealth'; // lackeringsmönster
 }
 
 export const SHIPS: ShipDef[] = [
-  { id: 'vektor', nameKey: 'shipVektor', roleKey: 'roleVektor', stats: { speed: 6, accel: 6, handling: 6, shield: 6 }, base: '#dfe6f5', stripe: '#19e6ff', stripe2: '#ff2bd6', dark: '#1a2140', accent: 0xff2bd6, glow: 0x19e6ff, number: '07', fuseW: 1, podX: 1.25, podW: 0.34, podLen: 1, fin: 1, scale: 1.5 },
-  { id: 'kestrel', nameKey: 'shipKestrel', roleKey: 'roleKestrel', stats: { speed: 9, accel: 6, handling: 5, shield: 3 }, base: '#ffb21f', stripe: '#16181f', stripe2: '#ff3b2e', dark: '#2a1a10', accent: 0xff6a00, glow: 0xff9a1f, number: '23', fuseW: 0.75, podX: 1.5, podW: 0.26, podLen: 1.15, fin: 1.4, scale: 1.5, noseLen: 1.3, podZ: 0.35, canard: 0.6 },
-  { id: 'bastion', nameKey: 'shipBastion', roleKey: 'roleBastion', stats: { speed: 4, accel: 5, handling: 7, shield: 9 }, base: '#2c8f6a', stripe: '#e8f0ff', stripe2: '#b6ff2a', dark: '#0f2a22', accent: 0xb6ff2a, glow: 0x7dffb0, number: '88', fuseW: 1.25, podX: 1.1, podW: 0.46, podLen: 0.88, fin: 0.7, scale: 1.45, noseLen: 0.85, rearWing: 1.9 },
-  { id: 'shard', nameKey: 'shipShard', roleKey: 'roleShard', stats: { speed: 5, accel: 9, handling: 8, shield: 3 }, base: '#2a1650', stripe: '#ff2bd6', stripe2: '#19e6ff', dark: '#0d0820', accent: 0x19e6ff, glow: 0xff5ae0, number: '13', fuseW: 0.9, podX: 1.75, podW: 0.3, podLen: 0.85, fin: 0.5, scale: 1.5, noseLen: 1.1, podZ: -0.3, canard: 1.3, rearWing: 1.2 },
-  { id: 'corvid', nameKey: 'shipCorvid', roleKey: 'roleCorvid', stats: { speed: 7, accel: 6, handling: 6, shield: 5 }, base: '#303541', stripe: '#ff3b2e', stripe2: '#ffb21f', dark: '#0b0d12', accent: 0xff3b2e, glow: 0xff6a3a, number: '44', fuseW: 1.1, podX: 1.0, podW: 0.3, podLen: 0.9, fin: 0.4, scale: 1.5, noseLen: 1.2, delta: 2.3 },
-  { id: 'mammoth', nameKey: 'shipMammoth', roleKey: 'roleMammoth', stats: { speed: 3, accel: 4, handling: 7, shield: 10 }, base: '#8d939c', stripe: '#ff7a00', stripe2: '#16181f', dark: '#23262c', accent: 0xffa000, glow: 0xffb040, number: '99', fuseW: 1.5, podX: 1.25, podW: 0.55, podLen: 0.8, fin: 0.5, scale: 1.45, noseLen: 0.7, rearWing: 2.2, heavy: true },
-  { id: 'helix', nameKey: 'shipHelix', roleKey: 'roleHelix', stats: { speed: 8, accel: 7, handling: 6, shield: 3 }, base: '#eef1f5', stripe: '#00c2a8', stripe2: '#0a2540', dark: '#12202e', accent: 0x00ffd5, glow: 0x5affea, number: '31', fuseW: 0.8, podX: 1.35, podW: 0.28, podLen: 1.2, fin: 1.0, scale: 1.5, noseLen: 1.5, canard: 0.9, centerEngine: true },
-  { id: 'ember', nameKey: 'shipEmber', roleKey: 'roleEmber', stats: { speed: 6, accel: 8, handling: 5, shield: 5 }, base: '#b3121b', stripe: '#15090b', stripe2: '#ffd400', dark: '#1a0608', accent: 0xffd400, glow: 0xff4020, number: '66', fuseW: 1.15, podX: 1.5, podW: 0.42, podLen: 1.0, fin: 1.2, scale: 1.5, noseLen: 0.9, rearWing: 1.6, canard: 0.5 },
+  { id: 'vektor', nameKey: 'shipVektor', roleKey: 'roleVektor', stats: { speed: 6, accel: 6, handling: 6, shield: 6 }, base: '#dfe6f5', stripe: '#19e6ff', stripe2: '#ff2bd6', dark: '#1a2140', accent: 0xff2bd6, glow: 0x19e6ff, number: '07', fuseW: 1, podX: 1.25, podW: 0.34, podLen: 1, fin: 1, scale: 1.5, livery: 'chevron' },
+  { id: 'kestrel', nameKey: 'shipKestrel', roleKey: 'roleKestrel', stats: { speed: 9, accel: 6, handling: 5, shield: 3 }, base: '#ffb21f', stripe: '#16181f', stripe2: '#ff3b2e', dark: '#2a1a10', accent: 0xff6a00, glow: 0xff9a1f, number: '23', fuseW: 0.75, podX: 1.5, podW: 0.26, podLen: 1.15, fin: 1.4, scale: 1.5, noseLen: 1.3, podZ: 0.35, canard: 0.6, tail: 'center', sweep: -0.9, wingT: 0.08, canopyZ: 0.35, livery: 'racing' },
+  { id: 'bastion', nameKey: 'shipBastion', roleKey: 'roleBastion', stats: { speed: 4, accel: 5, handling: 7, shield: 9 }, base: '#2c8f6a', stripe: '#e8f0ff', stripe2: '#b6ff2a', dark: '#0f2a22', accent: 0xb6ff2a, glow: 0x7dffb0, number: '88', fuseW: 1.25, podX: 1.1, podW: 0.46, podLen: 0.88, fin: 0.7, scale: 1.45, noseLen: 0.85, rearWing: 1.9, nose: 'blunt', tail: 'v', sweep: 0.3, wingT: 0.18, canopyS: 1.15, livery: 'bands' },
+  { id: 'shard', nameKey: 'shipShard', roleKey: 'roleShard', stats: { speed: 5, accel: 9, handling: 8, shield: 3 }, base: '#2a1650', stripe: '#ff2bd6', stripe2: '#19e6ff', dark: '#0d0820', accent: 0x19e6ff, glow: 0xff5ae0, number: '13', fuseW: 0.9, podX: 1.75, podW: 0.3, podLen: 0.85, fin: 0.5, scale: 1.5, noseLen: 1.1, podZ: -0.3, canard: 1.3, rearWing: 1.2, nose: 'fork', tail: 'v', sweep: -0.3, livery: 'split' },
+  { id: 'corvid', nameKey: 'shipCorvid', roleKey: 'roleCorvid', stats: { speed: 7, accel: 6, handling: 6, shield: 5 }, base: '#303541', stripe: '#ff3b2e', stripe2: '#ffb21f', dark: '#0b0d12', accent: 0xff3b2e, glow: 0xff6a3a, number: '44', fuseW: 1.1, podX: 1.0, podW: 0.3, podLen: 0.9, fin: 0.4, scale: 1.5, noseLen: 1.2, delta: 2.3, tail: 'none', wingT: 0.05, livery: 'stealth' },
+  { id: 'mammoth', nameKey: 'shipMammoth', roleKey: 'roleMammoth', stats: { speed: 3, accel: 4, handling: 7, shield: 10 }, base: '#8d939c', stripe: '#ff7a00', stripe2: '#16181f', dark: '#23262c', accent: 0xffa000, glow: 0xffb040, number: '99', fuseW: 1.5, podX: 1.25, podW: 0.55, podLen: 0.8, fin: 0.5, scale: 1.45, noseLen: 0.7, rearWing: 2.2, heavy: true, nose: 'blunt', tail: 'none', wingT: 0.22, canopyS: 1.2, canopyZ: -0.3, livery: 'bands' },
+  { id: 'helix', nameKey: 'shipHelix', roleKey: 'roleHelix', stats: { speed: 8, accel: 7, handling: 6, shield: 3 }, base: '#eef1f5', stripe: '#00c2a8', stripe2: '#0a2540', dark: '#12202e', accent: 0x00ffd5, glow: 0x5affea, number: '31', fuseW: 0.8, podX: 1.35, podW: 0.28, podLen: 1.2, fin: 1.0, scale: 1.5, noseLen: 1.5, canard: 0.9, centerEngine: true, tail: 'center', sweep: 0.8, wingT: 0.07, canopyZ: 0.2, livery: 'racing' },
+  { id: 'ember', nameKey: 'shipEmber', roleKey: 'roleEmber', stats: { speed: 6, accel: 8, handling: 5, shield: 5 }, base: '#b3121b', stripe: '#15090b', stripe2: '#ffd400', dark: '#1a0608', accent: 0xffd400, glow: 0xff4020, number: '66', fuseW: 1.15, podX: 1.5, podW: 0.42, podLen: 1.0, fin: 1.2, scale: 1.5, noseLen: 0.9, rearWing: 1.6, canard: 0.5, nose: 'blunt', tail: 'none', canopyZ: 0.95, canopyS: 1.1, wingT: 0.14, livery: 'flame' },
 ];
 
 export interface ShipModel {
@@ -136,7 +143,8 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
   g.fillRect(W / 2 - 26, 0, 52, H);
   g.fillStyle = d.dark;
   g.fillRect(W / 2 - 6, 0, 12, H);
-  // sneda ränder (chevrons) mot nosen
+  const pat = d.livery ?? 'chevron';
+  if (pat === 'chevron') {
   g.fillStyle = d.stripe2;
   for (let i = 0; i < 4; i++) {
     const y = 90 + i * 48;
@@ -152,6 +160,68 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
     g.fill();
   }
   g.globalAlpha = 1;
+  } else if (pat === 'racing') {
+    // två långa racingränder med kantlinjer
+    for (const k of [-1, 1]) {
+      g.fillStyle = d.stripe2;
+      g.fillRect(W / 2 + k * 92 - 17, 0, 34, H);
+      g.fillStyle = d.dark;
+      g.fillRect(W / 2 + k * 92 - 3, 0, 6, H);
+      g.fillStyle = d.stripe;
+      g.fillRect(W / 2 + k * 128 - 5, 0, 10, H);
+    }
+  } else if (pat === 'bands') {
+    // breda tvärband (industriellt)
+    for (let i = 0; i < 4; i++) {
+      const y = 60 + i * 150;
+      g.fillStyle = i % 2 ? d.stripe2 : d.stripe;
+      g.fillRect(0, y, W, 46);
+      g.fillStyle = d.dark;
+      g.fillRect(0, y + 46, W, 5);
+    }
+  } else if (pat === 'split') {
+    // diagonal tvåfärgsdelning
+    g.fillStyle = d.stripe;
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(W, 0);
+    g.lineTo(W, H * 0.42);
+    g.lineTo(0, H * 0.62);
+    g.closePath();
+    g.fill();
+    g.fillStyle = d.stripe2;
+    g.beginPath();
+    g.moveTo(0, H * 0.62);
+    g.lineTo(W, H * 0.42);
+    g.lineTo(W, H * 0.47);
+    g.lineTo(0, H * 0.67);
+    g.closePath();
+    g.fill();
+  } else if (pat === 'flame') {
+    // lågor som sveper från bak mot nos
+    g.fillStyle = d.stripe2;
+    for (const k of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        g.beginPath();
+        const x0 = W / 2 + k * (40 + i * 38);
+        g.moveTo(x0, H);
+        g.bezierCurveTo(x0 + k * 30, H * 0.8, x0 - k * 20, H * (0.7 - i * 0.07), x0 + k * 6, H * (0.5 - i * 0.07));
+        g.bezierCurveTo(x0 + k * 34, H * 0.7, x0 + k * 44, H * 0.82, x0 + k * 40, H);
+        g.closePath();
+        g.fill();
+      }
+    }
+    g.fillStyle = d.stripe;
+    g.fillRect(W / 2 - 14, 0, 28, H);
+  } else {
+    // stealth: nästan enfärgad med tunna ljuslinjer
+    g.fillStyle = d.stripe;
+    g.fillRect(W / 2 - 3, 0, 6, H);
+    g.fillRect(W / 2 - 150, H * 0.2, 300, 3);
+    g.fillRect(W / 2 - 110, H * 0.28, 220, 3);
+    g.fillStyle = d.stripe2;
+    g.fillRect(W / 2 - 70, H * 0.6, 140, 8);
+  }
   // pod-ränder (ytterkanter)
   g.fillStyle = d.stripe2;
   g.fillRect(0, H * 0.45, 70, 26);
@@ -322,11 +392,22 @@ export function buildShipModel(d: ShipDef): ShipModel {
 
   // skrov
   const N = d.noseLen ?? 1;
+  const noseT = d.nose ?? 'point';
+  const frontRings: Array<[number, number, number, number]> =
+    noseT === 'point'
+      ? [
+          [-3.0 * N, 0.02, 0.03, 0.17],
+          [-2.7 * N, 0.1 * w, 0.07, 0.18],
+          [-2.2 * N, 0.22 * w, 0.12, 0.2],
+        ]
+      : [
+          [-2.35 * N, 0.02, 0.03, 0.2],
+          [-2.3 * N, 0.3 * w, 0.1, 0.2],
+          [-2.1 * N, 0.36 * w, 0.14, 0.21],
+        ];
   const fuse = loft(
     [
-      [-3.0 * N, 0.02, 0.03, 0.17],
-      [-2.7 * N, 0.1 * w, 0.07, 0.18],
-      [-2.2 * N, 0.22 * w, 0.12, 0.2],
+      ...frontRings,
       [-1.2, 0.42 * w, 0.18, 0.21],
       [0.0, 0.58 * w, 0.22, 0.22],
       [1.3, 0.7 * w, 0.23, 0.22],
@@ -338,6 +419,21 @@ export function buildShipModel(d: ShipDef): ShipModel {
     20,
   );
   addMesh(new THREE.Mesh(fuse, hull));
+  if (noseT === 'fork') {
+    for (const sd of [-1, 1]) {
+      const prong = loft(
+        [
+          [-1.4, 0.1, 0.1, 0.2],
+          [-2.4 * N, 0.085, 0.09, 0.2],
+          [-3.35 * N, 0.02, 0.03, 0.2],
+        ],
+        sd * 0.3 * w,
+        10,
+      );
+      addMesh(new THREE.Mesh(prong, hull));
+      box(0.04, 0.05, 1.0, sd * 0.3 * w, 0.31, -2.3 * N, accent);
+    }
+  }
 
   // motorpoddar + bärarmar
   const engines: THREE.Vector3[] = [];
@@ -362,14 +458,15 @@ export function buildShipModel(d: ShipDef): ShipModel {
     );
     addMesh(new THREE.Mesh(pod, hull));
     // vinge/arm mellan skrov och podd
+    const sw = d.sweep ?? 0;
     const wing = prism(
       [
         [s * 0.55 * w, -0.4],
-        [px - s * pw * 0.8, -0.9 * L + pz],
-        [px - s * pw * 0.6, 1.8 * L + pz],
+        [px - s * pw * 0.8, -0.9 * L + pz + sw],
+        [px - s * pw * 0.6, 1.8 * L + pz + sw * 0.4],
         [s * 0.6 * w, 1.9],
       ],
-      0.1,
+      d.wingT ?? 0.1,
       0.12,
       0.02,
     );
@@ -402,18 +499,20 @@ export function buildShipModel(d: ShipDef): ShipModel {
     ring.position.set(px, 0.24, 2.83 * L + pz);
     addMesh(ring);
     engines.push(new THREE.Vector3(px, 0.24, 2.85 * L + pz));
-    // fena
-    const fs = d.fin;
-    const finShape = new THREE.Shape([
-      new THREE.Vector2(-0.9 * L, 0),
-      new THREE.Vector2(-2.4 * L, 0),
-      new THREE.Vector2(-2.5 * L, 0.55 * fs),
-      new THREE.Vector2(-2.0 * L, 1.0 * fs),
-    ]);
-    const fin = new THREE.ExtrudeGeometry(finShape, { depth: 0.06, bevelEnabled: false });
-    fin.rotateY(Math.PI / 2);
-    fin.translate(px + s * pw * 0.3, 0.45, pz);
-    addMesh(new THREE.Mesh(fin, finMat));
+    // fena (bara på poddarna för standardstjärt)
+    if ((d.tail ?? 'pods') === 'pods') {
+      const fs = d.fin;
+      const finShape = new THREE.Shape([
+        new THREE.Vector2(-0.9 * L, 0),
+        new THREE.Vector2(-2.4 * L, 0),
+        new THREE.Vector2(-2.5 * L, 0.55 * fs),
+        new THREE.Vector2(-2.0 * L, 1.0 * fs),
+      ]);
+      const fin = new THREE.ExtrudeGeometry(finShape, { depth: 0.06, bevelEnabled: false });
+      fin.rotateY(Math.PI / 2);
+      fin.translate(px + s * pw * 0.3, 0.45, pz);
+      addMesh(new THREE.Mesh(fin, finMat));
+    }
   }
 
   // bakvinge och canards
@@ -439,6 +538,21 @@ export function buildShipModel(d: ShipDef): ShipModel {
     }
   }
 
+  // övriga stjärtar
+  {
+    const fs = d.fin;
+    const mkFin = (h: number, len: number, x: number, rotZ: number) => {
+      const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(len, 0), new THREE.Vector2(len * 0.92, h * 0.5), new THREE.Vector2(len * 0.35, h)]);
+      const g2 = new THREE.ExtrudeGeometry(shape, { depth: 0.07, bevelEnabled: false });
+      g2.translate(0, 0, -0.035);
+      g2.rotateY(Math.PI / 2); // längs z
+      g2.rotateZ(rotZ);
+      g2.translate(x, 0.38, 1.0);
+      addMesh(new THREE.Mesh(g2, finMat));
+    };
+    if (d.tail === 'center') mkFin(1.15 * fs, 1.4, 0, 0);
+    if (d.tail === 'v') for (const s of [-1, 1]) mkFin(0.95 * fs, 1.2, s * 0.35 * w, -s * 0.5);
+  }
   if (d.delta) {
     const dw = d.delta;
     addMesh(new THREE.Mesh(prism([[0.5 * w, 0.0], [dw, 2.0], [dw * 0.92, 2.5], [-dw * 0.92, 2.5], [-dw, 2.0], [-0.5 * w, 0.0]], 0.07, 0.12, 0.02), hull));
@@ -484,15 +598,19 @@ export function buildShipModel(d: ShipDef): ShipModel {
   }
 
   // cockpit
+  const cz = d.canopyZ ?? 0;
+  const cs = d.canopyS ?? 1;
   const canopy = loft(
-    [
-      [-1.6, 0.02, 0.02, 0.38],
-      [-1.2, 0.14 * w, 0.1, 0.4],
-      [-0.5, 0.26 * w, 0.2, 0.43],
-      [0.3, 0.28 * w, 0.22, 0.43],
-      [0.85, 0.18 * w, 0.14, 0.41],
-      [1.05, 0.02, 0.02, 0.4],
-    ],
+    (
+      [
+        [-1.6, 0.02, 0.02, 0.38],
+        [-1.2, 0.14 * w, 0.1, 0.4],
+        [-0.5, 0.26 * w, 0.2, 0.43],
+        [0.3, 0.28 * w, 0.22, 0.43],
+        [0.85, 0.18 * w, 0.14, 0.41],
+        [1.05, 0.02, 0.02, 0.4],
+      ] as Array<[number, number, number, number]>
+    ).map(([z, hw, hh, cy]) => [z * cs + cz, hw * cs, hh * cs, 0.38 + (cy - 0.38) * cs] as [number, number, number, number]),
     0,
     16,
     2.4,
