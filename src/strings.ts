@@ -46,11 +46,11 @@ const sv = {
   step2Body:
     'Håll telefonen i liggande läge. Lås skärmrotationen i kontrollcentret / snabbinställningarna så att bilden inte vänder sig när du lutar.',
   step3Title: 'Tryck Starta',
-  step3Body: 'Vrid telefonen som en ratt för att styra. Tryck BOOST för extra fart – gula plattor på banan ger gratis boost.',
+  step3Body: 'Vrid telefonen som en ratt för att styra. Tryck BOOST för extra fart och BROMS i skarpa kurvor – gula plattor på banan ger gratis boost.',
   helpControlsTitle: 'Styrning',
   helpTilt: 'Lutning: vrid telefonen som en ratt',
   helpButtons: 'Knappar: ◀ ▶ på skärmen',
-  helpKeyboard: 'Tangentbord: ← → eller A D, mellanslag = boost, Esc = paus',
+  helpKeyboard: 'Tangentbord: ← → eller A D, mellanslag = boost, ↓ eller S = broms, Esc = paus',
   showGuide: 'Visa introguiden igen',
 
   // Kalibrering
@@ -65,6 +65,7 @@ const sv = {
   time: 'Tid',
   kmh: 'km/h',
   boost: 'BOOST',
+  brake: 'BROMS',
   pause: 'Paus',
   steerLeft: 'Vänster',
   steerRight: 'Höger',

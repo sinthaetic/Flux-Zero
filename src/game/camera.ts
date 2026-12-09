@@ -31,8 +31,8 @@ export class ChaseCam {
   update(dt: number, ship: Ship, track: Track, shipFrame: Frame, cinematic = false): void {
     this.t += dt;
     const bk = ship.boostK;
-    const back = (cinematic ? 15 : 9) + bk * 3.5;
-    const height = (cinematic ? 4.4 : 3.2) - bk * 0.4;
+    const back = (cinematic ? 13 : 6.2) + bk * 2.6;
+    const height = (cinematic ? 4.2 : 2.5) - bk * 0.3;
     const lateral = ship.x * (cinematic ? 0.5 : 0.78);
     track.frameAt(ship.s - back, this.f);
     this.tmp.copy(this.f.pos).addScaledVector(this.f.right, lateral).addScaledVector(this.f.up, height);

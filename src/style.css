@@ -25,7 +25,7 @@ html, body {
 }
 canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
-#ui button, #ui input, #ui .screen, .inapp, .hud .boost-btn, .hud .pad-btn { pointer-events: auto; }
+#ui button, #ui input, #ui .screen, .inapp, .hud .boost-btn, .hud .brake-btn, .hud .pad-btn { pointer-events: auto; }
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
 .center { text-align: center; }
@@ -80,10 +80,14 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .pad-btn.down { background: rgba(25, 230, 255, 0.3); }
 .boost-btn {
   position: absolute; right: calc(var(--pad) + var(--sar)); bottom: calc(var(--pad) + var(--sab));
-  width: clamp(84px, 24vh, 130px); height: clamp(84px, 24vh, 130px); border-radius: 50%; color: var(--text);
+  width: var(--bs); height: var(--bs); border-radius: 50%; color: var(--text);
   background: radial-gradient(closest-side, rgba(10, 12, 34, 0.9) 78%, transparent 80%), conic-gradient(var(--orange) calc(var(--p) * 1%), rgba(255, 154, 31, 0.15) 0);
   font: 900 0.95em var(--display); letter-spacing: 0.08em; box-shadow: 0 0 22px rgba(255, 154, 31, 0.35);
 }
+.hud { --bs: clamp(84px, 24vh, 130px); }
+.brake-btn { position: absolute; right: calc(var(--pad) + var(--sar) + var(--bs) + 14px); bottom: calc(var(--pad) + var(--sab)); width: calc(var(--bs) * 0.72); height: calc(var(--bs) * 0.72); border-radius: 50%; border: 0; color: var(--text); pointer-events: auto; touch-action: none;
+  background: radial-gradient(closest-side, rgba(10, 12, 34, 0.9) 82%, transparent 84%), conic-gradient(var(--magenta) 100%, transparent 0); font: 900 0.75em var(--display); letter-spacing: 0.06em; box-shadow: 0 0 18px rgba(255, 43, 214, 0.3); }
+.brake-btn.down { filter: brightness(1.5); box-shadow: 0 0 34px rgba(255, 43, 80, 0.8); }
 .boost-btn.down, .boost-btn.active { filter: brightness(1.4); box-shadow: 0 0 40px rgba(255, 154, 31, 0.8); }
 
 /* ---------- Banners ---------- */

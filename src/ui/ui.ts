@@ -54,6 +54,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 export class UI {
   readonly boostBtn: HTMLButtonElement;
+  readonly brakeBtn: HTMLButtonElement;
   readonly leftBtn: HTMLButtonElement;
   readonly rightBtn: HTMLButtonElement;
   private hud = el('div', 'hud hidden');
@@ -88,10 +89,12 @@ export class UI {
         <button class="pad-btn" data-f="left" aria-label="${t('steerLeft')}"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
         <button class="pad-btn" data-f="right" aria-label="${t('steerRight')}"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
       </div>
+      <button class="brake-btn" data-f="brake"><span>${t('brake')}</span></button>
       <button class="boost-btn" data-f="boost" style="--p:100"><span>${t('boost')}</span></button>`;
     this.fields = {};
     this.hud.querySelectorAll<HTMLElement>('[data-f]').forEach((e) => (this.fields[e.dataset.f!] = e));
     this.boostBtn = this.fields.boost as HTMLButtonElement;
+    this.brakeBtn = this.fields.brake as HTMLButtonElement;
     this.leftBtn = this.fields.left as HTMLButtonElement;
     this.rightBtn = this.fields.right as HTMLButtonElement;
     this.fields.pause.addEventListener('click', () => a.pause());

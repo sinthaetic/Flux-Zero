@@ -50,6 +50,7 @@ export class Ship {
   hitFlash = 0;
   steerSm = 0;
   boosting = false;
+  braking = false;
   private hitCd = 0;
   private padCd = 0;
   private t = 0;
@@ -153,7 +154,7 @@ export class Ship {
     steerIn: number,
     boostHeld: boolean,
     pads: ReadonlyArray<{ s: number; x: number }>,
-    opts: { cruise?: number; drive?: boolean } = {},
+    opts: { cruise?: number; drive?: boolean; brake?: boolean } = {},
   ): ShipUpdate {
     const res: ShipUpdate = { hitWall: false, padHit: false, boostStarted: false };
     this.t += dt;
@@ -163,24 +164,28 @@ export class Ship {
     // boost
     this.padBoost = Math.max(0, this.padBoost - dt);
     this.padCd = Math.max(0, this.padCd - dt);
-    const wantBoost = drive && boostHeld && this.energy > 0.02;
+    const braking = !!opts.brake && drive;
+    this.braking = braking;
+    const wantBoost = drive && boostHeld && !braking && this.energy > 0.02;
     if (wantBoost) this.energy = Math.max(0, this.energy - dt * 0.34);
     else this.energy = Math.min(1, this.energy + dt * (this.boosting ? 0 : 0.09));
+    if (braking) this.padBoost = 0;
     this.boosting = wantBoost || this.padBoost > 0;
     if (this.boosting && !this.wasBoosting) res.boostStarted = true;
     this.wasBoosting = this.boosting;
     this.boostK += ((this.boosting ? 1 : 0) - this.boostK) * Math.min(1, dt * (this.boosting ? 5 : 2.2));
 
     // fart
-    const target = opts.cruise ?? (this.boosting ? BOOST_SPEED : BASE_SPEED);
-    const acc = this.speed < target ? (this.boosting ? 120 : 48) : 40;
+    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.45 : this.boosting ? BOOST_SPEED : BASE_SPEED);
+    const acc = this.speed < target ? (this.boosting ? 120 : 48) : braking ? 170 : 40;
     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), acc * dt);
     if (!drive && !opts.cruise) this.speed = 0;
 
     // sidled
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
-    const latMax = 17 + this.speed * 0.02;
-    const tvx = this.steerSm * latMax - k * this.speed * this.speed * 0.13 * 0.18;
+    const grip = braking ? 1.35 : 1; // broms ger bättre grepp i kurvor
+    const latMax = (17 + this.speed * 0.02) * grip;
+    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * 0.13 * 0.18) / grip;
     this.vx += (tvx - this.vx) * Math.min(1, dt * 6.5);
     this.x += this.vx * dt;
     this.hitCd = Math.max(0, this.hitCd - dt);
@@ -241,6 +246,7 @@ export class Ship {
     const len = 1.2 + (this.speed / BASE_SPEED) * 1.3 + this.boostK * 3.2 + Math.sin(this.t * 40) * 0.15;
     const col = this.flameMat.color;
     col.setHex(0x19e6ff).lerp(new THREE.Color(0xff8a1f), this.boostK);
+    if (this.braking) col.setHex(0xff2b4a);
     for (const fl of this.flames) fl.scale.set(1 + this.boostK * 0.4, 1 + this.boostK * 0.4, len);
     for (const sp of this.flameGlow) {
       (sp.material as THREE.SpriteMaterial).color.copy(col);

@@ -22,6 +22,7 @@ export interface GameEvents {
 export interface Controls {
   steer(dt: number): number;
   boost(): boolean;
+  brake(): boolean;
 }
 
 const START_S = -70;
@@ -36,7 +37,7 @@ export class Game {
   private streaks = new Streaks();
   state: GameState = 'menu';
   events: Partial<GameEvents> = {};
-  controls: Controls = { steer: () => 0, boost: () => false };
+  controls: Controls = { steer: () => 0, boost: () => false, brake: () => false };
   onFrame: (dt: number) => void = () => {};
 
   // race
@@ -188,7 +189,7 @@ export class Game {
       ship.update(dt, track, 0, false, this.world.pads, { drive: false });
     } else if (this.state === 'racing') {
       const prevS = ship.s;
-      const r = ship.update(dt, track, this.controls.steer(dt), this.controls.boost(), this.world.pads);
+      const r = ship.update(dt, track, this.controls.steer(dt), this.controls.boost(), this.world.pads, { brake: this.controls.brake() });
       this.clock += dt * 1000;
       if (r.hitWall) {
         this.cam.addShake(1);

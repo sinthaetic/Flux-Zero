@@ -25,12 +25,13 @@ export class Input {
   private left = false;
   private right = false;
   private boostBtn = false;
+  private brakeBtn = false;
   private keys = new Set<string>();
   onPause: () => void = () => {};
 
   constructor() {
     window.addEventListener('keydown', (e) => {
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyA', 'KeyD', 'ShiftLeft'].includes(e.code)) e.preventDefault();
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyA', 'KeyD', 'KeyS', 'ArrowDown', 'ShiftLeft'].includes(e.code)) e.preventDefault();
       if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
       this.keys.add(e.code);
     });
@@ -97,7 +98,7 @@ export class Input {
     save('sens', v);
   }
 
-  bindButtons(left: HTMLElement, right: HTMLElement, boost: HTMLElement): void {
+  bindButtons(left: HTMLElement, right: HTMLElement, boost: HTMLElement, brake: HTMLElement): void {
     const hold = (el: HTMLElement, set: (v: boolean) => void) => {
       const on = (e: PointerEvent) => {
         e.preventDefault();
@@ -121,10 +122,11 @@ export class Input {
     hold(left, (v) => (this.left = v));
     hold(right, (v) => (this.right = v));
     hold(boost, (v) => (this.boostBtn = v));
+    hold(brake, (v) => (this.brakeBtn = v));
   }
 
   releaseAll(): void {
-    this.left = this.right = this.boostBtn = false;
+    this.left = this.right = this.boostBtn = this.brakeBtn = false;
     this.keys.clear();
   }
 
@@ -143,6 +145,10 @@ export class Input {
     v = a < DEAD ? 0 : Math.sign(v) * Math.pow((a - DEAD) / (1 - DEAD), 1.25);
     this.steerTilt += (v - this.steerTilt) * Math.min(1, dt * 22);
     return this.steerTilt;
+  }
+
+  brake(): boolean {
+    return this.brakeBtn || this.keys.has('ArrowDown') || this.keys.has('KeyS');
   }
 
   boost(): boolean {

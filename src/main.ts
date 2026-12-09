@@ -42,7 +42,7 @@ let lastScoreTs = 0;
 
 game.setQuality(quality);
 game.bestLapMs = bestLapMs;
-game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost() };
+game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake() };
 
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -145,7 +145,7 @@ const actions: Actions = {
 };
 
 const ui = new UI(root, actions);
-input.bindButtons(ui.leftBtn, ui.rightBtn, ui.boostBtn);
+input.bindButtons(ui.leftBtn, ui.rightBtn, ui.boostBtn, ui.brakeBtn);
 input.onPause = () => {
   if (game.state === 'racing') pauseGame();
   else if (game.state === 'paused') actions.resume();
