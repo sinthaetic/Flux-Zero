@@ -21,7 +21,7 @@ export interface Actions {
   toMenu(): void;
   share(): void;
   saveScore(name: string): void;
-  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'lang' | 'ship', value: string | number | boolean): void;
+  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'lang' | 'ship' | 'diff', value: string | number | boolean): void;
   copyLink(): void;
   dismissInApp(): void;
 }
@@ -37,6 +37,7 @@ export interface SettingsState {
   lang: string;
   canChangeLang: boolean;
   ship: string;
+  diff: string;
 }
 
 export interface ResultData {
@@ -45,6 +46,7 @@ export interface ResultData {
   bestMs: number;
   newPersonalBest: boolean;
   qualifies: boolean;
+  place: number;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
@@ -107,6 +109,7 @@ export class UI {
       <div class="hud-tl panel">
         <div class="kv"><span>${t('lap')}</span><b data-f="lap">1/${LAPS}</b></div>
         <div class="kv"><span>${t('time')}</span><b data-f="total">0:00.00</b></div>
+        <div class="kv"><span>${t('position')}</span><b data-f="place">1/8</b></div>
       </div>
       <div class="hud-tc panel">
         <b class="big" data-f="lapTime">0:00.00</b>
@@ -153,7 +156,8 @@ export class UI {
       this.fields[k].textContent = v;
     }
   }
-  updateHud(d: { lap: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean }): void {
+  updateHud(d: { lap: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number }): void {
+    this.set('place', `${d.place}/8`);
     this.set('lap', t('lapOf', { n: d.lap, total: LAPS }));
     this.set('total', fmtTime(d.total));
     this.set('lapTime', fmtTime(d.lapMs));
@@ -357,6 +361,7 @@ export class UI {
            <label>${t('sensitivity')}</label><input type="range" min="0.5" max="2" step="0.1" value="${st.sens}" data-k="sens" />
            ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
            <label>${t('ship')}</label>${seg('ship', SHIPS.map((s) => [s.id, t(s.nameKey)] as [string, string]), st.ship)}
+           <label>${t('difficulty')}</label>${seg('diff', [['easy', t('diffEasy')], ['normal', t('diffNormal')], ['hard', t('diffHard')]], st.diff)}
            <label>${t('quality')}</label>${seg('quality', [['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['low', t('qualityLow')]], st.quality)}
          </div>
          <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>
@@ -365,7 +370,7 @@ export class UI {
     this.wire(s);
     s.querySelectorAll<HTMLButtonElement>('.seg button').forEach((b) =>
       b.addEventListener('click', () => {
-        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'lang' | 'ship';
+        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'lang' | 'ship' | 'diff';
         const v = b.dataset.v!;
         b.parentElement!.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
         this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' ? v === '1' : v);
@@ -414,6 +419,7 @@ export class UI {
          <header><h2>${t('finished')}</h2>${d.newPersonalBest ? `<span class="chip">${t('newRecord')}</span>` : ''}</header>
          <div class="res-cols">
            <div>
+             <div class="kv big accent"><span>${t('position')}</span><b>${d.place}/8</b></div>
              <div class="kv big"><span>${t('totalTime')}</span><b>${fmtTime(d.totalMs)}</b></div>
              <div class="kv big accent"><span>${t('bestLap')}</span><b>${fmtTime(d.bestMs)}</b></div>
              <ul class="laps">${laps}</ul>

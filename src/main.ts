@@ -9,6 +9,7 @@ import { LAPS, BASE_URL } from './config';
 import { load, save } from './storage';
 import { detectInAppBrowser, isTouch } from './env';
 import { Game, Quality } from './game/game';
+import type { Difficulty } from './game/ai';
 import { BASE_SPEED } from './game/ship';
 import { Input, ControlMode } from './input';
 import { AudioEngine } from './audio/audio';
@@ -37,6 +38,7 @@ let bestLapMs = load<number>('best', Infinity) ?? Infinity;
 if (bestLapMs === null) bestLapMs = Infinity;
 let controlPref = load<ControlMode | 'auto'>('control', 'auto');
 let quality = load<Quality>('quality', 'auto');
+let diff = load<Difficulty>('diff', 'normal');
 let shipId = load<ShipId>('ship', 'vektor');
 const shipDef = (id: string) => SHIPS.find((s) => s.id === id) ?? SHIPS[0];
 let started = false; // Starta har tryckts minst en gång (ljud/sensorer upplåsta)
@@ -46,6 +48,7 @@ let returnTo: 'menu' | 'pause' | 'guide' = 'menu';
 let lastScoreTs = 0;
 
 game.setQuality(quality);
+game.setDifficulty(diff);
 game.ship.setModel(shipDef(shipId));
 game.bestLapMs = bestLapMs;
 game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake() };
@@ -66,6 +69,7 @@ const settingsState = (): SettingsState => ({
   quality,
   lang: langPref,
   ship: shipId,
+  diff,
   canChangeLang: ui.current !== 'pause',
 });
 
@@ -150,6 +154,11 @@ const actions: Actions = {
       case 'lang':
         save('lang', v);
         location.reload();
+        break;
+      case 'diff':
+        diff = v as Difficulty;
+        save('diff', diff);
+        game.setDifficulty(diff);
         break;
       case 'quality':
         quality = v as Quality;
@@ -251,10 +260,11 @@ game.events = {
   },
   hitWall: () => audio.hitSfx(),
   boost: () => audio.boostSfx(),
-  finish: (total, laps) => void onFinish(total, laps),
+  bump: () => audio.hitSfx(),
+  finish: (total, laps, place) => void onFinish(total, laps, place),
 };
 
-async function onFinish(total: number, laps: number[]): Promise<void> {
+async function onFinish(total: number, laps: number[], place: number): Promise<void> {
   const best = Math.min(...laps);
   const pb = best < bestLapMs;
   if (pb) {
@@ -271,7 +281,7 @@ async function onFinish(total: number, laps: number[]): Promise<void> {
     music.play('record', 0.4);
   } else music.play('menu');
   ui.showHud(false);
-  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies });
+  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, place });
 }
 music.onEnded = (n) => {
   if (n === 'record') music.play('menu');
@@ -295,6 +305,7 @@ game.onFrame = () => {
     speed01: s.speed / 235,
     energy: s.energy,
     boosting: s.boosting,
+    place: game.place,
   });
 };
 

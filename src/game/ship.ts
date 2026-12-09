@@ -5,6 +5,7 @@ import { SHIPS, buildShipModel, type ShipDef } from './shipmodels';
 export const BASE_SPEED = 150; // enheter/s  (≈ 540 km/h i mätaren)
 export const BOOST_SPEED = 235;
 export const KMH_PER_UNIT = 3.6;
+const BOOST_COL = new THREE.Color(0xff8a1f);
 const LIMIT = TRACK_WIDTH / 2 - 1.7;
 const HOVER = 1.1;
 
@@ -61,6 +62,8 @@ export class Ship {
   private qa = new THREE.Quaternion();
   private m = new THREE.Matrix4();
   private tmp = new THREE.Vector3();
+  private tmp2 = new THREE.Vector3();
+  private euler = new THREE.Euler(0, 0, 0, 'YXZ');
   private wasBoosting = false;
 
   constructor(def: ShipDef = SHIPS[0]) {
@@ -114,9 +117,9 @@ export class Ship {
     this.body.scale.setScalar(def.scale);
   }
 
-  reset(s: number): void {
+  reset(s: number, x = 0): void {
     this.s = s;
-    this.x = 0;
+    this.x = x;
     this.vx = 0;
     this.speed = 0;
     this.energy = 1;
@@ -130,6 +133,13 @@ export class Ship {
     this.padCd = 0;
   }
 
+  /** Knuff från en annan farkost: sidoimpuls och fartförlust. */
+  bump(sideImpulse: number, speedMul: number): void {
+    this.vx += sideImpulse;
+    this.speed *= speedMul;
+    this.hitFlash = Math.max(this.hitFlash, 0.6);
+  }
+
   /** Autopilot (meny, efter målgång). */
   autopilotSteer(): number {
     return THREE.MathUtils.clamp(-this.x * 0.22 + Math.sin(this.t * 0.7) * 0.25, -1, 1);
@@ -141,7 +151,7 @@ export class Ship {
     steerIn: number,
     boostHeld: boolean,
     pads: ReadonlyArray<{ s: number; x: number }>,
-    opts: { cruise?: number; drive?: boolean; brake?: boolean } = {},
+    opts: { cruise?: number; drive?: boolean; brake?: boolean; scale?: number } = {},
   ): ShipUpdate {
     const res: ShipUpdate = { hitWall: false, padHit: false, boostStarted: false };
     this.t += dt;
@@ -163,7 +173,7 @@ export class Ship {
     this.boostK += ((this.boosting ? 1 : 0) - this.boostK) * Math.min(1, dt * (this.boosting ? 5 : 2.2));
 
     // fart
-    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.45 : this.boosting ? BOOST_SPEED : BASE_SPEED);
+    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.45 : this.boosting ? BOOST_SPEED : BASE_SPEED * (opts.scale ?? 1));
     const acc = this.speed < target ? (this.boosting ? 120 : 48) : braking ? 170 : 40;
     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), acc * dt);
     if (!drive && !opts.cruise) this.speed = 0;
@@ -220,19 +230,19 @@ export class Ship {
     const k = track.curvatureAt(this.s);
     this.tmp.copy(f.pos).addScaledVector(f.right, this.x).addScaledVector(f.up, HOVER + bob);
     this.group.position.copy(this.tmp);
-    this.m.makeBasis(f.right, f.up, new THREE.Vector3().copy(f.tan).negate());
+    this.m.makeBasis(f.right, f.up, this.tmp2.copy(f.tan).negate());
     this.q.setFromRotationMatrix(this.m);
     const yaw = -Math.atan2(this.vx, Math.max(40, this.speed)) * 1.6;
     const roll = -this.steerSm * 0.5 - k * 9 * (this.speed / BASE_SPEED) + Math.sin(this.t * 1.7) * 0.035 + this.hitFlash * Math.sin(this.t * 60) * 0.12;
     const pitch = -this.boostK * 0.06 + Math.sin(this.t * 2.1 + 1) * 0.015;
-    this.qa.setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
+    this.qa.setFromEuler(this.euler.set(pitch, yaw, roll, 'YXZ'));
     this.q.multiply(this.qa);
     this.group.quaternion.copy(this.q);
 
     // motorflamma
     const len = 1.2 + (this.speed / BASE_SPEED) * 1.3 + this.boostK * 1.6 + Math.sin(this.t * 40) * 0.15;
     const col = this.flameMat.color;
-    col.setHex(this.baseGlow).lerp(new THREE.Color(0xff8a1f), this.boostK);
+    col.setHex(this.baseGlow).lerp(BOOST_COL, this.boostK);
     if (this.braking) col.setHex(0xff2b4a);
     for (const fl of this.flames) fl.scale.set(1 + this.boostK * 0.4, 1 + this.boostK * 0.4, len);
     for (const sp of this.flameGlow) {
@@ -242,7 +252,7 @@ export class Ship {
 
     // ljuspöl
     this.m.makeBasis(f.right, f.tan, f.up);
-    this.m.setPosition(new THREE.Vector3().copy(f.pos).addScaledVector(f.right, this.x).addScaledVector(f.up, 0.12));
+    this.m.setPosition(this.tmp2.copy(f.pos).addScaledVector(f.right, this.x).addScaledVector(f.up, 0.12));
     this.underglow.matrix.copy(this.m);
     const mat = this.underglow.material as THREE.MeshBasicMaterial;
     mat.color.copy(col);

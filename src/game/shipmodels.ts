@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type ShipId = 'vektor' | 'kestrel' | 'bastion';
 
@@ -136,6 +137,20 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
 
 export function buildShipModel(d: ShipDef): ShipModel {
   const group = new THREE.Group();
+  // Slå ihop alla delar per material → några få ritanrop per skepp (viktigt med 8 skepp på mobil)
+  const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const addMesh = (m: THREE.Mesh): void => {
+    m.updateMatrix();
+    let g = m.geometry.clone();
+    g.applyMatrix4(m.matrix);
+    if (g.index) g = g.toNonIndexed();
+    for (const n of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(n)) g.deleteAttribute(n);
+    const mat = m.material as THREE.Material;
+    const list = buckets.get(mat) ?? [];
+    list.push(g);
+    buckets.set(mat, list);
+    m.geometry.dispose();
+  };
   const tex = liveryTexture(d);
   const hull = new THREE.MeshLambertMaterial({ map: tex, flatShading: true });
   const dark = new THREE.MeshLambertMaterial({ color: new THREE.Color(d.dark), flatShading: true });
@@ -159,7 +174,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
     0.4,
     0.0,
   );
-  group.add(new THREE.Mesh(fuse, hull));
+  addMesh(new THREE.Mesh(fuse, hull));
 
   // motorpoddar + bärarmar
   const engines: THREE.Vector3[] = [];
@@ -180,7 +195,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
       0.6,
       -0.08,
     );
-    group.add(new THREE.Mesh(pod, hull));
+    addMesh(new THREE.Mesh(pod, hull));
     // underdel
     const under = prism(
       [
@@ -194,7 +209,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
       -0.22,
       0.02,
     );
-    group.add(new THREE.Mesh(under, dark));
+    addMesh(new THREE.Mesh(under, dark));
     // vinge/arm mellan skrov och podd
     const wing = prism(
       [
@@ -207,19 +222,19 @@ export function buildShipModel(d: ShipDef): ShipModel {
       0.12,
       0.02,
     );
-    group.add(new THREE.Mesh(wing, hull));
+    addMesh(new THREE.Mesh(wing, hull));
     // lysande kantlist längs poddens insida
     const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2.6 * L), accent);
     strip.position.set(px - s * (pw + 0.01), 0.22, 0.25 * L);
-    group.add(strip);
+    addMesh(strip);
     // motor
     const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(pw * 0.85, pw * 0.7, 0.55, 10), dark);
     nozzle.rotation.x = Math.PI / 2;
     nozzle.position.set(px, 0.24, 2.55 * L);
-    group.add(nozzle);
+    addMesh(nozzle);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(pw * 0.78, 0.04, 6, 14), accent);
     ring.position.set(px, 0.24, 2.83 * L);
-    group.add(ring);
+    addMesh(ring);
     engines.push(new THREE.Vector3(px, 0.24, 2.85 * L));
     // fena
     const fs = d.fin;
@@ -232,7 +247,7 @@ export function buildShipModel(d: ShipDef): ShipModel {
     const fin = new THREE.ExtrudeGeometry(finShape, { depth: 0.06, bevelEnabled: false });
     fin.rotateY(Math.PI / 2);
     fin.translate(px + s * pw * 0.3, 0.45, 0);
-    group.add(new THREE.Mesh(fin, new THREE.MeshLambertMaterial({ color: new THREE.Color(d.stripe2), flatShading: true })));
+    addMesh(new THREE.Mesh(fin, new THREE.MeshLambertMaterial({ color: new THREE.Color(d.stripe2), flatShading: true })));
   }
 
   // cockpit
@@ -250,18 +265,23 @@ export function buildShipModel(d: ShipDef): ShipModel {
     0.4,
     0.05,
   );
-  group.add(new THREE.Mesh(canopy, glass));
+  addMesh(new THREE.Mesh(canopy, glass));
   // lysande kanter på skrovet
   const nose = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1.6), accent);
   nose.position.set(0, 0.43, -1.6);
-  group.add(nose);
+  addMesh(nose);
   // luftintag
   for (const s of [-1, 1]) {
     const intake = new THREE.Mesh(new THREE.BoxGeometry(0.22 * w, 0.1, 0.5), dark);
     intake.position.set(s * 0.36 * w, 0.42, 0.9);
-    group.add(intake);
+    addMesh(intake);
   }
 
+  for (const [mat, list] of buckets) {
+    const merged = mergeGeometries(list)!;
+    group.add(new THREE.Mesh(merged, mat));
+    list.forEach((g) => g.dispose());
+  }
   group.position.y = -0.2;
   const wrap = new THREE.Group();
   wrap.add(group);

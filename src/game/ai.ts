@@ -1,0 +1,125 @@
+import { Track, TRACK_WIDTH } from './track';
+import { Ship, BASE_SPEED } from './ship';
+
+export type Difficulty = 'easy' | 'normal' | 'hard';
+
+/** Basfart (andel av grundfart), gummiband och boostlust per svårighetsgrad. */
+export const DIFFICULTY: Record<Difficulty, { speed: number; rubber: number; boost: number; pads: number }> = {
+  easy: { speed: 0.74, rubber: 0.03, boost: 0.1, pads: 0.25 },
+  normal: { speed: 0.8, rubber: 0.05, boost: 0.3, pads: 0.5 },
+  hard: { speed: 0.88, rubber: 0.06, boost: 0.6, pads: 0.8 },
+};
+
+export interface AiOutput {
+  steer: number;
+  boost: boolean;
+  brake: boolean;
+  scale: number;
+}
+
+const SIDE = TRACK_WIDTH / 2 - 3.5;
+
+/** Datorförare: håller en fil, väjer för skepp framför, tar boostplattor och boostar på raksträckor. */
+export class AiDriver {
+  private lane: number;
+  private laneT = 0;
+  private skill: number;
+  private boostUntil = 0;
+  private clock = 0;
+  private padTarget: number | null = null;
+
+  constructor(private diff: Difficulty, seed: number) {
+    const r = (n: number) => {
+      const x = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    this.lane = (r(1) - 0.5) * 12;
+    this.skill = DIFFICULTY[diff].speed + (r(2) - 0.5) * 0.04;
+    this.laneT = r(3) * 4;
+  }
+
+  setDifficulty(d: Difficulty): void {
+    this.diff = d;
+  }
+
+  update(
+    dt: number,
+    me: Ship,
+    others: ReadonlyArray<Ship>,
+    track: Track,
+    pads: ReadonlyArray<{ s: number; x: number }>,
+    playerS: number,
+  ): AiOutput {
+    this.clock += dt;
+    const cfg = DIFFICULTY[this.diff];
+    const L = track.length;
+
+    // byt fil ibland
+    this.laneT -= dt;
+    if (this.laneT <= 0) {
+      this.laneT = 3 + Math.random() * 5;
+      this.lane = (Math.random() - 0.5) * 14;
+    }
+    let target = this.lane;
+
+    // boostplatta framför?
+    const w = track.wrap(me.s);
+    if (this.padTarget === null) {
+      for (let i = 0; i < pads.length; i++) {
+        let d = pads[i].s - w;
+        if (d < -L / 2) d += L;
+        if (d > L / 2) d -= L;
+        if (d > 20 && d < 140 && Math.random() < cfg.pads * dt * 6) {
+          this.padTarget = pads[i].x;
+          break;
+        }
+      }
+    }
+    if (this.padTarget !== null) {
+      target = this.padTarget;
+      // släpp målet när platsen passerats
+      let released = true;
+      for (const p of pads) {
+        let d = p.s - w;
+        if (d < -L / 2) d += L;
+        if (d > L / 2) d -= L;
+        if (d > -4 && d < 140 && p.x === this.padTarget) released = false;
+      }
+      if (released) this.padTarget = null;
+    }
+
+    // väja för skepp precis framför
+    for (const o of others) {
+      if (o === me) continue;
+      let d = o.s - me.s;
+      d = ((((d + L / 2) % L) + L) % L) - L / 2;
+      if (d > 0 && d < 28 && Math.abs(o.x - me.x) < 4.5) {
+        target = o.x + (o.x > 0 ? -1 : 1) * 5.5;
+        break;
+      }
+    }
+    target = Math.max(-SIDE, Math.min(SIDE, target));
+
+    // styrning: önskad sidohastighet + kompensation för centrifugalkraft
+    const k = track.curvatureAt(me.s + me.speed * 0.25);
+    const cent = (k * me.speed * me.speed * 0.13 * 0.18);
+    const latMax = 17 + me.speed * 0.02;
+    const vxDes = Math.max(-11, Math.min(11, (target - me.x) * 1.3));
+    const steer = Math.max(-1, Math.min(1, (vxDes + cent) / latMax));
+
+    // boost på raksträckor
+    const straight = Math.abs(k) < 0.0035 && Math.abs(track.curvatureAt(me.s + 60)) < 0.0045;
+    let boost = false;
+    if (this.clock < this.boostUntil) boost = me.energy > 0.05 && straight;
+    else if (straight && me.energy > 0.6 && Math.random() < cfg.boost * dt * 0.5) this.boostUntil = this.clock + 1.2 + Math.random();
+
+    // gummiband
+    let ahead = (playerS - me.s) / 450;
+    ahead = Math.max(-1, Math.min(1, ahead));
+    const scale = this.skill + ahead * cfg.rubber * (ahead > 0 ? 1 : 0.7);
+
+    // broms om för snabbt in i kraftig kurva
+    const brake = Math.abs(track.curvatureAt(me.s + 50)) > 0.0095 && me.speed > BASE_SPEED * 1.05;
+    return { steer, boost, brake, scale };
+  }
+}

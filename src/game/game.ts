@@ -3,6 +3,8 @@ import { LAPS } from '../config';
 import { Track } from './track';
 import { World, FOG_COLOR } from './world';
 import { Ship } from './ship';
+import { SHIPS, type ShipDef } from './shipmodels';
+import { AiDriver, type Difficulty } from './ai';
 import { ChaseCam } from './camera';
 import { Streaks } from './fx';
 import { Post } from './post';
@@ -15,7 +17,8 @@ export interface GameEvents {
   go(): void;
   lap(lapNo: number, lapMs: number, isBest: boolean): void;
   lastLap(): void;
-  finish(totalMs: number, laps: number[]): void;
+  finish(totalMs: number, laps: number[], place: number): void;
+  bump(): void;
   hitWall(): void;
   boost(): void;
 }
@@ -26,7 +29,23 @@ export interface Controls {
   brake(): boolean;
 }
 
-const START_S = -70;
+export const FIELD = 8; // spelare + 7 datorstyrda
+const GRID_SLOT_PLAYER = 5;
+
+export interface Racer {
+  ship: Ship;
+  ai: AiDriver;
+}
+
+const LIVERIES: Array<Partial<ShipDef> & { number: string }> = [
+  { base: '#e8eef8', stripe: '#ff3b2e', stripe2: '#16181f', accent: 0xff3b2e, glow: 0xff6a4a, number: '02' },
+  { base: '#ffd23a', stripe: '#16181f', stripe2: '#ff2bd6', accent: 0xffd23a, glow: 0xffd23a, number: '11' },
+  { base: '#3a7bff', stripe: '#e8f0ff', stripe2: '#19e6ff', accent: 0x19e6ff, glow: 0x6ab4ff, number: '19' },
+  { base: '#16181f', stripe: '#b6ff2a', stripe2: '#e8f0ff', accent: 0xb6ff2a, glow: 0xb6ff2a, number: '31' },
+  { base: '#8f4bff', stripe: '#e8f0ff', stripe2: '#ff9a1f', accent: 0xff9a1f, glow: 0xb48bff, number: '44' },
+  { base: '#ff6a00', stripe: '#16181f', stripe2: '#e8f0ff', accent: 0xe8f0ff, glow: 0xff9a40, number: '57' },
+  { base: '#19c9a0', stripe: '#0f2a22', stripe2: '#ffffff', accent: 0xffffff, glow: 0x6affd0, number: '69' },
+];
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
@@ -34,6 +53,10 @@ export class Game {
   readonly track = new Track();
   readonly world: World;
   readonly ship = new Ship();
+  readonly rivals: Racer[] = [];
+  difficulty: Difficulty = 'normal';
+  finalPlace = 0;
+  private bumpCd = 0;
   readonly cam = new ChaseCam();
   private streaks = new Streaks();
   private post: Post;
@@ -89,6 +112,7 @@ export class Game {
 
     this.scene.add(this.ship.group);
     this.scene.add(this.ship.underglow);
+    this.spawnRivals();
     this.scene.add(this.cam.camera);
     this.cam.camera.add(this.streaks.mesh);
 
@@ -119,8 +143,45 @@ export class Game {
     this.cam.camera.updateProjectionMatrix();
   }
 
+  private spawnRivals(): void {
+    LIVERIES.forEach((lv, i) => {
+      const base = SHIPS[(i + 1) % SHIPS.length];
+      const ship = new Ship({ ...base, ...lv } as ShipDef);
+      this.scene.add(ship.group);
+      this.scene.add(ship.underglow);
+      this.rivals.push({ ship, ai: new AiDriver(this.difficulty, i + 1) });
+    });
+  }
+
+  setDifficulty(d: Difficulty): void {
+    this.difficulty = d;
+    this.rivals.forEach((r) => r.ai.setDifficulty(d));
+  }
+
+  /** Startuppställning: två och två, spelaren i bakre halvan. */
+  private placeOnGrid(): void {
+    const order = this.rivals.map((r) => r.ship);
+    let slot = 0;
+    const put = (ship: Ship) => {
+      const row = Math.floor(slot / 2);
+      ship.reset(-62 - row * 10, slot % 2 ? 4.5 : -4.5);
+      slot++;
+    };
+    order.splice(GRID_SLOT_PLAYER, 0, this.ship);
+    order.forEach(put);
+    this.finalPlace = 0;
+  }
+
+  /** Spelarens placering just nu (1 = ledare). */
+  get place(): number {
+    if (this.finalPlace) return this.finalPlace;
+    let p = 1;
+    for (const r of this.rivals) if (r.ship.s > this.ship.s) p++;
+    return p;
+  }
+
   private resetShip(): void {
-    this.ship.reset(START_S);
+    this.placeOnGrid();
     this.clock = 0;
     this.raceStart = this.lapStart = -1;
     this.lapTimes = [];
@@ -152,6 +213,11 @@ export class Game {
     this.state = 'menu';
     this.ship.reset(this.track.length * 0.02);
     this.ship.speed = 100;
+    this.rivals.forEach((r, i) => {
+      r.ship.reset(this.track.length * (0.05 + (i + 1) * 0.11), (i % 2 ? 1 : -1) * 3);
+      r.ship.speed = 120;
+    });
+    this.finalPlace = 0;
     this.cam.snap();
   }
 
@@ -193,6 +259,7 @@ export class Game {
         this.events.go?.();
       }
       ship.update(dt, track, 0, false, this.world.pads, { drive: false });
+      this.updateRivals(dt, false);
     } else if (this.state === 'racing') {
       const prevS = ship.s;
       const r = ship.update(dt, track, this.controls.steer(dt), this.controls.boost(), this.world.pads, { brake: this.controls.brake() });
@@ -203,12 +270,62 @@ export class Game {
       }
       if (r.padHit || r.boostStarted) this.events.boost?.();
       this.checkLines(prevS, dt);
+      this.updateRivals(dt, true);
+      this.collide(dt);
     } else {
       // meny / efter mål: autopilot
       const cruise = this.state === 'finished' ? 95 : 105;
       ship.update(dt, track, ship.autopilotSteer(), false, this.world.pads, { cruise });
+      this.updateRivals(dt, true);
+      this.collide(dt);
     }
     this.render(dt);
+  }
+
+  private updateRivals(dt: number, drive: boolean): void {
+    const all = [this.ship, ...this.rivals.map((r) => r.ship)];
+    for (const r of this.rivals) {
+      if (!drive) {
+        r.ship.update(dt, this.track, 0, false, this.world.pads, { drive: false });
+        continue;
+      }
+      const o = r.ai.update(dt, r.ship, all, this.track, this.world.pads, this.ship.s);
+      r.ship.update(dt, this.track, o.steer, o.boost, this.world.pads, { brake: o.brake, scale: o.scale });
+    }
+  }
+
+  /** Skepp mot skepp: sidoknuff, fartförlust för den som kör på bakifrån. */
+  private collide(dt: number): void {
+    const L = this.track.length;
+    const all = [this.ship, ...this.rivals.map((r) => r.ship)];
+    this.bumpCd = Math.max(0, this.bumpCd - dt);
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const a = all[i];
+        const b = all[j];
+        let ds = a.s - b.s;
+        ds = ((((ds + L / 2) % L) + L) % L) - L / 2; // >0: a framför b
+        if (Math.abs(ds) > 4.4) continue;
+        const dx = a.x - b.x;
+        const W = 3.9;
+        if (Math.abs(dx) > W) continue;
+        const side = dx === 0 ? (i % 2 ? 1 : -1) : Math.sign(dx);
+        const push = (W - Math.abs(dx)) * 0.5;
+        a.x += side * push;
+        b.x -= side * push;
+        const rear = ds >= 0 ? b : a;
+        const front = ds >= 0 ? a : b;
+        a.bump(side * 6, 1);
+        b.bump(-side * 6, 1);
+        rear.speed *= 1 - Math.min(0.6, dt * 4);
+        front.speed += dt * 25;
+        if ((a === this.ship || b === this.ship) && this.bumpCd <= 0) {
+          this.bumpCd = 0.3;
+          this.cam.addShake(0.6);
+          this.events.bump?.();
+        }
+      }
+    }
   }
 
   private checkLines(prevS: number, dt: number): void {
@@ -230,8 +347,11 @@ export class Game {
     const isBest = lapMs < Math.min(this.bestLapMs, ...this.lapTimes.slice(0, -1));
     if (b >= LAPS) {
       this.state = 'finished';
+      let place = 1;
+      for (const r of this.rivals) if (r.ship.s >= LAPS * L) place++;
+      this.finalPlace = place;
       this.events.lap?.(b, lapMs, isBest);
-      this.events.finish?.(tCross - this.raceStart, [...this.lapTimes]);
+      this.events.finish?.(tCross - this.raceStart, [...this.lapTimes], place);
     } else {
       this.events.lap?.(b, lapMs, isBest);
       if (b === LAPS - 1) this.events.lastLap?.();
@@ -250,6 +370,7 @@ export class Game {
 
   private render(dt: number): void {
     const f = this.ship.place(this.track);
+    for (const r of this.rivals) r.ship.place(this.track);
     this.cam.update(dt, this.ship, this.track, f, this.state === 'menu' || this.state === 'finished');
     this.streaks.update(dt, this.ship.speed, this.ship.boostK);
     this.world.update(dt, this.cam.camera.position);
