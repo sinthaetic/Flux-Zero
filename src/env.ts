@@ -1,0 +1,26 @@
+const ua = navigator.userAgent;
+
+export const isIOS =
+  /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const isAndroid = /Android/i.test(ua);
+export const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+export const isStandalone =
+  matchMedia('(display-mode: standalone)').matches ||
+  matchMedia('(display-mode: fullscreen)').matches ||
+  (navigator as unknown as { standalone?: boolean }).standalone === true;
+
+/** Känner igen inbyggda webbläsare (Instagram, Snapchat, Facebook, TikTok …). */
+export function detectInAppBrowser(): string | null {
+  const m = ua.match(/Instagram|FBAN|FBAV|FB_IAB|Snapchat|TikTok|musical_ly|BytedanceWebview|LinkedInApp|Pinterest|Twitter|\bLine\//i);
+  if (m) return m[0];
+  if (/; wv\)/.test(ua)) return 'webview';
+  return null;
+}
+
+/** Skärmvinkel 0/90/180/270 (hanterar äldre iOS). */
+export function screenAngle(): number {
+  const a = screen.orientation?.angle;
+  if (typeof a === 'number') return a;
+  const w = (window as unknown as { orientation?: number }).orientation;
+  return typeof w === 'number' ? (w + 360) % 360 : 0;
+}

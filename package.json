@@ -1,0 +1,26 @@
+{
+  "name": "flux-zero",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "FLUX ZERO – mobil anti-gravitationsracer (Vite + Three.js)",
+  "scripts": {
+    "dev": "vite --host",
+    "dev:https": "HTTPS=1 vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host --port 4173",
+    "typecheck": "tsc --noEmit",
+    "assets": "node scripts/make-assets.mjs"
+  },
+  "dependencies": {
+    "@fontsource/orbitron": "^5.3.1",
+    "@fontsource/rajdhani": "^5.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
