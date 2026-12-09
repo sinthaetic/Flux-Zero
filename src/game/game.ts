@@ -22,6 +22,8 @@ export interface GameEvents {
   bump(): void;
   knockout(): void;
   respawn(): void;
+  land(): void;
+  fell(): void;
   hitWall(): void;
   boost(): void;
 }
@@ -368,6 +370,14 @@ export class Game {
         this.events.knockout?.();
       }
       if (r.respawned) this.events.respawn?.();
+      if (r.landed) {
+        this.cam.addShake(0.8);
+        this.events.land?.();
+      }
+      if (r.fell) {
+        this.cam.addShake(1);
+        this.events.fell?.();
+      }
       this.checkLines(prevS, dt);
       this.updateRivals(dt, true);
       this.collide(dt);

@@ -349,6 +349,12 @@ export class World {
     const idx: number[] = [];
     const widx: number[] = [];
     const rt = (i: number) => i * 3;
+    const gapQuad = (i: number): boolean => track.gaps.some((g) => i >= Math.ceil(g.s0 / track.ds) && i < Math.floor(g.s1 / track.ds));
+    /** −1: vänster halva saknas, +1: höger halva saknas, 0: hel. */
+    const holeQuad = (i: number): number => {
+      for (const h of track.holes) if (i >= Math.ceil(h.s0 / track.ds) && i < Math.floor(h.s1 / track.ds)) return h.side;
+      return 0;
+    };
     const SEG = n; // sluten slinga: sista segmentet binder ihop med första
     for (let i = 0; i <= SEG; i++) {
       const k = i % n;
@@ -357,18 +363,24 @@ export class World {
       const ux = track.up[rt(k)], uy = track.up[rt(k) + 1], uz = track.up[rt(k) + 2];
       const lx = px - rx * HALF, ly = py - ry * HALF, lz = pz - rz * HALF;
       const qx = px + rx * HALF, qy = py + ry * HALF, qz = pz + rz * HALF;
-      roadPos.push(lx, ly, lz, qx, qy, qz);
+      roadPos.push(lx, ly, lz, px, py, pz, qx, qy, qz);
       const v = (i * track.ds) / (TRACK_WIDTH * 1.0);
-      roadUv.push(0, v, 1, v);
+      roadUv.push(0, v, 0.5, v, 1, v);
       // väggar: [nederkant, överkant] per sida
       wallL.push(lx, ly, lz, lx + ux * WALL_H, ly + uy * WALL_H, lz + uz * WALL_H);
       wallR.push(qx, qy, qz, qx + ux * WALL_H, qy + uy * WALL_H, qz + uz * WALL_H);
       const wv = (i * track.ds) / 10;
       wallUv.push(wv, 0, wv, 1);
       if (i < SEG) {
-        const a = i * 2;
-        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-        widx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        const a = i * 3;
+        const inGap = gapQuad(i);
+        const hs = holeQuad(i);
+        if (!inGap) {
+          if (hs !== -1) idx.push(a, a + 1, a + 3, a + 1, a + 4, a + 3); // vänster halva
+          if (hs !== 1) idx.push(a + 1, a + 2, a + 4, a + 2, a + 5, a + 4); // höger halva
+          const w = i * 2;
+          widx.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
+        }
       }
     }
     const roadGeo = new THREE.BufferGeometry();
@@ -459,8 +471,12 @@ export class World {
       polygonOffsetFactor: -3,
     });
     const padGeo = new THREE.PlaneGeometry(8, 16);
-    for (const [frac, x] of PAD_SPEC) {
-      const s = frac * L;
+    const blocked = (s: number): boolean =>
+      track.gaps.some((g) => s > g.s0 - 40 && s < g.s1 + 40) || track.holes.some((h) => s > h.s0 - 30 && s < h.s1 + 20);
+    const padList: Array<[number, number]> = PAD_SPEC.map(([fr, x]) => [fr * L, x] as [number, number]).filter(([s]) => !blocked(s));
+    // boostplattor strax före varje hopp (fart för att klara gapet)
+    for (const gp of track.gaps) padList.push([gp.s0 - 95, 0], [gp.s0 - 150, -6], [gp.s0 - 150, 6]);
+    for (const [s, x] of padList) {
       this.pads.push({ s, x });
       track.frameAt(s, f);
       const mesh = new THREE.Mesh(padGeo, padMat);
@@ -469,6 +485,36 @@ export class World {
         .makeBasis(f.right, f.tan, f.up)
         .setPosition(f.pos.clone().addScaledVector(f.right, x).addScaledVector(f.up, 0.08));
       g.add(mesh);
+    }
+
+    // --- varningsmarkörer: hoppkanter och hål ---
+    const stripMat = new THREE.MeshBasicMaterial({ color: day ? 0xffb020 : 0xff9a1f, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    const addStrip = (s: number, cx: number, w: number, d: number) => {
+      track.frameAt(s, f);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), stripMat);
+      m.matrixAutoUpdate = false;
+      m.matrix.makeBasis(f.right, f.tan, f.up).setPosition(f.pos.clone().addScaledVector(f.right, cx).addScaledVector(f.up, 0.1));
+      g.add(m);
+    };
+    for (const gp of track.gaps) {
+      for (const s of [gp.s0 - 1, gp.s1 + 1]) {
+        addStrip(s, 0, TRACK_WIDTH, 1.6);
+        track.frameAt(s, f);
+        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: day ? 0xffb020 : 0xff9a1f }));
+        gate.matrixAutoUpdate = false;
+        gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
+        g.add(gate);
+      }
+    }
+    for (const h of track.holes) {
+      addStrip(h.s0 - 2, (-h.side * HALF) / 2 * -1, HALF, 2.2); // varning över halvan som försvinner
+      const len = h.s1 - h.s0;
+      const mid = (h.s0 + h.s1) / 2;
+      track.frameAt(mid, f);
+      const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.7, len), stripMat);
+      edge.matrixAutoUpdate = false;
+      edge.matrix.makeBasis(f.right, f.tan, f.up).setPosition(f.pos.clone().addScaledVector(f.up, 0.1));
+      g.add(edge);
     }
 
     // --- svängpilar på ytterväggen ---

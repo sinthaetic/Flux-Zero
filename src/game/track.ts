@@ -16,6 +16,22 @@ export interface TrackDef {
   control: Array<[number, number, number]>;
   /** Tunnel: index i control för första/sista punkten inuti. */
   tunnel?: [number, number];
+  /** Hopp: vägen saknas mellan control[a] och control[b] – skeppet flyger över. */
+  jumps?: Array<[number, number]>;
+  /** Hål: halva vägbredden saknas (side −1 = vänster, +1 = höger) mellan control[a] och control[b]. */
+  holes?: Array<[number, number, -1 | 1]>;
+}
+
+export interface Gap {
+  s0: number;
+  s1: number;
+  /** Bågens toppunkt (höjd över vägen). */
+  H: number;
+}
+export interface Hole {
+  s0: number;
+  s1: number;
+  side: -1 | 1;
 }
 
 export interface Frame {
@@ -44,6 +60,8 @@ export class Track {
 
   /** Tunnelns sträcka [s0, s1] i bandistans, om banan har någon. */
   tunnel: [number, number] | null = null;
+  readonly gaps: Gap[] = [];
+  readonly holes: Hole[] = [];
 
   constructor(readonly def: TrackDef) {
     const n = this.n;
@@ -56,20 +74,37 @@ export class Track {
     this.length = curve.getLength();
     this.ds = this.length / n;
     const pts = curve.getSpacedPoints(n);
-    if (def.tunnel) {
-      // närmaste samplingspunkt till tunnelns start/slut-kontrollpunkter
-      const nearest = (ci: number) => {
-        const c = def.control[ci];
-        let best = 0;
-        let bd = Infinity;
-        for (let i = 0; i < n; i++) {
-          const dx = pts[i].x - c[0] * def.scale, dy = pts[i].y - c[1] * def.scale, dz = pts[i].z - c[2] * def.scale;
-          const d = dx * dx + dy * dy + dz * dz;
-          if (d < bd) { bd = d; best = i; }
-        }
-        return best * this.ds;
-      };
-      this.tunnel = [nearest(def.tunnel[0]), nearest(def.tunnel[1])];
+    // närmaste samplingspunkt till en kontrollpunkt (för tunnel/hopp/hål)
+    const nearest = (ci: number) => {
+      const c = def.control[ci];
+      let best = 0;
+      let bd = Infinity;
+      for (let i = 0; i < n; i++) {
+        const dx = pts[i].x - c[0] * def.scale, dy = pts[i].y - c[1] * def.scale, dz = pts[i].z - c[2] * def.scale;
+        const d = dx * dx + dy * dy + dz * dz;
+        if (d < bd) { bd = d; best = i; }
+      }
+      return best * this.ds;
+    };
+    if (def.tunnel) this.tunnel = [nearest(def.tunnel[0]), nearest(def.tunnel[1])];
+    for (const [a, b] of def.jumps ?? []) {
+      const s0 = nearest(a), s1 = nearest(b);
+      this.gaps.push({ s0, s1, H: Math.max(5, (s1 - s0) * 0.09) });
+    }
+    for (const [a, b, side] of def.holes ?? []) this.holes.push({ s0: nearest(a), s1: nearest(b), side });
+    // ramper: vägen stiger mot hoppets kant och landningen sänks ned igen
+    const RAMP = 60;
+    const RAMP_H = 6;
+    const smooth = (u: number) => u * u * (3 - 2 * u);
+    for (const gp of this.gaps) {
+      for (let i = 0; i < n; i++) {
+        const s = i * this.ds;
+        let off = 0;
+        if (s >= gp.s0 - RAMP && s < gp.s0) off = RAMP_H * smooth((s - (gp.s0 - RAMP)) / RAMP);
+        else if (s >= gp.s0 && s <= gp.s1) off = RAMP_H;
+        else if (s > gp.s1 && s < gp.s1 + RAMP) off = RAMP_H * (1 - smooth((s - gp.s1) / RAMP));
+        if (off) pts[i].y += off;
+      }
     }
 
     this.pos = new Float32Array(n * 3);
@@ -122,6 +157,37 @@ export class Track {
       this.up.set([nu.x, nu.y, nu.z], i * 3);
       this.right.set([nr.x, nr.y, nr.z], i * 3);
     }
+  }
+
+  /** Om s ligger över ett hopp: andel u (0..1) och bågens höjd H. */
+  gapAt(s: number): { u: number; H: number; s0: number; len: number } | null {
+    const w = this.wrap(s);
+    for (const g of this.gaps) if (w >= g.s0 && w <= g.s1) return { u: (w - g.s0) / (g.s1 - g.s0), H: g.H, s0: g.s0, len: g.s1 - g.s0 };
+    return null;
+  }
+  /** Hopp inom `dist` framför s (för AI). */
+  gapAhead(s: number, dist: number): Gap | null {
+    const w = this.wrap(s);
+    for (const g of this.gaps) {
+      let d = g.s0 - w;
+      if (d < -this.length / 2) d += this.length;
+      if (d > -30 && d < dist) return g;
+    }
+    return null;
+  }
+  holeAt(s: number, x: number): Hole | null {
+    const w = this.wrap(s);
+    for (const h of this.holes) if (w >= h.s0 && w <= h.s1 && x * h.side > 1.2) return h;
+    return null;
+  }
+  holeAhead(s: number, dist: number): Hole | null {
+    const w = this.wrap(s);
+    for (const h of this.holes) {
+      let d = h.s0 - w;
+      if (d < -this.length / 2) d += this.length;
+      if ((d > -10 && d < dist) || (w >= h.s0 && w <= h.s1)) return h;
+    }
+    return null;
   }
 
   wrap(s: number): number {

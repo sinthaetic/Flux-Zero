@@ -61,9 +61,9 @@ export class ChaseCam {
       this.lookLat += (lookLatT - this.lookLat) * k(8);
     }
     track.frameAt(ship.s - this.back, this.f);
-    this.pos.copy(this.f.pos).addScaledVector(this.f.right, this.lat).addScaledVector(this.f.up, this.height);
+    this.pos.copy(this.f.pos).addScaledVector(this.f.right, this.lat).addScaledVector(this.f.up, this.height + ship.airH * 0.55);
     track.frameAt(ship.s + 18, this.f2);
-    this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5);
+    this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5 + ship.airH * 0.8);
 
     const cam = this.camera;
     cam.position.copy(this.pos);

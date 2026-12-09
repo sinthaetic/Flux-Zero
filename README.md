@@ -54,6 +54,7 @@ scripts/make-assets.mjs  Genererar platshållarikoner + og-bild
 - Banor är data i `src/game/tracks.ts` (kontrollpunkter, skala, tema `night`/`day`, ev. tunnel). Solkusten ritas med en liten "sköldpadda" (rakor, högersvängar, vänstersvängar med höjdändring). Lägg till en bana = lägg till en post i `TRACKS` + strängar i `strings.ts`.
 - Topplista och bästa varv är per bana (första banan behåller de gamla nycklarna). För Supabase: lägg till kolumnen `track text` i `scores` för banor utöver den första.
 - Skepp och deras värden (1–10: topfart, acceleration, styrning, skrov) finns i `src/game/shipmodels.ts`. Värdena styr fysiken i `ship.ts` (fart, grepp, vikt/knuffar).
+- Hopp och hål: `jump()`/`hole()` i turtle-bygget. Hopp = vägen saknas, skeppet flyger över i en båge (kräver minst ~325 km/h, annars faller det); boostplattor läggs automatiskt före varje hopp. Hål = halva vägbredden saknas; hamnar du över den faller du och återkommer före hålet.
 - Krockar: sidoknuffar efter vikt. En hård knuff mot kanten flyger skeppet ur banan; det dyker upp igen efter ca 1,5 s med skydd och blinkande ljusstråle.
 
 ## Musik

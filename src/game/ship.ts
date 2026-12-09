@@ -10,6 +10,8 @@ const LIMIT = TRACK_WIDTH / 2 - 1.7;
 const HOVER = 1.1;
 const KO_TIME = 1.5;
 const KICK_DECAY = 2.6;
+/** Minsta fart för att klara ett hopp. */
+export const GAP_MIN = 90;
 
 function glowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -30,6 +32,8 @@ export interface ShipUpdate {
   boostStarted: boolean;
   knockedOut: boolean;
   respawned: boolean;
+  landed: boolean;
+  fell: boolean;
 }
 
 export class Ship {
@@ -54,6 +58,14 @@ export class Ship {
   invuln = 0;
   spawnFx = 0;
   contactCd = 0;
+  /** Höjd över vägen under hopp. */
+  airH = 0;
+  airSlope = 0;
+  inGap = false;
+  private koFall = false;
+  lastFall: { s: number; x: number; speed: number } | null = null;
+  private respawnS = 0;
+  private respawnX = 0;
   private flames: THREE.Mesh[] = [];
   private flameGlow: THREE.Sprite[] = [];
   private baseGlow = 0x19e6ff;
@@ -172,6 +184,10 @@ export class Ship {
     this.invuln = 0;
     this.spawnFx = 0;
     this.contactCd = 0;
+    this.airH = 0;
+    this.airSlope = 0;
+    this.inGap = false;
+    this.koFall = false;
     this.group.visible = true;
     this.underglow.visible = true;
   }
@@ -181,6 +197,20 @@ export class Ship {
     this.kick += sideImpulse;
     this.speed *= speedMul;
     this.hitFlash = Math.max(this.hitFlash, 0.6);
+  }
+
+  /** Föll ned i ett hål/gap: återkommer vid givet läge. */
+  private fall(back: number, x: number): void {
+    this.lastFall = { s: this.s, x: this.x, speed: this.speed };
+    this.koT = KO_TIME * 0.85;
+    this.koFall = true;
+    this.respawnS = this.s - back;
+    this.respawnX = x;
+    this.boosting = false;
+    this.padBoost = 0;
+    this.hitFlash = 1;
+    this.inGap = false;
+    this.airH = 0;
   }
 
   /** Prejad ur banan: flyger över kanten en stund och dyker sedan upp igen. */
@@ -205,15 +235,15 @@ export class Ship {
     pads: ReadonlyArray<{ s: number; x: number }>,
     opts: { cruise?: number; drive?: boolean; brake?: boolean; scale?: number } = {},
   ): ShipUpdate {
-    const res: ShipUpdate = { hitWall: false, padHit: false, boostStarted: false, knockedOut: false, respawned: false };
+    const res: ShipUpdate = { hitWall: false, padHit: false, boostStarted: false, knockedOut: false, respawned: false, landed: false, fell: false };
     this.t += dt;
     this.invuln = Math.max(0, this.invuln - dt);
     this.spawnFx = Math.max(0, this.spawnFx - dt);
     this.contactCd = Math.max(0, this.contactCd - dt);
     if (this.koT > 0) {
       this.koT -= dt;
-      this.x += this.koSide * 13 * Math.max(0, this.koT / KO_TIME) * dt;
-      this.speed *= Math.exp(-dt * 2);
+      if (!this.koFall) this.x += this.koSide * 13 * Math.max(0, this.koT / KO_TIME) * dt;
+      this.speed *= Math.exp(-dt * (this.koFall ? 1 : 2));
       this.s += this.speed * dt;
       this.boostK *= Math.exp(-dt * 4);
       if (this.koT <= 0) {
@@ -222,6 +252,12 @@ export class Ship {
         this.vx = 0;
         this.kick = 0;
         this.speed = Math.max(this.speed, BASE_SPEED * 0.55);
+        if (this.koFall) {
+          this.koFall = false;
+          this.s = this.respawnS;
+          this.x = this.respawnX;
+          this.speed = BASE_SPEED * 0.9;
+        }
         this.invuln = 2.2;
         this.spawnFx = 1;
         this.hitFlash = 0;
@@ -253,6 +289,7 @@ export class Ship {
     if (!drive && !opts.cruise) this.speed = 0;
 
     // sidled
+    if (this.inGap) steerIn *= 0.2; // lite styrning i luften
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
     const grip = braking ? 1.35 : 1; // broms ger bättre grepp i kurvor
     const latMax = (17 + this.speed * 0.02) * grip * this.handlingK;
@@ -262,7 +299,8 @@ export class Ship {
     this.kick *= Math.exp(-dt * KICK_DECAY);
     this.hitCd = Math.max(0, this.hitCd - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt * 2.5);
-    if (Math.abs(this.x) > LIMIT) {
+    if (this.inGap && Math.abs(this.x) > LIMIT) this.x = Math.sign(this.x) * LIMIT;
+    if (!this.inGap && Math.abs(this.x) > LIMIT) {
       const side = Math.sign(this.x);
       this.x = side * LIMIT;
       const kickOut = this.kick * side;
@@ -286,6 +324,35 @@ export class Ship {
 
     const prevS = this.s;
     this.s += this.speed * dt;
+
+    // hopp (luftfärd) och hål
+    if (drive) {
+      const gap = track.gapAt(this.s);
+      if (gap) {
+        if (!this.inGap) {
+          this.inGap = true;
+          if (this.speed < GAP_MIN) {
+            this.fall(track.wrap(this.s) - (gap.s0 - 30), 0);
+            res.fell = true;
+            return res;
+          }
+        }
+        this.airH = 4 * gap.H * gap.u * (1 - gap.u);
+        this.airSlope = (4 * gap.H * (1 - 2 * gap.u)) / gap.len;
+      } else if (this.inGap) {
+        this.inGap = false;
+        this.airH = 0;
+        this.airSlope = 0;
+        res.landed = true;
+      } else {
+        const hole = track.holeAt(this.s, this.x);
+        if (hole) {
+          this.fall(track.wrap(this.s) - (hole.s0 - 35), -hole.side * 5);
+          res.fell = true;
+          return res;
+        }
+      }
+    }
 
     // boostplattor
     if (this.padCd <= 0 && drive) {
@@ -317,23 +384,24 @@ export class Ship {
     let ko = 0;
     if (this.koT > 0) {
       ko = 1 - this.koT / KO_TIME;
-      lift = Math.sin(Math.PI * Math.min(1, ko * 1.15)) * 7;
+      lift = this.koFall ? -ko * ko * 90 : Math.sin(Math.PI * Math.min(1, ko * 1.15)) * 7;
       this.tmp.addScaledVector(f.up, lift);
     }
+    if (this.airH > 0) this.tmp.addScaledVector(f.up, this.airH);
     this.group.position.copy(this.tmp);
     this.m.makeBasis(f.right, f.up, this.tmp2.copy(f.tan).negate());
     this.q.setFromRotationMatrix(this.m);
     const yaw = -Math.atan2(this.vx, Math.max(40, this.speed)) * 1.6;
     const roll = -this.steerSm * 0.5 - k * 9 * (this.speed / BASE_SPEED) + Math.sin(this.t * 1.7) * 0.035 + this.hitFlash * Math.sin(this.t * 60) * 0.12;
-    const pitch = -this.boostK * 0.06 + Math.sin(this.t * 2.1 + 1) * 0.015;
+    const pitch = -this.boostK * 0.06 + Math.sin(this.t * 2.1 + 1) * 0.015 + (this.inGap ? Math.atan(this.airSlope) : 0);
     this.qa.setFromEuler(this.euler.set(pitch, yaw, roll, 'YXZ'));
-    if (ko > 0) this.qa.premultiply(new THREE.Quaternion().setFromAxisAngle(f.tan, -this.koSide * ko * 9)); // trillar
+    if (ko > 0) this.qa.premultiply(new THREE.Quaternion().setFromAxisAngle(f.tan, this.koFall ? ko * 2 : -this.koSide * ko * 9)); // trillar
     this.q.multiply(this.qa);
     this.group.quaternion.copy(this.q);
     // blink efter återkomst + ljusstråle
     const blink = this.invuln > 0 ? Math.floor(this.t * 16) % 2 === 0 : true;
     this.group.visible = blink;
-    this.underglow.visible = blink && this.koT <= 0;
+    this.underglow.visible = blink && this.koT <= 0 && !this.inGap;
     const bm = this.beam.material as THREE.MeshBasicMaterial;
     this.beam.visible = this.spawnFx > 0;
     if (this.beam.visible) {

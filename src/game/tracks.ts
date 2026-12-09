@@ -2,25 +2,6 @@ import type { TrackDef } from './track';
 
 type P = [number, number, number];
 
-const NEON_CONTROL: P[] = [
-  [0, 0, 0],
-  [300, 4, -20],
-  [650, 14, 0],
-  [900, 30, 150],
-  [950, 45, 450],
-  [750, 55, 650],
-  [450, 35, 600],
-  [350, 20, 800],
-  [500, 40, 1050],
-  [250, 60, 1250],
-  [-150, 40, 1150],
-  [-300, 15, 850],
-  [-250, 0, 550],
-  [-500, -10, 350],
-  [-450, -8, 50],
-  [-250, -4, -100],
-];
-
 /** Enkel "sköldpadda" för att rita banor: rakor, högersvängar (r) och vänstersvängar (l) med höjdändring. */
 function turtle() {
   const pts: P[] = [[0, 0, 0]];
@@ -57,6 +38,18 @@ function turtle() {
       marks[name] = pts.length - 1;
       return api;
     },
+    /** Hopp: vägen saknas över `len` enheter. */
+    jump(len: number, name: string) {
+      api.mark(name + 'a');
+      api.fwd(len);
+      return api.mark(name + 'b');
+    },
+    /** Hål: halva vägen saknas över `len` enheter. */
+    hole(len: number, name: string) {
+      api.mark(name + 'a');
+      api.fwd(len);
+      return api.mark(name + 'b');
+    },
     end() {
       return { pts, marks, x, y, z, th };
     },
@@ -64,40 +57,103 @@ function turtle() {
   return api;
 }
 
-function sunControl(): { control: P[]; tunnel: [number, number] } {
+type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]> };
+
+/** Neonstaden: tekniskt stadskvarter – hopp, hål, esser, kikaner och två hårnålar. */
+function neonControl(): Built {
+  const t = turtle();
+  t.fwd(500)
+    .jump(75, 'j1')
+    .fwd(120)
+    .turn(-1, 50, 150)
+    .turn(1, 50, 150)
+    .fwd(60)
+    .turn(1, 40, 130)
+    .turn(-1, 40, 130)
+    .turn(-1, 90, 85, 8)
+    .fwd(100)
+    .hole(150, 'h1')
+    .fwd(40, 10)
+    .turn(1, 45, 60)
+    .turn(-1, 90, 60)
+    .turn(1, 45, 60)
+    .fwd(180, 25)
+    .jump(80, 'j2')
+    .fwd(120, -20)
+    .turn(-1, 90, 70)
+    .fwd(300)
+    .turn(-1, 180, 42, -5)
+    .fwd(100, -5)
+    .turn(1, 180, 42, -5)
+    .fwd(877, 12)
+    .turn(-1, 90, 80)
+    .fwd(90)
+    .hole(140, 'h2')
+    .fwd(40)
+    .turn(1, 60, 90)
+    .turn(-1, 60, 90)
+    .fwd(287, -20)
+    .turn(-1, 90, 80);
+  const r = t.end();
+  const m = r.marks;
+  return {
+    control: r.pts.slice(0, -1),
+    jumps: [[m.j1a, m.j1b], [m.j2a, m.j2b]],
+    holes: [[m.h1a, m.h1b, 1], [m.h2a, m.h2b, -1]],
+  };
+}
+
+/** Solkusten: lång rak, backar, hårnålar, tunnel, hopp och hål. */
+function sunControl(): Built {
   const t = turtle();
   t.fwd(300)
-    .fwd(400, 10)
-    .turn(1, 90, 120, 5) // snabb högerkurva
+    .fwd(250, 6)
+    .jump(75, 'j1')
+    .fwd(90, 4)
+    .turn(1, 90, 120, 5)
     .fwd(150, 10)
-    .fwd(120, 40) // backar
+    .fwd(120, 40)
     .fwd(100, -35)
     .fwd(120, 55)
     .fwd(100, -20)
-    .turn(1, 90, 70, 0)
-    .fwd(250)
-    .turn(1, 180, 42, -10) // hårnål 1
+    .turn(1, 90, 70)
+    .fwd(80)
+    .turn(-1, 40, 60)
+    .turn(1, 80, 60)
+    .turn(-1, 40, 60)
+    .fwd(90)
+    .turn(1, 180, 42, -10)
     .fwd(260, -10)
-    .turn(-1, 180, 42, -5) // hårnål 2
+    .turn(-1, 180, 42, -5)
     .fwd(160, -5)
     .mark('tin')
-    .fwd(540, -8)
+    .fwd(451, -8)
     .mark('tout')
-    .fwd(200, -2)
+    .fwd(60)
+    .hole(130, 'h1')
+    .fwd(40, -2)
     .turn(1, 90, 100, -5)
-    .fwd(412, -15)
+    .fwd(120, -5)
+    .jump(80, 'j2')
+    .fwd(212, -10)
     .turn(1, 90, 100, -5)
-    .fwd(140, 0);
+    .fwd(140);
   const r = t.end();
-  const pts = r.pts.slice(0, -1); // sista punkten = startpunkten igen
-  return { control: pts, tunnel: [r.marks.tin, r.marks.tout] };
+  const m = r.marks;
+  return {
+    control: r.pts.slice(0, -1),
+    tunnel: [m.tin, m.tout],
+    jumps: [[m.j1a, m.j1b], [m.j2a, m.j2b]],
+    holes: [[m.h1a, m.h1b, -1]],
+  };
 }
 
+const NEON = neonControl();
 const SUN = sunControl();
 
 export const TRACKS: TrackDef[] = [
-  { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON_CONTROL },
-  { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel },
+  { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes },
+  { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes },
 ];
 
 export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

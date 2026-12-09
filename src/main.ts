@@ -293,6 +293,11 @@ game.events = {
     audio.hitSfx();
     ui.banner(t('knockedOut'), 'hot');
   },
+  land: () => audio.hitSfx(),
+  fell: () => {
+    audio.hitSfx();
+    ui.banner(t('fellOff'), 'hot');
+  },
   respawn: () => {
     audio.boostSfx();
     ui.banner(t('respawn'));

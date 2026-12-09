@@ -115,6 +115,9 @@ export class AiDriver {
     }
     if (this.clock < this.ramUntil) target = this.ramX;
     target = Math.max(-SIDE - 2, Math.min(SIDE + 2, target));
+    // hål i vägen: håll dig på hela halvan
+    const hole = track.holeAhead(me.s, 220);
+    if (hole) target = -hole.side * 6.5;
 
     // styrning: önskad sidohastighet + kompensation för centrifugalkraft
     const k = track.curvatureAt(me.s + me.speed * 0.25);
@@ -135,7 +138,7 @@ export class AiDriver {
     const scale = this.skill + ahead * cfg.rubber * (ahead > 0 ? 1 : 0.7);
 
     // broms om för snabbt in i kraftig kurva
-    const brake = Math.abs(track.curvatureAt(me.s + 50)) > 0.0095 && me.speed > BASE_SPEED * 1.05;
+    const brake = Math.abs(track.curvatureAt(me.s + 50)) > 0.0095 && me.speed > BASE_SPEED * 1.05 && !track.gapAhead(me.s, 260) && !me.inGap;
     return { steer, boost, brake, scale };
   }
 }
