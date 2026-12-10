@@ -854,6 +854,7 @@ export class World {
         }
       });
       const body = new THREE.MeshBasicMaterial({ map: tex });
+      const railMat = new THREE.MeshBasicMaterial({ color: 0xff3b2e, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
       const glow = new THREE.MeshBasicMaterial({ color: 0xff2b3a });
       const geoB = new THREE.BoxGeometry(5, 2.4, 1.4);
       const geoT = new THREE.BoxGeometry(5.2, 0.35, 1.6);
@@ -868,6 +869,16 @@ export class World {
         grp.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos.clone().addScaledVector(f.right, br.x).addScaledVector(f.up, 1.3));
         grp.scale.x = br.w / 5;
         grp.userData.r = br.r;
+        if (br.amp) {
+          // glödande räls som visar blockets räckvidd
+          const span = br.amp * 2 + br.w;
+          const rail = new THREE.Mesh(new THREE.PlaneGeometry(span, 1.1), railMat);
+          rail.matrixAutoUpdate = false;
+          rail.matrix.makeBasis(f.right, f.tan.clone().negate(), f.up).setPosition(f.pos.clone().addScaledVector(f.up, 0.1));
+          rail.userData.r = br.r;
+          g.add(rail);
+          this.barrierMeshes.push(rail as unknown as THREE.Group);
+        }
         if (br.amp) {
           grp.userData.br = br;
           grp.userData.fr = { pos: f.pos.clone(), right: f.right.clone(), up: f.up.clone(), tan: f.tan.clone() };

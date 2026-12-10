@@ -6,6 +6,7 @@ import { Track, type TrackDef } from '../game/track';
 import type { ItemId } from '../game/items';
 import { fmtTime } from '../data/format';
 import type { ScoreEntry } from '../data/leaderboard';
+import { Minimap } from './minimap';
 import { isAndroid, isIOS } from '../env';
 
 export interface Actions {
@@ -159,6 +160,7 @@ export class UI {
       <button class="brake-btn" data-f="brake"><span>${t('brake')}</span></button>
       <button class="item-btn" data-f="item" disabled><i data-f="itemIco"></i><span data-f="itemName">${t('item')}</span></button>
       <button class="boost-btn" data-f="boost" style="--p:100"><span>${t('boost')}</span></button>`;
+    this.hud.append(this.minimap.canvas);
     this.fields = {};
     this.hud.querySelectorAll<HTMLElement>('[data-f]').forEach((e) => (this.fields[e.dataset.f!] = e));
     this.boostBtn = this.fields.boost as HTMLButtonElement;
@@ -192,6 +194,7 @@ export class UI {
       this.fields[k].textContent = v;
     }
   }
+  readonly minimap = new Minimap();
   updateHud(d: { lap: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number; item: ItemId | null }): void {
     const itemKey = d.item ?? '';
     if (this.cache.item !== itemKey) {

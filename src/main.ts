@@ -374,6 +374,7 @@ game.onFrame = () => {
   }
   if (!active) return;
   const best = Math.min(bestLapMs, ...game.lapTimes);
+  ui.minimap.update(game.track, s, game.rivals.map((r) => r.ship));
   ui.updateHud({
     lap: game.lapNumber,
     total: game.totalMs,

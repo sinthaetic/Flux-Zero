@@ -69,6 +69,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .hud-tc .sub { color: var(--muted); font-size: 0.85em; letter-spacing: 0.1em; text-transform: uppercase; }
 .hud-tc .sub i { font: normal 700 1em var(--display); color: var(--lime); }
 .hud-pause { position: absolute; right: calc(var(--pad) + var(--sar)); top: calc(var(--pad) + var(--sat)); pointer-events: auto; }
+.minimap { position: absolute; right: calc(var(--pad) + var(--sar)); top: calc(var(--pad) + var(--sat) + 52px); width: clamp(84px, 22vh, 124px); height: clamp(84px, 22vh, 124px); filter: drop-shadow(0 0 8px rgba(25, 230, 255, 0.5)); pointer-events: none; }
 .hud-speed { position: absolute; left: 50%; bottom: calc(var(--pad) + var(--sab)); transform: translateX(-50%); text-align: center; width: min(46vw, 20em); }
 .spd { display: flex; align-items: baseline; justify-content: center; gap: 0.4em; text-shadow: 0 0 18px rgba(25, 230, 255, 0.8); }
 .spd b { font: 900 2.7em/1 var(--display); font-variant-numeric: tabular-nums; }
