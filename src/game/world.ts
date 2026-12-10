@@ -447,9 +447,35 @@ function checkerTexture(): THREE.CanvasTexture {
   });
 }
 
-function skyTexture(cy = false, mc = false): THREE.CanvasTexture {
+function skyTexture(cy = false, mc = false, wt = false, ic = false): THREE.CanvasTexture {
   return canvasTex(8, 512, (g) => {
     const grad = g.createLinearGradient(0, 0, 0, 512);
+    if (wt) {
+      grad.addColorStop(0, '#010a14');
+      grad.addColorStop(0.35, '#03243a');
+      grad.addColorStop(0.46, '#0a6a86');
+      grad.addColorStop(0.495, '#2affd0');
+      grad.addColorStop(0.5, '#c8fff4');
+      grad.addColorStop(0.505, '#04283a');
+      grad.addColorStop(0.6, '#021a28');
+      grad.addColorStop(1, '#010a12');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 8, 512);
+      return;
+    }
+    if (ic) {
+      grad.addColorStop(0, '#040a1e');
+      grad.addColorStop(0.3, '#0c2a4e');
+      grad.addColorStop(0.44, '#2a7a9a');
+      grad.addColorStop(0.495, '#9ee8ff');
+      grad.addColorStop(0.5, '#f0fbff');
+      grad.addColorStop(0.505, '#16305a');
+      grad.addColorStop(0.6, '#0a1a38');
+      grad.addColorStop(1, '#050c20');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 8, 512);
+      return;
+    }
     if (mc) {
       grad.addColorStop(0, '#05070a');
       grad.addColorStop(0.35, '#12161c');
@@ -504,6 +530,10 @@ export class World {
   readonly theme: Theme;
   private skyFollow: THREE.Object3D[] = [];
   private sea: THREE.Mesh | null = null;
+  /** Vattenyta (Djuphavet): y-nivå i världen, annars null. */
+  waterY: number | null = null;
+  private waterTex: THREE.CanvasTexture | null = null;
+  private waterMesh: THREE.Mesh | null = null;
   private pbr: THREE.MeshStandardMaterial[] = [];
   private roadMats: THREE.MeshStandardMaterial[] = [];
   private wallTex: Array<[THREE.CanvasTexture, THREE.CanvasTexture]> = [];
@@ -540,6 +570,8 @@ export class World {
     const day = !isNight(theme);
     const cy = theme === 'cyber';
     const mc = theme === 'mecha';
+    const wt = theme === 'water';
+    const ic = theme === 'ice';
     const pal = PAL[theme === 'dusk' ? 'dusk' : 'day'];
     const L = track.length;
     const n = track.n;
@@ -636,8 +668,8 @@ export class World {
     const wtl = wallTexture();
     const wtr = wallTexture();
     this.wallTex.push([wtl, wtr]);
-    mkWall(wallL, day ? pal.barL : mc ? 0xff6a1a : cy ? 0xff7a1a : 0xff2bd6, wtl);
-    mkWall(wallR, day ? pal.barR : mc ? 0xdfe9f4 : cy ? 0x2affd0 : 0x19e6ff, wtr);
+    mkWall(wallL, day ? pal.barL : wt ? 0x2affd0 : ic ? 0x19e6ff : mc ? 0xff6a1a : cy ? 0xff7a1a : 0xff2bd6, wtl);
+    mkWall(wallR, day ? pal.barR : wt ? 0xff2bd6 : ic ? 0xff5ae0 : mc ? 0xdfe9f4 : cy ? 0x2affd0 : 0x19e6ff, wtr);
 
     // --- solida skyddsbarriärer (jersey-profil) längs kanterna ---
     {
@@ -728,7 +760,7 @@ export class World {
     const ARCH_STEP = 60;
     const archCount = Math.floor(n / ARCH_STEP);
     const arches = new THREE.InstancedMesh(archGeo, new THREE.MeshBasicMaterial(), archCount);
-    const palette = (day ? pal.arch : mc ? [0xff6a1a, 0xffffff, 0x7ad0ff, 0xff3030] : cy ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0xffd36a] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a]).map((c) => new THREE.Color(c));
+    const palette = (day ? pal.arch : wt ? [0x2affd0, 0x19e6ff, 0xff2bd6, 0xffffff] : ic ? [0x19e6ff, 0xffffff, 0xff2bd6, 0x7a5cff] : mc ? [0xff6a1a, 0xffffff, 0x7ad0ff, 0xff3030] : cy ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0xffd36a] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0xb6ff2a]).map((c) => new THREE.Color(c));
     const m4 = new THREE.Matrix4();
     for (let a = 0; a < archCount; a++) {
       const s = (a * ARCH_STEP + 30) * track.ds;
@@ -988,7 +1020,7 @@ export class World {
     }
 
     // --- varningsmarkörer: hoppkanter och hål ---
-    const stripMat = new THREE.MeshBasicMaterial({ color: day ? pal.accent : mc ? 0xff6a1a : cy ? 0x2affd0 : 0xff9a1f, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    const stripMat = new THREE.MeshBasicMaterial({ color: day ? pal.accent : wt ? 0x2affd0 : ic ? 0x19e6ff : mc ? 0xff6a1a : cy ? 0x2affd0 : 0xff9a1f, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     const addStrip = (s: number, cx: number, w: number, d: number) => {
       track.frameAt(s, f);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), stripMat);
@@ -1000,7 +1032,7 @@ export class World {
       for (const s of [gp.s0 - 1, gp.s1 + 1]) {
         addStrip(s, 0, TRACK_WIDTH, 1.6);
         track.frameAt(s, f);
-        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: day ? pal.accent : mc ? 0xff6a1a : cy ? 0x2affd0 : 0xff9a1f }));
+        const gate = new THREE.Mesh(archGeo, new THREE.MeshBasicMaterial({ color: day ? pal.accent : wt ? 0x2affd0 : ic ? 0x19e6ff : mc ? 0xff6a1a : cy ? 0x2affd0 : 0xff9a1f }));
         gate.matrixAutoUpdate = false;
         gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
         g.add(gate);
@@ -1138,10 +1170,11 @@ export class World {
     if (theme === 'mecha') this.mechSpots = this.pickMechSpots(track);
     g.add(this.buildCity(track, quality === 'high' ? 560 : 320, theme === 'mecha' ? 230 : 620));
     if (track.def.spire) this.buildSpire(track);
+    if (wt) this.buildWater(track);
     if (theme === 'mecha') this.buildMecha(track, quality === 'high' ? 9 : 5);
 
     // --- himmel ---
-    const skyMat = new THREE.MeshBasicMaterial({ map: skyTexture(cy, mc), side: THREE.BackSide, fog: false, depthWrite: false });
+    const skyMat = new THREE.MeshBasicMaterial({ map: skyTexture(cy, mc, wt, ic), side: THREE.BackSide, fog: false, depthWrite: false });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(2600, 24, 16), skyMat);
     this.sky.renderOrder = -10;
     this.sky.frustumCulled = false;
@@ -1165,6 +1198,45 @@ export class World {
     );
     this.stars.frustumCulled = false;
     g.add(this.stars);
+  }
+
+  /** Djuphavet: genomskinlig vattenyta som banan dyker ner under. */
+  private buildWater(track: Track): void {
+    let minY = Infinity;
+    for (let i = 0; i < track.n; i++) minY = Math.min(minY, track.pos[i * 3 + 1]);
+    this.waterY = minY * 0.48;
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#0c5a78';
+    g.fillRect(0, 0, 256, 256);
+    const r = rng(77);
+    // ljusa kaustiklinjer + neonskimmer
+    for (let i = 0; i < 90; i++) {
+      const x = r() * 256, y = r() * 256, len = 20 + r() * 50, a = r() * Math.PI;
+      g.strokeStyle = `rgba(${r() > 0.7 ? '255,120,230' : '120,255,235'},${0.06 + r() * 0.22})`;
+      g.lineWidth = 1 + r() * 2;
+      for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+        g.beginPath();
+        g.moveTo(x + ox, y + oy);
+        g.quadraticCurveTo(x + ox + Math.cos(a) * len * 0.5 + 8, y + oy + Math.sin(a) * len * 0.5 - 8, x + ox + Math.cos(a) * len, y + oy + Math.sin(a) * len);
+        g.stroke();
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.repeat.set(70, 70);
+    this.waterTex = tex;
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: tex, color: 0x9affff, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    m.position.y = this.waterY;
+    m.frustumCulled = false;
+    m.renderOrder = 2;
+    this.waterMesh = m;
+    this.group.add(m);
   }
 
   /** Dagbana: hav, klippöar, pelare under vägen, moln, sol och berg i fjärran. */
@@ -1774,7 +1846,7 @@ export class World {
   private buildCity(track: Track, count: number, hMax = 620): THREE.Mesh {
     const r = rng(1234);
     const parts: THREE.BufferGeometry[] = [];
-    const tint = (this.theme === 'mecha' ? [0xff6a1a, 0x7ad0ff, 0xffffff, 0xff3a2a, 0x9aa8b8, 0xffb060] : this.theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0x19e6ff, 0xffd36a, 0x7a5cff] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0x7a5cff, 0xb6ff2a, 0x3a7bff]).map((c) => new THREE.Color(c));
+    const tint = (this.theme === 'water' ? [0x2affd0, 0x19e6ff, 0xff2bd6, 0x3a7bff, 0x7affb0, 0xffffff] : this.theme === 'ice' ? [0xbfe8ff, 0x7ad8ff, 0xffffff, 0xff5ae0, 0x19e6ff, 0x9ab8ff] : this.theme === 'mecha' ? [0xff6a1a, 0x7ad0ff, 0xffffff, 0xff3a2a, 0x9aa8b8, 0xffb060] : this.theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6, 0x19e6ff, 0xffd36a, 0x7a5cff] : [0x19e6ff, 0xff2bd6, 0xff9a1f, 0x7a5cff, 0xb6ff2a, 0x3a7bff]).map((c) => new THREE.Color(c));
     const beacons: number[] = [];
     const sx: number[] = [], sz: number[] = [], sy: number[] = [];
     for (let i = 0; i < track.n; i += 3) {
@@ -1848,6 +1920,11 @@ export class World {
     for (const o of this.skyFollow) o.position.copy(camPos).add(o.userData.off as THREE.Vector3);
     if (this.sea) this.sea.position.set(Math.round(camPos.x / 200) * 200, this.sea.position.y, Math.round(camPos.z / 200) * 200);
     this.padTex.offset.y -= dt * 0.9;
+    if (this.waterMesh && this.waterTex) {
+      this.waterMesh.position.set(Math.round(camPos.x / 200) * 200, this.waterMesh.position.y, Math.round(camPos.z / 200) * 200);
+      this.waterTex.offset.x += dt * 0.004;
+      this.waterTex.offset.y += dt * 0.0026;
+    }
     for (const [l, r] of this.wallTex) {
       l.offset.x += dt * 0.6;
       r.offset.x -= dt * 0.6;

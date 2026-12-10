@@ -32,7 +32,7 @@ void main() {
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float aberr; uniform float vignette;
-uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom;
+uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
@@ -69,6 +69,7 @@ void main() {
   float l = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, vec3(l), gloom * 0.35) * (1.0 - gloom * 0.12);
   col += vec3(0.55, 0.62, 0.95) * flash * 0.22 * (0.4 + l);
+  col = mix(col, col * vec3(0.5, 0.95, 1.15) + vec3(0.0, 0.025, 0.045), under);
   col *= 1.0 - dot(d, d) * vignette;
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
@@ -116,6 +117,7 @@ export class Post {
       aspect: { value: 1.6 },
       flash: { value: 0 },
       gloom: { value: 0 },
+      under: { value: 0 },
       mblur: { value: 0 },
     });
     this.quad = new THREE.Mesh(geo, this.extract);
@@ -154,6 +156,8 @@ export class Post {
 
   /** Rörelseoskärpa 0–1 (sätts per bildruta av spelet). */
   motionBlur = 0;
+  /** 0–1: kameran är under vatten. */
+  underwater = 0;
 
   render(scene: THREE.Scene, camera: THREE.Camera, boost: number): void {
     const r = this.renderer;
@@ -181,6 +185,7 @@ export class Post {
     this.comp.uniforms.aberr.value = 0.0015 + boost * 0.012;
     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
     this.comp.uniforms.mblur.value = this.motionBlur;
+    this.comp.uniforms.under.value = this.underwater;
     this.pass(this.comp, null);
   }
 }

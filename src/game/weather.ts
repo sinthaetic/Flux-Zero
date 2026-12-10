@@ -137,6 +137,13 @@ export class Weather {
     this.theme = theme;
     this.stormy = false;
     this.drops.length = 0;
+    // snö (ice): vita flingor, regn: blåaktiga streck
+    for (let i = 0; i < this.n; i++) {
+      const b = 0.5 + Math.random() * 0.5;
+      if (theme === 'ice') this.lc.set([0.95 * b, 0.98 * b, 1.0 * b, 0.95 * b, 0.98 * b, 1.0 * b], i * 6);
+      else this.lc.set([0.62 * b, 0.74 * b, 0.95 * b, 0, 0, 0], i * 6);
+    }
+    (this.rainLines.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
     const p = PROFILE[theme];
     this.willRain = Math.random() < p.chance;
     this.rain = this.wet = 0;
@@ -190,6 +197,7 @@ export class Weather {
 
   /** Antal dropp som träffar linsen (plask, landning, vindpust). */
   splash(n: number, big = false): void {
+    if (this.theme === 'ice') return; // snö blir inte vattendroppar på linsen
     if (this.visible < 0.12 && !big) return;
     for (let i = 0; i < n; i++) {
       if (this.drops.length >= MAX_DROPS) this.drops.shift();
@@ -282,10 +290,11 @@ export class Weather {
     (this.rainLines.material as THREE.LineBasicMaterial).opacity = Math.min(1, v * 1.3);
     // regnet faller mot världens "ner", oavsett kamerans lutning (korkskruv m.m.)
     camera.getWorldQuaternion(this.tmpQ).invert();
-    this.down.set(0.12, -1, 0).normalize().applyQuaternion(this.tmpQ).multiplyScalar(34 + v * 12);
+    const snow = this.theme === 'ice';
+    this.down.set(snow ? 0.3 : 0.12, -1, 0).normalize().applyQuaternion(this.tmpQ).multiplyScalar(snow ? 5 + v * 3 : 34 + v * 12);
     const vx = this.down.x, vy = this.down.y, vz = this.down.z + speed * 0.3;
-    const cnt = Math.floor(this.n * (0.25 + 0.75 * v));
-    const L = 0.03 + speed * 0.0002;
+    const cnt = Math.floor(this.n * (snow ? 0.35 + 0.65 * v : 0.25 + 0.75 * v));
+    const L = snow ? 0.012 + speed * 0.00012 : 0.03 + speed * 0.0002;
     for (let i = 0; i < this.n; i++) {
       const a = i * 6;
       if (i >= cnt) {
@@ -294,6 +303,7 @@ export class Weather {
         continue;
       }
       let x = this.lp[a] + vx * dt, y = this.lp[a + 1] + vy * dt, z = this.lp[a + 2] + vz * dt;
+      if (snow) x += Math.sin(this.t * 1.3 + i * 1.7) * 1.6 * dt;
       if (z > -0.6 || y < -(-z * 0.4 + 5) || Math.abs(x) > -z * 0.7 + 5) {
         z = -1 - Math.random() ** 1.6 * 70;
         x = rnd(-1, 1) * (-z * 0.7 + 3);

@@ -89,6 +89,8 @@ export class Game {
   weather!: Weather;
   private ambient: Ambient | null = null;
   private fogTmp = new THREE.Color();
+  private underK = 0;
+  private underCol = new THREE.Color(0x06607a);
   private gloomCol = new THREE.Color(0x2c3442);
   private post: Post;
   state: GameState = 'menu';
@@ -646,9 +648,15 @@ export class Game {
     const v = w.visible;
     const fog = this.scene.fog as THREE.Fog;
     this.fogTmp.setHex(th.fog).lerp(this.gloomCol, v * (isNight(this.track.def.theme) ? 0.45 : 0.6));
+    // under vattenytan: tät turkos dimma
+    const wy = this.world.waterY;
+    const uw = wy === null ? 0 : Math.min(1, Math.max(0, (wy - this.cam.camera.position.y) / 3 + 0.5));
+    this.underK += (uw - this.underK) * Math.min(1, dt * 8);
+    if (this.underK > 0.001) this.fogTmp.lerp(this.underCol, this.underK);
     fog.color.copy(this.fogTmp);
-    fog.near = th.near * (1 - 0.45 * v);
-    fog.far = th.far * (1 - 0.5 * v);
+    fog.near = th.near * (1 - 0.45 * v) * (1 - 0.95 * this.underK);
+    fog.far = th.far * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
+    this.post.underwater = this.underK;
     (this.scene.background as THREE.Color).copy(this.fogTmp);
     this.renderer.setClearColor(this.fogTmp);
     this.hemi.intensity = th.hemiI * (1 - 0.3 * v) + w.flash * 2.2;
