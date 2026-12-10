@@ -120,6 +120,12 @@ export class Game {
   private pixelRatio: number;
   private ema = 16;
   private slowFor = 0;
+  /** Antal varv i loppet (dagens utmaning kör 1). */
+  laps = LAPS;
+  /** Dagens utmaning: ingen manuell boost, ingen ghost. */
+  noBoost = false;
+  challengeMode = false;
+  private rivalsStash: Racer[] = [];
   // ghost (bästa varvet som genomskinligt skepp)
   ghostOn = load<boolean>('ghostOn', true);
   ghostDelta: number | null = null; // ms: + = spelaren är efter ghosten
@@ -353,6 +359,25 @@ export class Game {
     this.world.setBarrierLevel(lv);
   }
 
+  /** Slå av/på rivalerna (tidsjakt utan motståndare). Anropas i menyläge, före nedräkningen. */
+  setRivalsOn(on: boolean): void {
+    if (!on && this.rivals.length) {
+      this.rivalsStash = this.rivals.splice(0);
+      for (const r of this.rivalsStash) {
+        this.scene.remove(r.ship.group);
+        this.scene.remove(r.ship.underglow);
+      }
+    } else if (on && this.rivalsStash.length) {
+      this.rivals.push(...this.rivalsStash.splice(0));
+      for (const r of this.rivals) {
+        this.scene.add(r.ship.group);
+        this.scene.add(r.ship.underglow);
+      }
+    } else return;
+    this.makeItems();
+    this.resetShip();
+  }
+
   setDifficulty(d: Difficulty): void {
     this.difficulty = d;
     this.applyBarriers();
@@ -482,7 +507,7 @@ export class Game {
       this.updateRivals(dt, false);
     } else if (this.state === 'racing') {
       const prevS = ship.prog;
-      const r = this.stepShip(ship, dt, this.controls.steer(dt), this.controls.boost(), { brake: this.controls.brake() });
+      const r = this.stepShip(ship, dt, this.controls.steer(dt), !this.noBoost && this.controls.boost(), { brake: this.controls.brake() });
       this.clock += dt * 1000;
       if (r.hitWall) {
         this.cam.addShake(1);
@@ -640,16 +665,16 @@ export class Game {
     this.lapTimes.push(lapMs);
     this.lapStart = tCross;
     const isBest = lapMs < Math.min(this.bestLapMs, ...this.lapTimes.slice(0, -1));
-    if (b >= LAPS) {
+    if (b >= this.laps) {
       this.state = 'finished';
       let place = 1;
-      for (const r of this.rivals) if (r.ship.prog >= LAPS * L) place++;
+      for (const r of this.rivals) if (r.ship.prog >= this.laps * L) place++;
       this.finalPlace = place;
       this.events.lap?.(b, lapMs, isBest);
       this.events.finish?.(tCross - this.raceStart, [...this.lapTimes], place);
     } else {
       this.events.lap?.(b, lapMs, isBest);
-      if (b === LAPS - 1) this.events.lastLap?.();
+      if (b === this.laps - 1) this.events.lastLap?.();
     }
   }
 
@@ -657,6 +682,7 @@ export class Game {
   private finishGhostLap(lapMs: number): void {
     const g = this.ghostRec.finish(lapMs, this.ship.def.id);
     this.ghostRec.reset();
+    if (this.challengeMode) return;
     if (!g || (this.ghost && this.ghost.ms <= lapMs)) return;
     this.ghost = g;
     saveGhost(this.track.def.id, g);
@@ -668,7 +694,7 @@ export class Game {
     const t = this.currentLapMs;
     if (this.state === 'racing' && this.lapStart >= 0) this.ghostRec.sample(t, this.ship.group.position, this.ship.group.quaternion, this.ship.prog - this.lapIndex * this.track.length);
     const g = this.ghost;
-    const show = racing && this.ghostOn && !!g;
+    const show = racing && this.ghostOn && !this.challengeMode && !!g;
     this.ghostDelta = null;
     if (!show || !g) {
       if (this.ghostShip) this.ghostShip.group.visible = false;
@@ -725,7 +751,7 @@ export class Game {
     return this.raceStart < 0 ? 0 : Math.max(0, this.clock - this.raceStart);
   }
   get lapNumber(): number {
-    return Math.min(LAPS, Math.max(1, this.lapIndex + 1));
+    return Math.min(this.laps, Math.max(1, this.lapIndex + 1));
   }
 
   private render(dt: number): void {

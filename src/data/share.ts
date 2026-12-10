@@ -3,8 +3,8 @@ import { t } from '../strings';
 
 export type ShareResult = 'shared' | 'copied' | 'failed' | 'cancelled';
 
-export async function shareTime(timeText: string | null): Promise<ShareResult> {
-  const text = timeText ? t('shareText', { time: timeText }) : t('tagline');
+export async function shareTime(timeText: string | null, custom?: string): Promise<ShareResult> {
+  const text = custom ?? (timeText ? t('shareText', { time: timeText }) : t('tagline'));
   const data = { title: t('shareTitle'), text, url: SITE_URL };
   try {
     if (navigator.share) {

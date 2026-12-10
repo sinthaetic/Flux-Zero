@@ -11,6 +11,8 @@ import { isAndroid, isIOS } from '../env';
 
 export interface Actions {
   start(): void;
+  daily(): void;
+  dailyShare(): void;
   openLeaderboard(): void;
   openHelp(): void;
   openSettings(): void;
@@ -49,6 +51,28 @@ export interface SettingsState {
   canChangeLang: boolean;
   ship: string;
   diff: string;
+}
+
+export interface DailyInfo {
+  date: string;
+  trackName: string;
+  shipName: string;
+  rule: string;
+  weather: string;
+  bestMs: number | null;
+  medalIcon: string;
+  streak: number;
+}
+
+export interface ChallengeResultData {
+  totalMs: number;
+  medalIcon: string;
+  medalName: string;
+  targets: [number, number, number];
+  bestMs: number;
+  newBest: boolean;
+  streak: number;
+  info: DailyInfo;
 }
 
 export interface ResultData {
@@ -200,7 +224,7 @@ export class UI {
     }
   }
   readonly minimap = new Minimap();
-  updateHud(d: { lap: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number; item: ItemId | null; ghostDelta?: number | null }): void {
+  updateHud(d: { lap: number; laps?: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number; item: ItemId | null; ghostDelta?: number | null }): void {
     const itemKey = d.item ?? '';
     if (this.cache.item !== itemKey) {
       this.cache.item = itemKey;
@@ -209,7 +233,7 @@ export class UI {
       this.fields.itemName.textContent = d.item ? t(('item_' + d.item) as 'item_missile') : t('item');
     }
     this.set('place', `${d.place}/8`);
-    this.set('lap', t('lapOf', { n: d.lap, total: LAPS }));
+    this.set('lap', t('lapOf', { n: d.lap, total: d.laps ?? LAPS }));
     this.set('total', fmtTime(d.total));
     this.set('lapTime', fmtTime(d.lapMs));
     this.set('best', isFinite(d.bestMs) ? fmtTime(d.bestMs) : t('noTime'));
@@ -309,7 +333,7 @@ export class UI {
   }
 
   // ---------- Skärmar ----------
-  showMenu(bestMs: number, trackId = 'neon'): void {
+  showMenu(bestMs: number, trackId = 'neon', daily?: DailyInfo): void {
     const s = this.open(
       'menu',
       'menu',
@@ -319,6 +343,7 @@ export class UI {
          <div class="track-pick" role="group" aria-label="${t('track')}">
            ${TRACKS.map((k) => `<button class="tp ${k.id === trackId ? 'on' : ''}" data-track="${k.id}" aria-pressed="${k.id === trackId}">${trackOutline(k)}<em><b>${t(k.nameKey)}</b><span>${t(k.subKey)}</span></em></button>`).join('')}
          </div>
+         ${daily ? dailyCard(daily) : ''}
          <button class="btn primary big" data-act="start">${t('start')}</button>
          <div class="row">
            <button class="btn" data-act="ships">${t('ship')}</button>
@@ -332,6 +357,43 @@ export class UI {
     );
     this.wire(s);
     s.querySelectorAll<HTMLButtonElement>('.tp').forEach((b) => b.addEventListener('click', () => this.a.setting('track', b.dataset.track!)));
+  }
+
+  showChallengeResult(d: ChallengeResultData): void {
+    const tg = d.targets;
+    const s = this.open(
+      'results',
+      'modal',
+      `<div class="card wide results daily-res">
+         <header><h2>${t('dailyTitle')}</h2>${d.newBest ? `<span class="chip">${t('dailyNew')}</span>` : ''}</header>
+         <div class="res-cols">
+           <div>
+             <div class="medal-big">${d.medalIcon}<span>${d.medalName}</span></div>
+             <div class="kv big"><span>${t('totalTime')}</span><b>${fmtTime(d.totalMs)}</b></div>
+             <div class="kv big accent"><span>${t('dailyBest')}</span><b>${fmtTime(d.bestMs)}</b></div>
+           </div>
+           <div class="name-box">
+             <p class="muted">${esc(d.info.trackName)} · ${esc(d.info.shipName)}</p>
+             <p class="muted">${esc(d.info.rule)} · ${esc(d.info.weather)}</p>
+             <ul class="laps">
+               <li><span>🥇</span><b>${fmtTime(tg[0])}</b></li>
+               <li><span>🥈</span><b>${fmtTime(tg[1])}</b></li>
+               <li><span>🥉</span><b>${fmtTime(tg[2])}</b></li>
+             </ul>
+             <p class="chip alt">${d.streak === 1 ? t('dailyStreak1') : t('dailyStreak', { n: d.streak })}</p>
+           </div>
+         </div>
+         <footer>
+           <button class="btn" data-act="dailyShare">${t('share')}</button>
+           <button class="btn" data-act="menu">${t('toMenu')}</button>
+           <button class="btn primary" data-act="restart">${t('dailyRetry')}</button>
+         </footer>
+       </div>`,
+    );
+    this.wire(s);
+    const btns = [...s.querySelectorAll<HTMLButtonElement>('footer .btn')];
+    btns.forEach((b) => (b.disabled = true));
+    window.setTimeout(() => btns.forEach((b) => (b.disabled = false)), 1500);
   }
 
   showLeaderboard(entries: ScoreEntry[], highlightTs?: number): void {
@@ -623,6 +685,8 @@ export class UI {
   private wire(root: HTMLElement): void {
     const map: Record<string, () => void> = {
       start: () => this.a.start(),
+      daily: () => this.a.daily(),
+      dailyShare: () => this.a.dailyShare(),
       lb: () => this.a.openLeaderboard(),
       help: () => this.a.openHelp(),
       settings: () => this.a.openSettings(),
@@ -643,4 +707,13 @@ export class UI {
     });
     root.querySelector('[data-act=install]')?.addEventListener('click', () => this.a.installApp());
   }
+}
+
+function dailyCard(d: DailyInfo): string {
+  return `<button class="daily" data-act="daily">
+    <span class="d-head"><b>${t('dailyTitle')}</b><i>${d.date}</i></span>
+    <span class="d-body">${esc(d.trackName)} · ${esc(d.shipName)}</span>
+    <span class="d-rule">${esc(d.rule)} · ${esc(d.weather)}</span>
+    <span class="d-foot">${d.bestMs !== null ? `${d.medalIcon} ${fmtTime(d.bestMs)}` : t('dailyPlay')}${d.streak ? ` · 🔥 ${d.streak}` : ''}</span>
+  </button>`;
 }

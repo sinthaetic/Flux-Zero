@@ -124,7 +124,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .screen.menu::before, .screen.menu::after { content: ''; position: absolute; width: 28px; height: 28px; border: 0 solid var(--cyan); opacity: 0.8; }
 .screen.menu::before { left: calc(var(--pad) + var(--sal)); top: calc(var(--pad) + var(--sat)); border-width: 3px 0 0 3px; }
 .screen.menu::after { right: calc(var(--pad) + var(--sar)); bottom: calc(var(--pad) + var(--sab)); border-width: 0 3px 3px 0; }
-.screen.menu { background: linear-gradient(90deg, rgba(4, 5, 15, 0.85), rgba(4, 5, 15, 0.3) 55%, transparent); display: flex; align-items: center; }
+.screen.menu { background: linear-gradient(90deg, rgba(4, 5, 15, 0.85), rgba(4, 5, 15, 0.3) 55%, transparent); display: flex; align-items: safe center; overflow-y: auto; overscroll-behavior: contain; }
 .menu-main { display: grid; gap: 1.1em; justify-items: start; padding-left: clamp(8px, 4vw, 48px); }
 .logo { margin: 0; line-height: 0; filter: drop-shadow(0 0 14px rgba(25, 230, 255, 0.45)) drop-shadow(0 0 40px rgba(255, 43, 214, 0.3)); }
 .wordmark { width: clamp(230px, 62vh, 520px); height: auto; display: block; }
@@ -319,3 +319,16 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
 .hud-tc .ghost-delta.ahead { color: var(--lime); }
 .hud-tc .ghost-delta.behind { color: #ff6a7a; }
 .set-hint { grid-column: 1 / -1; color: var(--muted); font-size: 0.75em; margin-top: -0.3em; font-weight: 500; }
+
+/* Dagens utmaning */
+.daily { display: grid; gap: 0.15em; text-align: left; width: min(100%, 22em); padding: 0.6em 0.9em; border: 1px solid var(--magenta); border-radius: 10px; background: linear-gradient(100deg, rgba(255, 43, 214, 0.16), rgba(25, 230, 255, 0.07)); color: var(--fg, #e8f0ff); font: inherit; cursor: pointer; box-shadow: 0 0 18px rgba(255, 43, 214, 0.18); }
+.daily .d-head { display: flex; justify-content: space-between; gap: 1em; letter-spacing: 0.14em; text-transform: uppercase; font-size: 0.8em; }
+.daily .d-head b { color: var(--magenta); }
+.daily .d-head i { font-style: normal; color: var(--muted); }
+.daily .d-body { font-family: var(--display); font-size: 1.05em; }
+.daily .d-rule { color: var(--muted); font-size: 0.85em; }
+.daily .d-foot { color: var(--lime); font-size: 0.9em; margin-top: 0.15em; }
+.daily:focus-visible, .daily.pad-focus { outline: 2px solid var(--cyan, #19e6ff); outline-offset: 2px; }
+.medal-big { font-size: 3.2em; line-height: 1.1; display: flex; align-items: center; gap: 0.3em; }
+.medal-big span { font-family: var(--display); font-size: 0.4em; letter-spacing: 0.15em; text-transform: uppercase; color: var(--lime); }
+@media (max-height: 460px) { .daily { padding: 0.35em 0.7em; } .daily .d-rule { display: none; } }

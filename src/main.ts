@@ -6,6 +6,8 @@ import './style.css';
 
 import { setLang, detectLang, t, type Lang } from './strings';
 import { LAPS, BASE_URL } from './config';
+import { Track } from './game/track';
+import { challengeFor, dateKey, dailyBest, dailyStreak, recordDaily, medalTimes, medalFor, MEDAL_ICON, type Challenge, type Medal } from './game/daily';
 import { load, save } from './storage';
 import { detectInAppBrowser, isTouch, isTV } from './env';
 import { PadNav } from './gamepad';
@@ -56,6 +58,9 @@ let lastResult: { bestMs: number } | null = null;
 let installEvt: (Event & { prompt: () => Promise<void> }) | null = null;
 let returnTo: 'menu' | 'pause' | 'guide' = 'menu';
 let lastScoreTs = 0;
+let challenge: Challenge | null = null; // dagens utmaning pågår (tills man går till menyn)
+let lastChallengeShare = '';
+const activeShip = () => (challenge ? challenge.ship : shipId);
 
 game.setQuality(quality);
 game.setDifficulty(diff);
@@ -89,6 +94,15 @@ const settingsState = (): SettingsState => ({
 
 const actions: Actions = {
   start: () => void onStart(),
+  daily: () => {
+    beginChallenge();
+    void onStart();
+  },
+  dailyShare: async () => {
+    const r = await shareTime(null, lastChallengeShare);
+    if (r === 'copied') ui.toast(t('shareCopied'));
+    else if (r === 'failed') ui.toast(t('shareFailed'));
+  },
   openLeaderboard: () => void openLeaderboard(),
   openHelp: () => {
     returnTo = 'menu';
@@ -158,6 +172,7 @@ const actions: Actions = {
   },
   recalibrate: () => ui.showCalibrate(),
   toMenu: () => {
+    endChallenge();
     audio.stopEngine();
     music.play('menu');
     game.toMenu();
@@ -281,8 +296,72 @@ function applyControlMode(): void {
   ui.showSteerButtons(isTouch && input.mode === 'buttons');
 }
 
+const RULE_KEY = { standard: 'ruleStandard', solo: 'ruleSolo', noBoost: 'ruleNoBoost', hard: 'ruleHard' } as const;
+const MEDAL_KEY: Record<Medal, 'medalGold' | 'medalSilver' | 'medalBronze' | 'medalNone'> = { gold: 'medalGold', silver: 'medalSilver', bronze: 'medalBronze', none: 'medalNone' };
+
+/** Medaljmål för en utmaning: banlängd och skeppets fartfaktor. */
+function targetsFor(c: Challenge, trackLength: number): [number, number, number] {
+  const k = 0.92 + (shipDef(c.ship).stats.speed - 1) * 0.0178;
+  return medalTimes(trackLength, k, c.rule);
+}
+
+const lenCache = new Map<string, number>();
+const trackLen = (id: string): number => {
+  let l = lenCache.get(id);
+  if (l === undefined) lenCache.set(id, (l = new Track(trackDef(id)).length));
+  return l;
+};
+function buildInfo(c: Challenge) {
+  const td = trackDef(c.track);
+  const best = dailyBest(c.key);
+  const len = best !== null ? trackLen(c.track) : 0;
+  const medal: Medal = best !== null ? medalFor(best, targetsFor(c, len)) : 'none';
+  const snow = c.weather === 'rain' && td.theme === 'ice';
+  return {
+    date: c.key,
+    trackName: t(td.nameKey),
+    shipName: t(shipDef(c.ship).nameKey),
+    rule: t(RULE_KEY[c.rule]),
+    weather: t(c.weather === 'rain' ? (snow ? 'weatherSnow' : 'weatherRain') : 'weatherOff'),
+    bestMs: best,
+    medalIcon: MEDAL_ICON[medal],
+    streak: dailyStreak(c.key),
+  };
+}
+
 function showMenu(): void {
-  ui.showMenu(bestLapMs, trackId);
+  ui.showMenu(bestLapMs, trackId, buildInfo(challengeFor(dateKey())));
+}
+
+/** Ställer in spelet för dagens utmaning (påverkar inga sparade inställningar). */
+function beginChallenge(): void {
+  const c = challengeFor(dateKey());
+  challenge = c;
+  game.challengeMode = true;
+  game.loadTrack(trackDef(c.track));
+  game.ship.setModel(shipDef(c.ship));
+  game.laps = c.laps;
+  game.noBoost = c.rule === 'noBoost';
+  game.setDifficulty(c.rule === 'hard' ? 'hard' : 'normal');
+  game.setRivalsOn(c.rule !== 'solo');
+  game.weather.setMode(c.weather);
+  game.bestLapMs = Infinity;
+}
+
+/** Tillbaka till vanliga inställningar efter en utmaning. */
+function endChallenge(): void {
+  if (!challenge) return;
+  challenge = null;
+  game.challengeMode = false;
+  game.laps = LAPS;
+  game.noBoost = false;
+  game.setDifficulty(diff);
+  game.setRivalsOn(true);
+  game.weather.setMode(weather);
+  game.ship.setModel(shipDef(shipId));
+  game.loadTrack(trackDef(trackId));
+  bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
+  game.bestLapMs = bestLapMs;
 }
 
 async function openLeaderboard(): Promise<void> {
@@ -313,7 +392,7 @@ function nextTrackDef(): (typeof TRACKS)[number] {
 function startRace(): void {
   game.beginCountdown();
   ui.showHud(true);
-  audio.startEngine(shipId);
+  audio.startEngine(activeShip());
   music.play('menu');
 }
 
@@ -337,7 +416,7 @@ async function onStart(): Promise<void> {
   if (wantTilt && res !== 'granted') ui.toast(res === 'denied' ? t('gyroDenied') : t('gyroMissing'));
   started = true;
   applyControlMode();
-  audio.startEngine(shipId);
+  audio.startEngine(activeShip());
   if (input.mode === 'tilt') {
     ui.showCalibrate();
     game.state = 'menu';
@@ -364,9 +443,9 @@ game.events = {
   lap: (n, ms, isBest) => {
     audio.lapSfx();
     buzz([20, 40, 20]);
-    if (n >= LAPS) return; // målgångssekvensen tar över
+    if (n >= game.laps) return; // målgångssekvensen tar över
     if (isBest) ui.banner(`${t('newBestLap')}  ${fmtTime(ms)}`, 'gold');
-    else if (n < LAPS) ui.banner(`${t('lapTime', { n })}  ${fmtTime(ms)}`);
+    else if (n < game.laps) ui.banner(`${t('lapTime', { n })}  ${fmtTime(ms)}`);
   },
   lastLap: () => {
     ui.banner(t('lastLap'), 'hot');
@@ -421,8 +500,28 @@ game.events = {
     audio.hitSfx();
     buzz(22);
   },
-  finish: (total, laps, place) => void onFinish(total, laps, place),
+  finish: (total, laps, place) => void (challenge ? onChallengeFinish(challenge, total) : onFinish(total, laps, place)),
 };
+
+async function onChallengeFinish(c: Challenge, total: number): Promise<void> {
+  const rec = recordDaily(c.key, total);
+  const targets = targetsFor(c, game.track.length);
+  const medal = medalFor(total, targets);
+  const info = buildInfo(c);
+  lastChallengeShare = t('dailyShare', { date: c.key, track: info.trackName, ship: info.shipName, time: fmtTime(total), medal: MEDAL_ICON[medal] }) + (rec.streak > 1 ? ` 🔥${rec.streak}` : '');
+  input.releaseAll();
+  audio.finishSfx();
+  buzz([30, 60, 30, 60, 90]);
+  ui.finishSplash(game.finalPlace);
+  await new Promise((r) => setTimeout(r, 2300));
+  if (game.state !== 'finished') return;
+  if (medal !== 'none' || rec.newBest) {
+    setTimeout(() => audio.recordSfx(), 900);
+    music.play('record', 0.4);
+  } else music.play('menu');
+  ui.showHud(false);
+  ui.showChallengeResult({ totalMs: total, medalIcon: MEDAL_ICON[medal], medalName: t(MEDAL_KEY[medal]), targets, bestMs: rec.best, newBest: rec.newBest, streak: rec.streak, info: buildInfo(c) });
+}
 
 async function onFinish(total: number, laps: number[], place: number): Promise<void> {
   const best = Math.min(...laps);
@@ -468,6 +567,7 @@ game.onFrame = () => {
   ui.minimap.update(game.track, s, game.rivals.map((r) => r.ship));
   ui.updateHud({
     lap: game.lapNumber,
+    laps: game.laps,
     total: game.totalMs,
     lapMs: game.currentLapMs,
     bestMs: best,
@@ -497,7 +597,7 @@ canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false
 document.addEventListener(
   'touchmove',
   (e) => {
-    if ((e.target as HTMLElement).closest?.('input[type=range]')) return; // låt reglage gå att dra
+    if ((e.target as HTMLElement).closest?.('input[type=range], .screen.menu')) return; // låt reglage gå att dra
     e.preventDefault();
   },
   { passive: false },
