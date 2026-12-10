@@ -240,7 +240,8 @@ export class Track {
       Rf.crossVectors(T, WORLD_UP);
       const flatOk = Rf.length() > 1e-3;
       if (flatOk) Rf.normalize();
-      const z = zones.find(([i0, i1]) => i >= i0 && i <= i1 + LB);
+      let z: (typeof zones)[number] | undefined;
+      for (const zn of zones) if (i >= zn[0] && i <= zn[1] + LB) z = zn; // senast startade zon gäller (täta loopar)
       if (z) {
         // loop: bär ramen (rotationsminimerande) så att höger inte vänder vid lodrät tangent
         if (i === z[0]) Rm.copy(Rf);
