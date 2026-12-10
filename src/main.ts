@@ -142,8 +142,7 @@ const actions: Actions = {
     startRace();
   },
   nextTrack: () => {
-    const i = TRACKS.findIndex((x) => x.id === trackId);
-    trackId = TRACKS[(i + 1) % TRACKS.length].id;
+    trackId = nextTrackDef().id;
     save('track', trackId);
     setLeaderboardTrack(trackId);
     game.loadTrack(trackDef(trackId));
@@ -257,6 +256,19 @@ function pauseGame(): void {
   ui.showPause(input.mode === 'tilt');
 }
 
+/** Banor som är upplåsta (alla tills upplåsningar införs). */
+const isTrackUnlocked = (_id: string): boolean => true;
+
+/** Nästa upplåsta bana efter den aktuella (hoppar över låsta; samma bana om inga andra finns). */
+function nextTrackDef(): (typeof TRACKS)[number] {
+  const i = TRACKS.findIndex((x) => x.id === trackId);
+  for (let k = 1; k <= TRACKS.length; k++) {
+    const d = TRACKS[(i + k) % TRACKS.length];
+    if (isTrackUnlocked(d.id)) return d;
+  }
+  return TRACKS[i];
+}
+
 function startRace(): void {
   game.beginCountdown();
   ui.showHud(true);
@@ -368,7 +380,7 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
     music.play('record', 0.4);
   } else music.play('menu');
   ui.showHud(false);
-  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, place, nextTrackName: t(TRACKS[(TRACKS.findIndex((x) => x.id === trackId) + 1) % TRACKS.length].nameKey) });
+  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, place, nextTrackName: t(nextTrackDef().nameKey) });
 }
 music.onEnded = (n) => {
   if (n === 'record') music.play('menu');
