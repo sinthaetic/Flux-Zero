@@ -374,9 +374,19 @@ export class UI {
     };
     fit();
     requestAnimationFrame(fit);
+    // layouten kan ändras efter första målningen (typsnitt laddas, fullskärm, adressfält) – mät om då
+    const timers = [60, 250, 700, 1500].map((ms) => window.setTimeout(fit, ms));
+    void document.fonts?.ready.then(fit);
+    const ro = new ResizeObserver(fit);
+    ro.observe(s);
     window.addEventListener('resize', fit);
+    window.addEventListener('orientationchange', fit);
     new MutationObserver(() => {
-      if (!main.isConnected) window.removeEventListener('resize', fit);
+      if (main.isConnected) return;
+      timers.forEach(clearTimeout);
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('orientationchange', fit);
     }).observe(this.screen, { childList: true });
   }
 
@@ -499,16 +509,16 @@ export class UI {
   }
 
   showSettings(st: SettingsState): void {
-    const seg = (key: string, opts: Array<[string, string]>, cur: string, disabled?: string) =>
-      `<div class="seg">${opts
+    const seg = (key: string, opts: Array<[string, string]>, cur: string, disabled?: string, cls = '') =>
+      `<div class="seg ${cls}">${opts
         .map(([v, label]) => `<button class="${v === cur ? 'on' : ''}" data-k="${key}" data-v="${v}" ${disabled === v ? 'disabled' : ''}>${label}</button>`)
         .join('')}</div>`;
     const onoff = (key: string, on: boolean) => seg(key, [['1', t('on')], ['0', t('off')]], on ? '1' : '0');
     const s = this.open(
       'settings',
       'modal',
-      `<div class="card wide">
-         <header><h2>${t('settingsTitle')}</h2></header>
+      `<div class="card wide settings">
+         <header><h2>${t('settingsTitle')}</h2><button class="btn icon x" data-act="close" aria-label="${t('close')}">✕</button></header>
          <div class="set-grid">
            <label>${t('music')}</label>${onoff('music', st.music)}
            <label>${t('sfx')}</label>${onoff('sfx', st.sfx)}
@@ -516,12 +526,12 @@ export class UI {
            <label>${t('invertTilt')}</label>${onoff('invert', st.invert)}
            <label>${t('ghost')}</label>${onoff('ghost', st.ghost)}
            ${st.hapticsAvailable ? `<label>${t('haptics')}</label>${onoff('haptics', st.haptics)}` : ''}
-           <label>${t('sensitivity')}</label><div class="sens-wrap"><input type="range" min="0.5" max="2.6" step="0.1" value="${st.sens}" data-k="sens" /><output class="sens-val">${st.sens.toFixed(1)}</output><button type="button" class="btn sens-reset">${t('sensDefault')} 1.1</button></div>
-           ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
+           <label class="full">${t('sensitivity')}</label><div class="sens-wrap full"><input type="range" min="0.5" max="2.6" step="0.1" value="${st.sens}" data-k="sens" /><output class="sens-val">${st.sens.toFixed(1)}</output><button type="button" class="btn sens-reset">${t('sensDefault')} 1.1</button></div>
+           ${st.canChangeLang ? `<label class="full">${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang, undefined, 'full')}` : ''}
            <label>${t('difficulty')}</label>${seg('diff', [['easy', t('diffEasy')], ['normal', t('diffNormal')], ['hard', t('diffHard')]], st.diff)}
-           <label>${t('quality')}</label>${seg('quality', [['low', t('qualityLow')], ['auto', t('qualityAuto')], ['high', t('qualityHigh')]], st.quality)}
+           <label class="full">${t('quality')}</label>${seg('quality', [['low', t('qualityLow')], ['auto', t('qualityAuto')], ['high', t('qualityHigh')]], st.quality, undefined, 'full')}
            <small class="set-hint">${t('qualityHint')}</small>
-           <label>${t('weather')}</label>${seg('weather', [['auto', t('weatherAuto')], ['off', t('weatherOff')], ['rain', t('weatherRain')]], st.weather)}
+           <label class="full">${t('weather')}</label>${seg('weather', [['auto', t('weatherAuto')], ['off', t('weatherOff')], ['rain', t('weatherRain')]], st.weather, undefined, 'full')}
          </div>
          <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>
        </div>`,

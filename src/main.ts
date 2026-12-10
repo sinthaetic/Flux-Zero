@@ -597,7 +597,7 @@ canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false
 document.addEventListener(
   'touchmove',
   (e) => {
-    if ((e.target as HTMLElement).closest?.('input[type=range], .screen.menu')) return; // låt reglage gå att dra
+    if ((e.target as HTMLElement).closest?.('input[type=range], .screen.menu, .card')) return; // låt reglage gå att dra
     e.preventDefault();
   },
   { passive: false },
