@@ -268,10 +268,13 @@ export class Game {
       if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
     }
     this.post.enabled = q !== 'low';
+    this.post.lite = isTV;
     this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
     // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
     if (isTV) this.pixelRatioCap = Math.min(this.pixelRatioCap, 720 / Math.max(360, window.innerHeight));
     this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
+    // TV: börja på ca 480p och höj bara om det finns marginal (hellre mjukt än hackigt)
+    if (isTV) this.pixelRatio = Math.min(this.pixelRatioCap, 480 / Math.max(360, window.innerHeight));
     this.resize();
   }
 

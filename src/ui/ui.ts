@@ -357,6 +357,27 @@ export class UI {
     );
     this.wire(s);
     s.querySelectorAll<HTMLButtonElement>('.tp').forEach((b) => b.addEventListener('click', () => this.a.setting('track', b.dataset.track!)));
+    this.fitMenu(s);
+  }
+
+  /** Krymper menyn så den ryms i höjd (TV, små telefoner i liggande läge). */
+  private fitMenu(s: HTMLElement): void {
+    const main = s.querySelector<HTMLElement>('.menu-main');
+    if (!main) return;
+    const fit = () => {
+      if (!main.isConnected) return;
+      main.style.zoom = '';
+      const cs = getComputedStyle(s);
+      const avail = s.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      const need = main.scrollHeight;
+      if (need > avail && avail > 0) main.style.zoom = String(Math.max(0.45, (avail / need) * 0.97));
+    };
+    fit();
+    requestAnimationFrame(fit);
+    window.addEventListener('resize', fit);
+    new MutationObserver(() => {
+      if (!main.isConnected) window.removeEventListener('resize', fit);
+    }).observe(this.screen, { childList: true });
   }
 
   showChallengeResult(d: ChallengeResultData): void {

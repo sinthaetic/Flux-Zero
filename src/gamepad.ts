@@ -65,6 +65,22 @@ export class Pads {
       const v = (i: number) => p.buttons[i]?.value ?? 0;
       if (p.buttons[0]?.pressed || p.buttons[5]?.pressed || v(7) > 0.25) boost = true;
       if (p.buttons[1]?.pressed || p.buttons[4]?.pressed || v(6) > 0.25) brake = true;
+      if (p.mapping !== 'standard') {
+        // Android/okända kontroller: styrkorset kommer ofta som axlar 6/7 eller som "hat" på axel 9
+        const hx = p.axes[6] ?? 0, hy = p.axes[7] ?? 0;
+        if (hx > 0.6) down.add('right'); else if (hx < -0.6) down.add('left');
+        if (hy > 0.6) down.add('down'); else if (hy < -0.6) down.add('up');
+        const h = p.axes[9];
+        if (h !== undefined && h > -1.01 && h < 1.01 && Math.abs(h) <= 1) {
+          const k = Math.round((h + 1) * 3.5); // 0..7 medurs från upp (neutral ≈ 3.29 → utanför)
+          if (h < 1.01 && [0, 1, 2, 3, 4, 5, 6, 7].includes(k) && Math.abs(h - (k / 3.5 - 1)) < 0.08) {
+            if (k === 7 || k === 0 || k === 1) down.add('up');
+            if (k >= 1 && k <= 3) down.add('right');
+            if (k >= 3 && k <= 5) down.add('down');
+            if (k >= 5 && k <= 7) down.add('left');
+          }
+        }
+      }
       if (Math.abs(p.axes[1] ?? 0) > 0.6) down.add((p.axes[1] ?? 0) > 0 ? 'down' : 'up');
       if (Math.abs(ax) > 0.6) down.add(ax > 0 ? 'right' : 'left');
       if (Math.abs(ax) > DEAD) any = true;
@@ -162,14 +178,18 @@ export class PadNav {
     const cr = cur.getBoundingClientRect();
     const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
     let best: HTMLElement | null = null, bs = Infinity;
-    for (const e of this.items()) {
+    const horiz = b === 'left' || b === 'right';
+    const all = this.items();
+    // sidledes: håll dig i samma rad om det finns något där (annars hoppar fokus snett upp/ner)
+    const sameRow = horiz ? all.filter((e) => e !== cur && Math.abs(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2 - cy) < cr.height * 0.7) : [];
+    for (const e of horiz && sameRow.length ? sameRow : all) {
       if (e === cur) continue;
       const r = e.getBoundingClientRect();
       const dx = r.left + r.width / 2 - cx, dy = r.top + r.height / 2 - cy;
       const along = b === 'right' ? dx : b === 'left' ? -dx : b === 'down' ? dy : -dy;
       const perp = b === 'left' || b === 'right' ? Math.abs(dy) : Math.abs(dx);
       if (along < 4) continue;
-      const s = along + perp * 2.2;
+      const s = along + perp * 4;
       if (s < bs) { bs = s; best = e; }
     }
     if (best) this.setFocus(best);

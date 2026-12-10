@@ -305,7 +305,7 @@ button:focus:not(:focus-visible) { outline: none; }
 
 /* ---------- Handkontroll / TV ---------- */
 .pad-focus { outline: 3px solid var(--lime) !important; outline-offset: 3px; box-shadow: 0 0 22px rgba(182, 255, 42, 0.6), inset 0 0 0 1.5px var(--lime) !important; filter: brightness(1.25); }
-.pad-hint { position: fixed; left: calc(var(--pad) + var(--sal)); bottom: calc(var(--pad) * 0.7 + var(--sab)); z-index: 5; pointer-events: none; padding: 0.35em 1.1em; border-radius: 999px; background: rgba(8, 11, 32, 0.72); box-shadow: inset 0 0 0 1px var(--edge); font-size: 0.78em; letter-spacing: 0.08em; color: var(--muted); white-space: nowrap; }
+.pad-hint { position: fixed; right: calc(var(--pad) + var(--sar)); top: calc(var(--pad) * 0.7 + var(--sat)); z-index: 5; pointer-events: none; padding: 0.35em 1.1em; border-radius: 999px; background: rgba(8, 11, 32, 0.72); box-shadow: inset 0 0 0 1px var(--edge); font-size: 0.78em; letter-spacing: 0.08em; color: var(--muted); white-space: nowrap; }
 /* med handkontroll behövs inga pekknappar för styrning och broms */
 html.padmode .hud .steer, html.padmode .hud .brake-btn { display: none !important; }
 html.padmode .hud .boost-btn, html.padmode .hud .item-btn { pointer-events: none; }

@@ -104,10 +104,32 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** TV-läge: bara mjuk kantutjämning vid uppskalning (en billig enda pass, ingen bloom). */
+const LITE = /* glsl */ `
+uniform sampler2D tScene; uniform vec2 px;
+varying vec2 vUv;
+void main() {
+  vec3 c = texture2D(tScene, vUv).rgb;
+  vec3 n = texture2D(tScene, vUv + vec2(0.0, px.y) * 0.85).rgb;
+  vec3 s = texture2D(tScene, vUv - vec2(0.0, px.y) * 0.85).rgb;
+  vec3 e = texture2D(tScene, vUv + vec2(px.x, 0.0) * 0.85).rgb;
+  vec3 w = texture2D(tScene, vUv - vec2(px.x, 0.0) * 0.85).rgb;
+  vec3 avg = (n + s + e + w) * 0.25;
+  vec3 lo = min(c, min(min(n, s), min(e, w)));
+  vec3 hi = max(c, max(max(n, s), max(e, w)));
+  float edge = clamp((dot(hi - lo, vec3(0.333))) * 3.0, 0.0, 1.0);
+  vec3 col = mix(c, avg, 0.3 + 0.45 * edge);
+  gl_FragColor = vec4(col, 1.0);
+  #include <colorspace_fragment>
+}`;
+
 /** Bloom (kvartsupplösning), lätt kromatisk aberration vid boost och vinjett. */
 export class Post {
   readonly supported: boolean;
   enabled = true;
+  /** Mjuk kantutjämning utan bloom (används när enabled=false, t.ex. på TV). */
+  lite = false;
+  private liteMat: THREE.ShaderMaterial;
   private rt!: THREE.WebGLRenderTarget;
   private a!: THREE.WebGLRenderTarget;
   private b!: THREE.WebGLRenderTarget;
@@ -153,6 +175,7 @@ export class Post {
       sunCol: { value: new THREE.Color(1, 0.9, 0.7) },
       mblur: { value: 0 },
     });
+    this.liteMat = mk(LITE, { tScene: { value: null }, px: { value: new THREE.Vector2(0.001, 0.001) } });
     this.quad = new THREE.Mesh(geo, this.extract);
     this.quad.frustumCulled = false;
     if (this.supported) this.setSize(2, 2);
@@ -164,7 +187,7 @@ export class Post {
     this.a?.dispose();
     this.b?.dispose();
     const opts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    this.rt = new THREE.WebGLRenderTarget(w, h, { ...opts, depthBuffer: true, samples: window.devicePixelRatio < 2 ? 4 : 0 });
+    this.rt = new THREE.WebGLRenderTarget(w, h, { ...opts, depthBuffer: true, samples: window.devicePixelRatio < 2 || this.lite ? 4 : 0 });
     const bw = Math.max(2, Math.floor(w / 4));
     const bh = Math.max(2, Math.floor(h / 4));
     this.a = new THREE.WebGLRenderTarget(bw, bh, opts);
@@ -201,6 +224,14 @@ export class Post {
 
   render(scene: THREE.Scene, camera: THREE.Camera, boost: number): void {
     const r = this.renderer;
+    if (!this.enabled && this.lite && this.supported) {
+      r.setRenderTarget(this.rt);
+      r.render(scene, camera);
+      this.liteMat.uniforms.tScene.value = this.rt.texture;
+      this.liteMat.uniforms.px.value.set(1 / this.rt.width, 1 / this.rt.height);
+      this.pass(this.liteMat, null);
+      return;
+    }
     if (!this.enabled || !this.supported) {
       r.setRenderTarget(null);
       r.render(scene, camera);
