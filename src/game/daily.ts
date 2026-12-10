@@ -61,25 +61,38 @@ export function challengeFor(key: string): Challenge {
   };
 }
 
-/** Måltider (ms) för guld/silver/brons utifrån banans längd och skeppets fartfaktor. */
-export function medalTimes(trackLength: number, speedK: number, rule: Rule): [number, number, number] {
-  const k = rule === 'noBoost' ? 0.9 : 1;
-  const v = (x: number) => Math.round((trackLength / (x * speedK * k)) * 1000);
-  return [v(165), v(150), v(130)];
-}
-export function medalFor(ms: number, t: [number, number, number]): Medal {
-  return ms <= t[0] ? 'gold' : ms <= t[1] ? 'silver' : ms <= t[2] ? 'bronze' : 'none';
+/** Medalj efter placering bland dagens spelare: topp 10 % guld, 25 % silver, 50 % brons (alltid guld för plats 1). */
+export function medalForRank(rank: number, total: number): Medal {
+  if (rank <= Math.max(1, Math.ceil(total * 0.1))) return 'gold';
+  if (rank <= Math.ceil(total * 0.25)) return 'silver';
+  if (rank <= Math.ceil(total * 0.5)) return 'bronze';
+  return 'none';
 }
 export const MEDAL_ICON: Record<Medal, string> = { gold: '🥇', silver: '🥈', bronze: '🥉', none: '🏁' };
 
+export interface DailyStanding {
+  rank: number;
+  total: number;
+  medal: Medal;
+}
 interface Progress {
   best: Record<string, number>;
+  standing?: Record<string, DailyStanding>;
   streak: { last: string; n: number };
 }
 const load0 = (): Progress => load<Progress>('daily', { best: {}, streak: { last: '', n: 0 } });
 
 export function dailyBest(key: string): number | null {
   return load0().best[key] ?? null;
+}
+export function dailyStanding(key: string): DailyStanding | null {
+  return load0().standing?.[key] ?? null;
+}
+export function setDailyStanding(key: string, st: DailyStanding): void {
+  const p = load0();
+  (p.standing ??= {})[key] = st;
+  for (const k of Object.keys(p.standing).sort().slice(0, -40)) delete p.standing[k];
+  save('daily', p);
 }
 export function dailyStreak(today: string): number {
   const p = load0().streak;

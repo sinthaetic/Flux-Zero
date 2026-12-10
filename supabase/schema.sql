@@ -54,3 +54,49 @@ $$;
 
 revoke all on function public.submit_score(text, text, integer, uuid) from public;
 grant execute on function public.submit_score(text, text, integer, uuid) to anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Dagens utmaning: en bästa tid per enhet och dag (UTC).
+-- ---------------------------------------------------------------------------
+create table if not exists public.daily_scores (
+  day    date    not null,
+  device uuid    not null,
+  name   text    not null check (name ~ '^[A-Z0-9]{3}$'),
+  ms     integer not null check (ms between 15000 and 600000),
+  ts     bigint  not null,
+  primary key (day, device)
+);
+create index if not exists daily_scores_day_ms on public.daily_scores (day, ms);
+
+alter table public.daily_scores enable row level security;
+drop policy if exists "read daily" on public.daily_scores;
+create policy "read daily" on public.daily_scores for select to anon, authenticated using (true);
+
+revoke all on public.daily_scores from anon, authenticated;
+grant select (day, name, ms, ts) on public.daily_scores to anon, authenticated;
+
+create or replace function public.submit_daily(p_day date, p_name text, p_ms integer, p_device uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  today date := (now() at time zone 'utc')::date;
+begin
+  if p_day < today - 1 or p_day > today then raise exception 'wrong day'; end if;
+  if p_name !~ '^[A-Z0-9]{3}$' then raise exception 'bad name'; end if;
+  if p_ms < 15000 or p_ms > 600000 then raise exception 'implausible time'; end if;
+
+  insert into public.daily_scores (day, device, name, ms, ts)
+  values (p_day, p_device, p_name, p_ms, (extract(epoch from now()) * 1000)::bigint)
+  on conflict (day, device) do update
+    set name = excluded.name,
+        ms   = least(public.daily_scores.ms, excluded.ms),
+        ts   = case when excluded.ms < public.daily_scores.ms then excluded.ts else public.daily_scores.ts end
+    where excluded.ms < public.daily_scores.ms or excluded.name <> public.daily_scores.name;
+end;
+$$;
+
+revoke all on function public.submit_daily(date, text, integer, uuid) from public;
+grant execute on function public.submit_daily(date, text, integer, uuid) to anon, authenticated;

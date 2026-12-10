@@ -13,7 +13,7 @@ export interface Actions {
   start(): void;
   daily(): void;
   dailyShare(): void;
-  openLeaderboard(): void;
+  openLeaderboard(kind?: 'track' | 'daily'): void;
   openHelp(): void;
   openSettings(): void;
   closeScreen(): void; // tillbaka till föregående (meny/paus)
@@ -61,14 +61,13 @@ export interface DailyInfo {
   weather: string;
   bestMs: number | null;
   medalIcon: string;
+  rankText: string;
   streak: number;
 }
 
 export interface ChallengeResultData {
   totalMs: number;
-  medalIcon: string;
-  medalName: string;
-  targets: [number, number, number];
+  askName: boolean;
   bestMs: number;
   newBest: boolean;
   streak: number;
@@ -391,7 +390,6 @@ export class UI {
   }
 
   showChallengeResult(d: ChallengeResultData): void {
-    const tg = d.targets;
     const s = this.open(
       'results',
       'modal',
@@ -399,18 +397,23 @@ export class UI {
          <header><h2>${t('dailyTitle')}</h2>${d.newBest ? `<span class="chip">${t('dailyNew')}</span>` : ''}</header>
          <div class="res-cols">
            <div>
-             <div class="medal-big">${d.medalIcon}<span>${d.medalName}</span></div>
+             <div class="medal-big" data-f="medal">🏁<span data-f="medalName">${t('dailyLoading')}</span></div>
              <div class="kv big"><span>${t('totalTime')}</span><b>${fmtTime(d.totalMs)}</b></div>
              <div class="kv big accent"><span>${t('dailyBest')}</span><b>${fmtTime(d.bestMs)}</b></div>
+             <div class="kv big"><span>${t('dailyRank')}</span><b data-f="rank">–</b></div>
            </div>
            <div class="name-box">
              <p class="muted">${esc(d.info.trackName)} · ${esc(d.info.shipName)}</p>
              <p class="muted">${esc(d.info.rule)} · ${esc(d.info.weather)}</p>
-             <ul class="laps">
-               <li><span>🥇</span><b>${fmtTime(tg[0])}</b></li>
-               <li><span>🥈</span><b>${fmtTime(tg[1])}</b></li>
-               <li><span>🥉</span><b>${fmtTime(tg[2])}</b></li>
-             </ul>
+             ${
+               d.askName
+                 ? `<label>${t('enterInitials')}</label>
+                    <form data-act="form"><input name="n" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${t('initialsPlaceholder')}" inputmode="text" />
+                    <button class="btn primary" type="submit">${t('save')}</button></form>`
+                 : ''
+             }
+             <p class="saved hidden" data-f="saved">${t('saved')}</p>
+             <ol class="daily-top" data-f="top"></ol>
              <p class="chip alt">${d.streak === 1 ? t('dailyStreak1') : t('dailyStreak', { n: d.streak })}</p>
            </div>
          </div>
@@ -427,7 +430,28 @@ export class UI {
     window.setTimeout(() => btns.forEach((b) => (b.disabled = false)), 1500);
   }
 
-  showLeaderboard(entries: ScoreEntry[], highlightTs?: number, trackName?: string, source?: 'global' | 'local'): void {
+  /** Fyller i placering, medalj och dagens bästa i resultatrutan (null = ingen anslutning). */
+  setChallengeStanding(st: { rankText: string; medalIcon: string; medalName: string } | null, top: ScoreEntry[], myTs?: number): void {
+    const root = document.querySelector('.daily-res');
+    if (!root) return;
+    const set = (f: string, html: string) => {
+      const e = root.querySelector(`[data-f=${f}]`);
+      if (e) e.innerHTML = html;
+    };
+    if (st) {
+      set('medal', `${st.medalIcon}<span data-f="medalName">${esc(st.medalName)}</span>`);
+      set('rank', esc(st.rankText));
+    } else set('medalName', t('dailyOffline'));
+    set(
+      'top',
+      top
+        .slice(0, 5)
+        .map((e, i) => `<li class="${e.ts === myTs ? 'me' : ''}"><i>${i + 1}</i><b>${esc(e.name)}</b><span>${fmtTime(e.ms)}</span></li>`)
+        .join(''),
+    );
+  }
+
+  showLeaderboard(entries: ScoreEntry[], highlightTs?: number, trackName?: string, source?: 'global' | 'local', kind: 'track' | 'daily' = 'track'): void {
     const row = (e: ScoreEntry | undefined, i: number) =>
       `<li class="${e && e.ts === highlightTs ? 'me' : ''}"><i>${i + 1}</i><b>${e ? esc(e.name) : '–––'}</b><span>${e ? fmtTime(e.ms) : t('noTime')}</span>${e && e.ts === highlightTs ? `<em>${t('lbYou')}</em>` : ''}</li>`;
     const list = Array.from({ length: 10 }, (_, i) => row(entries[i], i));
@@ -435,7 +459,7 @@ export class UI {
       'leaderboard',
       'modal',
       `<div class="card wide">
-         <header><h2>${t('lbTitle')}</h2><span>${trackName ? `<b class="lb-track">${esc(trackName)}</b> · ` : ''}${t('lbSubtitle')}${source ? ` · <em class="lb-src ${source}">${t(source === 'global' ? 'lbGlobal' : 'lbLocal')}</em>` : ''}</span></header>
+         <header><h2>${t('lbTitle')}</h2><span class="lb-tabs"><button class="chip ${kind === 'track' ? 'on' : ''}" data-act="lbTrack">${t('lbTabTrack')}</button><button class="chip ${kind === 'daily' ? 'on' : ''}" data-act="lbDaily">${t('lbTabDaily')}</button></span><span>${trackName ? `<b class="lb-track">${esc(trackName)}</b> · ` : ''}${kind === 'daily' ? '' : t('lbSubtitle')}${source ? ` · <em class="lb-src ${source}">${t(source === 'global' ? 'lbGlobal' : 'lbLocal')}</em>` : ''}</span></header>
          <div class="lb-cols"><ol>${list.slice(0, 5).join('')}</ol><ol start="6">${list.slice(5).join('')}</ol></div>
          ${entries.length ? '' : `<p class="muted center">${t('lbEmpty')}</p>`}
          <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>
@@ -719,6 +743,8 @@ export class UI {
       daily: () => this.a.daily(),
       dailyShare: () => this.a.dailyShare(),
       lb: () => this.a.openLeaderboard(),
+      lbTrack: () => this.a.openLeaderboard('track'),
+      lbDaily: () => this.a.openLeaderboard('daily'),
       help: () => this.a.openHelp(),
       settings: () => this.a.openSettings(),
       close: () => this.a.closeScreen(),
@@ -745,6 +771,6 @@ function dailyCard(d: DailyInfo): string {
     <span class="d-head"><b>${t('dailyTitle')}</b><i>${d.date}</i></span>
     <span class="d-body">${esc(d.trackName)} · ${esc(d.shipName)}</span>
     <span class="d-rule">${esc(d.rule)} · ${esc(d.weather)}</span>
-    <span class="d-foot">${d.bestMs !== null ? `${d.medalIcon} ${fmtTime(d.bestMs)}` : t('dailyPlay')}${d.streak ? ` · 🔥 ${d.streak}` : ''}</span>
+    <span class="d-foot">${d.bestMs !== null ? `${d.medalIcon} ${fmtTime(d.bestMs)}${d.rankText ? ` · ${d.rankText}` : ''}` : t('dailyPlay')}${d.streak ? ` · 🔥 ${d.streak}` : ''}</span>
   </button>`;
 }

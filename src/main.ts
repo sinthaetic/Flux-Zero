@@ -6,8 +6,7 @@ import './style.css';
 
 import { setLang, detectLang, t, type Lang } from './strings';
 import { LAPS, BASE_URL } from './config';
-import { Track } from './game/track';
-import { challengeFor, dateKey, dailyBest, dailyStreak, recordDaily, medalTimes, medalFor, MEDAL_ICON, type Challenge, type Medal } from './game/daily';
+import { challengeFor, dateKey, dailyBest, dailyStreak, recordDaily, medalForRank, dailyStanding, setDailyStanding, MEDAL_ICON, type Challenge, type Medal } from './game/daily';
 import { load, save } from './storage';
 import { detectInAppBrowser, isTouch, isTV } from './env';
 import { PadNav } from './gamepad';
@@ -104,7 +103,7 @@ const actions: Actions = {
     if (r === 'copied') ui.toast(t('shareCopied'));
     else if (r === 'failed') ui.toast(t('shareFailed'));
   },
-  openLeaderboard: () => void openLeaderboard(),
+  openLeaderboard: (kind) => void openLeaderboard(kind),
   openHelp: () => {
     returnTo = 'menu';
     ui.showHelp(!!installEvt);
@@ -186,6 +185,11 @@ const actions: Actions = {
     else if (r === 'failed') ui.toast(t('shareFailed'));
   },
   saveScore: (name) => {
+    save('initials', name);
+    if (challenge) {
+      void submitDaily(challenge, name);
+      return;
+    }
     if (!lastResult) return;
     lastScoreTs = Date.now();
     void store.submit({ name, ms: lastResult.bestMs, ts: lastScoreTs });
@@ -300,23 +304,11 @@ function applyControlMode(): void {
 const RULE_KEY = { standard: 'ruleStandard', solo: 'ruleSolo', noBoost: 'ruleNoBoost', hard: 'ruleHard' } as const;
 const MEDAL_KEY: Record<Medal, 'medalGold' | 'medalSilver' | 'medalBronze' | 'medalNone'> = { gold: 'medalGold', silver: 'medalSilver', bronze: 'medalBronze', none: 'medalNone' };
 
-/** Medaljmål för en utmaning: banlängd och skeppets fartfaktor. */
-function targetsFor(c: Challenge, trackLength: number): [number, number, number] {
-  const k = 0.92 + (shipDef(c.ship).stats.speed - 1) * 0.0178;
-  return medalTimes(trackLength, k, c.rule);
-}
-
-const lenCache = new Map<string, number>();
-const trackLen = (id: string): number => {
-  let l = lenCache.get(id);
-  if (l === undefined) lenCache.set(id, (l = new Track(trackDef(id)).length));
-  return l;
-};
 function buildInfo(c: Challenge) {
   const td = trackDef(c.track);
   const best = dailyBest(c.key);
-  const len = best !== null ? trackLen(c.track) : 0;
-  const medal: Medal = best !== null ? medalFor(best, targetsFor(c, len)) : 'none';
+  const st = best !== null ? dailyStanding(c.key) : null;
+  const medal: Medal = st ? st.medal : 'none';
   const snow = c.weather === 'rain' && td.theme === 'ice';
   return {
     date: c.key,
@@ -326,6 +318,7 @@ function buildInfo(c: Challenge) {
     weather: t(c.weather === 'rain' ? (snow ? 'weatherSnow' : 'weatherRain') : 'weatherOff'),
     bestMs: best,
     medalIcon: MEDAL_ICON[medal],
+    rankText: st ? t('dailyRankOf', { rank: st.rank, total: st.total }) : '',
     streak: dailyStreak(c.key),
   };
 }
@@ -365,9 +358,15 @@ function endChallenge(): void {
   game.bestLapMs = bestLapMs;
 }
 
-async function openLeaderboard(): Promise<void> {
+async function openLeaderboard(kind: 'track' | 'daily' = 'track'): Promise<void> {
+  if (kind === 'daily') {
+    const c = challengeFor(dateKey());
+    const top = await store.dailyTop(c.key, 10);
+    ui.showLeaderboard(top, undefined, `${t(trackDef(c.track).nameKey)} · ${t(shipDef(c.ship).nameKey)}`, store.source, 'daily');
+    return;
+  }
   const top = await store.top(10);
-  ui.showLeaderboard(top, lastScoreTs || undefined, t(trackDef(trackId).nameKey), store.source);
+  ui.showLeaderboard(top, lastScoreTs || undefined, t(trackDef(trackId).nameKey), store.source, 'track');
 }
 
 function pauseGame(): void {
@@ -510,22 +509,39 @@ game.events = {
 
 async function onChallengeFinish(c: Challenge, total: number): Promise<void> {
   const rec = recordDaily(c.key, total);
-  const targets = targetsFor(c, game.track.length);
-  const medal = medalFor(total, targets);
+  const name = load<string>('initials', '') ?? '';
   const info = buildInfo(c);
-  lastChallengeShare = t('dailyShare', { date: c.key, track: info.trackName, ship: info.shipName, time: fmtTime(total), medal: MEDAL_ICON[medal] }) + (rec.streak > 1 ? ` 🔥${rec.streak}` : '');
+  lastChallengeShare = t('dailyShare', { date: c.key, track: info.trackName, ship: info.shipName, time: fmtTime(rec.best), medal: '' }) + (rec.streak > 1 ? ` 🔥${rec.streak}` : '');
   input.releaseAll();
   audio.finishSfx();
   buzz([30, 60, 30, 60, 90]);
   ui.finishSplash(game.finalPlace);
   await new Promise((r) => setTimeout(r, 2300));
   if (game.state !== 'finished') return;
-  if (medal !== 'none' || rec.newBest) {
-    setTimeout(() => audio.recordSfx(), 900);
-    music.play('record', 0.4);
-  } else music.play('menu');
+  music.play(rec.newBest ? 'record' : 'menu');
+  if (rec.newBest) setTimeout(() => audio.recordSfx(), 900);
   ui.showHud(false);
-  ui.showChallengeResult({ totalMs: total, medalIcon: MEDAL_ICON[medal], medalName: t(MEDAL_KEY[medal]), targets, bestMs: rec.best, newBest: rec.newBest, streak: rec.streak, info: buildInfo(c) });
+  ui.showChallengeResult({ totalMs: total, askName: !name, bestMs: rec.best, newBest: rec.newBest, streak: rec.streak, info });
+  if (name) void submitDaily(c, name);
+}
+
+/** Skickar dagens bästa tid, hämtar placering och dagens topp 5 och visar dem i resultatrutan. */
+async function submitDaily(c: Challenge, name: string): Promise<void> {
+  const best = dailyBest(c.key);
+  if (best === null) return;
+  const ts = Date.now();
+  await store.dailySubmit(c.key, { name, ms: best, ts });
+  const [rank, top] = await Promise.all([store.dailyRank(c.key, best), store.dailyTop(c.key, 5)]);
+  if (store.source === 'local') {
+    ui.setChallengeStanding(null, top, ts);
+    return;
+  }
+  const medal = medalForRank(rank.rank, rank.total);
+  setDailyStanding(c.key, { rank: rank.rank, total: rank.total, medal });
+  const rankText = t('dailyRankOf', { rank: rank.rank, total: rank.total });
+  const info = buildInfo(c);
+  lastChallengeShare = t('dailyShare', { date: c.key, track: info.trackName, ship: info.shipName, time: fmtTime(best), medal: `${MEDAL_ICON[medal]} ${rankText}` }) + (dailyStreak(c.key) > 1 ? ` 🔥${dailyStreak(c.key)}` : '');
+  ui.setChallengeStanding({ rankText, medalIcon: MEDAL_ICON[medal], medalName: t(MEDAL_KEY[medal]) }, top, ts);
 }
 
 async function onFinish(total: number, laps: number[], place: number): Promise<void> {

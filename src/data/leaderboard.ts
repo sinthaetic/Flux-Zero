@@ -39,6 +39,28 @@ export class LocalStore implements LeaderboardStore {
   }
 }
 
+export interface DailyRank {
+  rank: number;
+  total: number;
+}
+
+/** Dagens utmaning: lokal reserv (bara den här enhetens bästa tid per dag). */
+class LocalDaily {
+  private k = (day: string) => `dscores.${day}`;
+  top(day: string, n: number): ScoreEntry[] {
+    return load<ScoreEntry[]>(this.k(day), []).sort((a, b) => a.ms - b.ms).slice(0, n);
+  }
+  submit(day: string, e: ScoreEntry): void {
+    const all = load<ScoreEntry[]>(this.k(day), []);
+    const mine = all[0];
+    if (!mine || e.ms < mine.ms) save(this.k(day), [e]);
+  }
+  rank(day: string, ms: number): DailyRank {
+    const all = load<ScoreEntry[]>(this.k(day), []);
+    return { rank: all.filter((x) => x.ms < ms).length + 1, total: Math.max(1, all.length) };
+  }
+}
+
 /**
  * Global topplista via Supabase (PostgREST, ingen SDK). Schema och regler: supabase/schema.sql.
  * Läsning: tabellen scores (bara namn, tid, bana). Skrivning: funktionen submit_score (validerar bana, namn och rimlig tid).
@@ -52,7 +74,7 @@ export class SupabaseStore implements LeaderboardStore {
     const ctl = new AbortController();
     const to = setTimeout(() => ctl.abort(), 5000);
     try {
-      return await fetch(`${this.url}${path}`, { ...init, headers: this.headers(), signal: ctl.signal });
+      return await fetch(`${this.url}${path}`, { ...init, headers: { ...this.headers(), ...(init.headers as Record<string, string> | undefined) }, signal: ctl.signal });
     } finally {
       clearTimeout(to);
     }
@@ -69,11 +91,37 @@ export class SupabaseStore implements LeaderboardStore {
   async submit(e: ScoreEntry): Promise<void> {
     const r = await this.call('/rest/v1/rpc/submit_score', {
       method: 'POST',
-      body: JSON.stringify({ p_track: currentTrack, p_name: e.name.toUpperCase(), p_ms: Math.round(e.ms), p_device: deviceId() }),
+      body: JSON.stringify({ p_track: currentTrack, p_name: asciiName(e.name), p_ms: Math.round(e.ms), p_device: deviceId() }),
     });
     if (!r.ok) throw new Error('leaderboard submit failed');
   }
+  async dailyTop(day: string, n = MAX): Promise<ScoreEntry[]> {
+    const r = await this.call(`/rest/v1/daily_scores?select=name,ms,ts&day=eq.${day}&order=ms.asc&limit=${n}`);
+    if (!r.ok) throw new Error('daily fetch failed');
+    return (await r.json()) as ScoreEntry[];
+  }
+  private async count(query: string): Promise<number> {
+    const r = await this.call(`/rest/v1/daily_scores?select=ms&${query}&limit=1`, { headers: { Prefer: 'count=exact' } });
+    if (!r.ok) throw new Error('daily count failed');
+    const m = /\/(\d+)$/.exec(r.headers.get('content-range') ?? '');
+    if (!m) throw new Error('no count');
+    return +m[1];
+  }
+  async dailyRank(day: string, ms: number): Promise<DailyRank> {
+    const [better, total] = await Promise.all([this.count(`day=eq.${day}&ms=lt.${Math.round(ms)}`), this.count(`day=eq.${day}`)]);
+    return { rank: better + 1, total: Math.max(total, better + 1) };
+  }
+  async dailySubmit(day: string, e: ScoreEntry): Promise<void> {
+    const r = await this.call('/rest/v1/rpc/submit_daily', {
+      method: 'POST',
+      body: JSON.stringify({ p_day: day, p_name: asciiName(e.name), p_ms: Math.round(e.ms), p_device: deviceId() }),
+    });
+    if (!r.ok) throw new Error('daily submit failed');
+  }
 }
+
+/** Servern tar bara A–Z och 0–9. */
+const asciiName = (n: string): string => n.toUpperCase().replace(/[ÅÄ]/g, 'A').replace(/Ö/g, 'O').replace(/[^A-Z0-9]/g, 'A').padEnd(3, 'A').slice(0, 3);
 
 /** Anonymt enhets-id (slumpat, lokalt) – en rad per enhet och bana så att en spelare inte fyller hela listan. */
 function deviceId(): string {
@@ -93,13 +141,23 @@ const DEFAULT_KEY = 'sb_publishable_N0lU_kFXFZCmfINRcIUzxA_uzWiP0kS';
 export type ScoreSource = 'global' | 'local';
 export interface AppStore extends LeaderboardStore {
   source: ScoreSource;
+  dailyTop(day: string, n?: number): Promise<ScoreEntry[]>;
+  dailyRank(day: string, ms: number): Promise<DailyRank>;
+  dailySubmit(day: string, e: ScoreEntry): Promise<void>;
 }
 export function createStore(): AppStore {
   const url = import.meta.env.VITE_SUPABASE_URL || DEFAULT_URL;
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_KEY;
   const local = new LocalStore();
   const remote = new SupabaseStore(url, key);
+  const ld = new LocalDaily();
   const st: AppStore = {
+    dailyTop: (day, n = MAX) => remote.dailyTop(day, n).then((r) => ((st.source = 'global'), r), () => ((st.source = 'local'), ld.top(day, n))),
+    dailyRank: (day, ms) => remote.dailyRank(day, ms).then((r) => ((st.source = 'global'), r), () => ((st.source = 'local'), ld.rank(day, ms))),
+    dailySubmit: async (day, e) => {
+      ld.submit(day, e);
+      await remote.dailySubmit(day, e).catch(() => undefined);
+    },
     source: 'global',
     top: (n) => remote.top(n).then((r) => ((st.source = 'global'), r), () => ((st.source = 'local'), local.top(n))),
     qualifies: (ms) => remote.qualifies(ms).then((r) => ((st.source = 'global'), r), () => ((st.source = 'local'), local.qualifies(ms))),
