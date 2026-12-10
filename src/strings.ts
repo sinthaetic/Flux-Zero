@@ -212,7 +212,7 @@ const sv = {
   item_missile: 'Missil',
   item_mine: 'Mina',
   item_shield: 'Sköld',
-  item_pulse: 'Chockvåg',
+  item_pulse: 'Puls',
   hitBy: 'Träffad!',
   routeBridge: 'BRON – kort men smal',
   routeTrench: 'GRAVEN – längre, säkrare',
