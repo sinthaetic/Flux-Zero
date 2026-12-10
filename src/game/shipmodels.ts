@@ -59,16 +59,17 @@ export interface ShipDef {
   wingT?: number; // armvingens tjocklek
   canopyZ?: number; // cockpitens läge i längdled
   canopyS?: number; // cockpitens storlek
+  wear?: number; // slitage 0–1: repor, rostränder, kablar
   livery?: 'chevron' | 'racing' | 'bands' | 'split' | 'flame' | 'stealth'; // lackeringsmönster
 }
 
 export const SHIPS: ShipDef[] = [
   { id: 'vektor', nameKey: 'shipVektor', roleKey: 'roleVektor', stats: { speed: 6, accel: 6, handling: 6, shield: 6 }, base: '#dfe6f5', stripe: '#19e6ff', stripe2: '#ff2bd6', dark: '#1a2140', accent: 0xff2bd6, glow: 0x19e6ff, number: '07', fuseW: 1, podX: 1.25, podW: 0.34, podLen: 1, fin: 1, scale: 1.5, livery: 'chevron' },
   { id: 'kestrel', nameKey: 'shipKestrel', roleKey: 'roleKestrel', stats: { speed: 8, accel: 6, handling: 4, shield: 3 }, traits: { wallLoss: 1.6 }, base: '#ffb21f', stripe: '#16181f', stripe2: '#ff3b2e', dark: '#2a1a10', accent: 0xff6a00, glow: 0xff9a1f, number: '23', fuseW: 0.75, podX: 1.5, podW: 0.26, podLen: 1.15, fin: 1.4, scale: 1.5, noseLen: 1.3, podZ: 0.35, canard: 0.6, tail: 'center', sweep: -0.9, wingT: 0.08, canopyZ: 0.35, livery: 'racing' },
-  { id: 'bastion', nameKey: 'shipBastion', roleKey: 'roleBastion', stats: { speed: 5, accel: 5, handling: 6, shield: 9 }, traits: { wallLoss: 0.35, boostDrain: 1.2 }, base: '#2c8f6a', stripe: '#e8f0ff', stripe2: '#b6ff2a', dark: '#0f2a22', accent: 0xb6ff2a, glow: 0x7dffb0, number: '88', fuseW: 1.25, podX: 1.1, podW: 0.46, podLen: 0.88, fin: 0.7, scale: 1.45, noseLen: 0.85, rearWing: 1.9, nose: 'blunt', tail: 'v', sweep: 0.3, wingT: 0.18, canopyS: 1.15, livery: 'bands' },
+  { id: 'bastion', nameKey: 'shipBastion', roleKey: 'roleBastion', stats: { speed: 5, accel: 5, handling: 6, shield: 9 }, traits: { wallLoss: 0.35, boostDrain: 1.2 }, base: '#2c8f6a', stripe: '#e8f0ff', stripe2: '#b6ff2a', dark: '#0f2a22', accent: 0xb6ff2a, glow: 0x7dffb0, number: '88', wear: 0.5, fuseW: 1.25, podX: 1.1, podW: 0.46, podLen: 0.88, fin: 0.7, scale: 1.45, noseLen: 0.85, rearWing: 1.9, nose: 'blunt', tail: 'v', sweep: 0.3, wingT: 0.18, canopyS: 1.15, livery: 'bands' },
   { id: 'shard', nameKey: 'shipShard', roleKey: 'roleShard', stats: { speed: 6, accel: 8, handling: 8, shield: 3 }, traits: { airSteer: 2.2, boostTop: 0.94 }, base: '#2a1650', stripe: '#ff2bd6', stripe2: '#19e6ff', dark: '#0d0820', accent: 0x19e6ff, glow: 0xff5ae0, number: '13', fuseW: 0.9, podX: 1.75, podW: 0.3, podLen: 0.85, fin: 0.5, scale: 1.5, noseLen: 1.1, podZ: -0.3, canard: 1.3, rearWing: 1.2, nose: 'fork', tail: 'v', sweep: -0.3, livery: 'split' },
   { id: 'corvid', nameKey: 'shipCorvid', roleKey: 'roleCorvid', stats: { speed: 7, accel: 6, handling: 6, shield: 5 }, traits: { airGrav: 0.65, landLoss: 0, gapMin: 0.85, boostRegen: 0.7 }, base: '#303541', stripe: '#ff3b2e', stripe2: '#ffb21f', dark: '#0b0d12', accent: 0xff3b2e, glow: 0xff6a3a, number: '44', fuseW: 1.1, podX: 1.0, podW: 0.3, podLen: 0.9, fin: 0.4, scale: 1.5, noseLen: 1.2, delta: 2.3, tail: 'none', wingT: 0.05, livery: 'stealth' },
-  { id: 'mammoth', nameKey: 'shipMammoth', roleKey: 'roleMammoth', stats: { speed: 5, accel: 5, handling: 7, shield: 9 }, traits: { wallLoss: 0.25, gapMin: 1.1, boostAcc: 0.7 }, base: '#8d939c', stripe: '#ff7a00', stripe2: '#16181f', dark: '#23262c', accent: 0xffa000, glow: 0xffb040, number: '99', fuseW: 1.5, podX: 1.25, podW: 0.55, podLen: 0.8, fin: 0.5, scale: 1.45, noseLen: 0.7, rearWing: 2.2, heavy: true, nose: 'blunt', tail: 'none', wingT: 0.22, canopyS: 1.2, canopyZ: -0.3, livery: 'bands' },
+  { id: 'mammoth', nameKey: 'shipMammoth', roleKey: 'roleMammoth', stats: { speed: 5, accel: 5, handling: 7, shield: 9 }, traits: { wallLoss: 0.25, gapMin: 1.1, boostAcc: 0.7 }, base: '#8d939c', stripe: '#ff7a00', stripe2: '#16181f', dark: '#23262c', accent: 0xffa000, glow: 0xffb040, number: '99', wear: 0.9, fuseW: 1.5, podX: 1.25, podW: 0.55, podLen: 0.8, fin: 0.5, scale: 1.45, noseLen: 0.7, rearWing: 2.2, heavy: true, nose: 'blunt', tail: 'none', wingT: 0.22, canopyS: 1.2, canopyZ: -0.3, livery: 'bands' },
   { id: 'helix', nameKey: 'shipHelix', roleKey: 'roleHelix', stats: { speed: 7, accel: 7, handling: 6, shield: 3 }, traits: { boostDrain: 0.7, padEnergy: 1.8, boostTop: 0.95 }, base: '#eef1f5', stripe: '#00c2a8', stripe2: '#0a2540', dark: '#12202e', accent: 0x00ffd5, glow: 0x5affea, number: '31', fuseW: 0.8, podX: 1.35, podW: 0.28, podLen: 1.2, fin: 1.0, scale: 1.5, noseLen: 1.5, canard: 0.9, centerEngine: true, tail: 'center', sweep: 0.8, wingT: 0.07, canopyZ: 0.2, livery: 'racing' },
   { id: 'ember', nameKey: 'shipEmber', roleKey: 'roleEmber', stats: { speed: 6, accel: 8, handling: 5, shield: 5 }, traits: { boostAcc: 1.7, boostTop: 1.06, boostDrain: 1.35, boostRegen: 0.8 }, base: '#b3121b', stripe: '#15090b', stripe2: '#ffd400', dark: '#1a0608', accent: 0xffd400, glow: 0xff4020, number: '66', fuseW: 1.15, podX: 1.5, podW: 0.42, podLen: 1.0, fin: 1.2, scale: 1.5, noseLen: 0.9, rearWing: 1.6, canard: 0.5, nose: 'blunt', tail: 'none', canopyZ: 0.95, canopyS: 1.1, wingT: 0.14, livery: 'flame' },
 ];
@@ -238,6 +239,43 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
     g.fillRect(W / 2 - 110, H * 0.28, 220, 3);
     g.fillStyle = d.stripe2;
     g.fillRect(W / 2 - 70, H * 0.6, 140, 8);
+  }
+  if (d.wear) {
+    let seed = d.number.charCodeAt(0) * 131 + d.number.charCodeAt(1);
+    const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // slitna panelrutor
+    for (let i = 0; i < 26 * d.wear; i++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.13)' : 'rgba(255,255,255,0.10)';
+      g.fillRect(rnd() * W, rnd() * H, 30 + rnd() * 90, 14 + rnd() * 50);
+    }
+    // rostränder som rinner bakåt
+    for (let i = 0; i < 14 * d.wear; i++) {
+      const x = rnd() * W, y = rnd() * H * 0.8, l = 30 + rnd() * 110;
+      const gr = g.createLinearGradient(0, y, 0, y + l);
+      gr.addColorStop(0, 'rgba(120,60,20,0.35)');
+      gr.addColorStop(1, 'rgba(120,60,20,0)');
+      g.fillStyle = gr;
+      g.fillRect(x, y, 3 + rnd() * 5, l);
+    }
+    // repor
+    g.strokeStyle = 'rgba(15,15,20,0.45)';
+    g.lineWidth = 1.5;
+    for (let i = 0; i < 60 * d.wear; i++) {
+      const x = rnd() * W, y = rnd() * H, l = 8 + rnd() * 26;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + l, y + (rnd() - 0.5) * 10);
+      g.stroke();
+    }
+    // orange kablar längs skrovet
+    g.strokeStyle = 'rgba(255,120,30,0.85)';
+    g.lineWidth = 4;
+    for (const k of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(W / 2 + k * 60, H * 0.1);
+      g.bezierCurveTo(W / 2 + k * 100, H * 0.3, W / 2 + k * 30, H * 0.45, W / 2 + k * 80, H * 0.62);
+      g.stroke();
+    }
   }
   // pod-ränder (ytterkanter)
   g.fillStyle = d.stripe2;
