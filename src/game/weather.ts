@@ -9,6 +9,8 @@ const PROFILE: Record<Theme, { chance: number; max: number; storm: number }> = {
   mecha: { chance: 0.25, max: 0.9, storm: 0.4 },
   cyber: { chance: 0.55, max: 1, storm: 0.55 },
   dusk: { chance: 0.3, max: 0.9, storm: 0.35 },
+  water: { chance: 0.2, max: 0.8, storm: 0.2 },
+  ice: { chance: 0.6, max: 1, storm: 0.1 },
   day: { chance: 0.15, max: 0.75, storm: 0.12 },
 };
 

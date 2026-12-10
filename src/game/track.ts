@@ -4,10 +4,10 @@ export const TRACK_WIDTH = 26;
 const SAMPLES = 2000;
 import type { StringKey } from '../strings';
 
-export type TrackId = 'neon' | 'sun' | 'dusk' | 'cyber' | 'mecha';
-export type Theme = 'night' | 'day' | 'dusk' | 'cyber' | 'mecha';
+export type TrackId = 'neon' | 'sun' | 'dusk' | 'cyber' | 'mecha' | 'abyss' | 'cryo';
+export type Theme = 'night' | 'day' | 'dusk' | 'cyber' | 'mecha' | 'water' | 'ice';
 /** Stadsteman (mörkt, lysande skyltar) – resten är utomhusmiljöer med kust/himmel. */
-export const isNight = (t: Theme): boolean => t === 'night' || t === 'cyber' || t === 'mecha';
+export const isNight = (t: Theme): boolean => t === 'night' || t === 'cyber' || t === 'mecha' || t === 'water' || t === 'ice';
 
 export interface TrackDef {
   id: TrackId;

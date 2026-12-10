@@ -20,6 +20,8 @@ export const THEMES: Record<Theme, ThemeCfg> = {
   night: { fog: FOG_COLOR, near: 60, far: 950, hemiSky: 0x8aa8ff, hemiGround: 0x301050, hemiI: 1.6, sun: 0xff7ad9, sunI: 1.4, sunPos: [-0.4, 0.8, 0.5] },
   mecha: { fog: 0x14100e, near: 70, far: 1050, hemiSky: 0xb0c4d8, hemiGround: 0x3a1a10, hemiI: 1.5, sun: 0xffa060, sunI: 1.5, sunPos: [-0.5, 0.55, 0.45] },
   cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
+  water: { fog: 0x04243a, near: 50, far: 900, hemiSky: 0x4ad0ff, hemiGround: 0x0a2a40, hemiI: 1.7, sun: 0x7affe8, sunI: 1.4, sunPos: [-0.3, 0.9, 0.3] },
+  ice: { fog: 0x142a4a, near: 90, far: 1400, hemiSky: 0xbfe0ff, hemiGround: 0x40608a, hemiI: 1.9, sun: 0xcfe8ff, sunI: 1.6, sunPos: [-0.4, 0.5, 0.5] },
   dusk: { fog: 0x9a4458, near: 140, far: 1800, hemiSky: 0xffb48a, hemiGround: 0x502040, hemiI: 1.6, sun: 0xffa050, sunI: 1.7, sunPos: [-0.6, 0.28, 0.4] },
   day: { fog: 0xbcdcf4, near: 160, far: 2100, hemiSky: 0xd8ecff, hemiGround: 0x9a7a55, hemiI: 1.9, sun: 0xfff0d0, sunI: 2.1, sunPos: [-0.5, 0.7, 0.45] },
 };
@@ -121,7 +123,7 @@ function roadTexture(): THREE.CanvasTexture {
 /** Asfalt/betong: skiftande rutor, fogar, hjulspår, oljefläckar och korn. Returnerar färg, råhet och relief. */
 function asphaltSet(theme: Theme): { map: THREE.CanvasTexture; rough: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
   const night = isNight(theme);
-  const base = theme === 'mecha' ? [44, 44, 50] : theme === 'cyber' ? [22, 36, 42] : night ? [26, 30, 52] : theme === 'dusk' ? [70, 56, 66] : [78, 82, 96];
+  const base = theme === 'ice' ? [150, 186, 214] : theme === 'water' ? [20, 46, 62] : theme === 'mecha' ? [44, 44, 50] : theme === 'cyber' ? [22, 36, 42] : night ? [26, 30, 52] : theme === 'dusk' ? [70, 56, 66] : [78, 82, 96];
   let seed = theme === 'cyber' ? 17 : night ? 11 : 23;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const draw = (kind: 'map' | 'rough' | 'bump') => (g: CanvasRenderingContext2D) => {

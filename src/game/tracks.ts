@@ -1,9 +1,10 @@
 import type { TrackDef, ForkDef } from './track';
+import type { StringKey } from '../strings';
 
 type P = [number, number, number];
 
 /** Enkel "sköldpadda" för att rita banor: rakor, högersvängar (r) och vänstersvängar (l) med höjdändring. */
-function turtle() {
+export function turtle() {
   const pts: P[] = [[0, 0, 0]];
   let x = 0, y = 0, z = 0, th = 0;
   const marks: Record<string, number> = {};
@@ -71,6 +72,61 @@ function turtle() {
       api.fwd(len);
       return api.mark(name + 'b');
     },
+    /**
+     * Stänger slingan: Dubins-väg (båge–rak–båge) från nuvarande pose till (−lead, 0) med riktning 0, sedan `lead` rakt fram till origo.
+     * Höjdskillnaden tillbaka till y = 0 fördelas jämnt över den tillagda sträckan. Returnerar false om ingen väg med radien r finns.
+     */
+    closeLoop(r: number, lead = 220) {
+      const gx = -lead, gz = 0, gth = 0;
+      const TAU = Math.PI * 2;
+      const mod = (a: number) => ((a % TAU) + TAU) % TAU;
+      let best: { s1: 1 | -1; s2: 1 | -1; a1: number; L: number; a2: number } | null = null;
+      for (const s1 of [1, -1] as const) {
+        for (const s2 of [1, -1] as const) {
+          // cirklarnas medelpunkter (th ökar för dir = +1)
+          const c1x = x - s1 * r * Math.sin(th), c1z = z + s1 * r * Math.cos(th);
+          const c2x = gx - s2 * r * Math.sin(gth), c2z = gz + s2 * r * Math.cos(gth);
+          const dx = c2x - c1x, dz = c2z - c1z;
+          const d = Math.hypot(dx, dz);
+          const phi = Math.atan2(dz, dx);
+          const cands: Array<{ psi: number; L: number }> = [];
+          if (s1 === s2) cands.push({ psi: phi, L: d });
+          else if (d >= 2 * r) {
+            const al = Math.asin((2 * r) / d);
+            const L = Math.sqrt(d * d - 4 * r * r);
+            cands.push({ psi: phi + s1 * al, L }, { psi: phi - s1 * al, L });
+          }
+          for (const c of cands) {
+            // simulera för att verifiera att just denna tangent ger rätt slutpose
+            const a1 = mod(s1 * (c.psi - th));
+            const a2 = mod(s2 * (gth - c.psi));
+            let px = x, pz = z, pth = th;
+            const arc = (sg: number, ang: number) => {
+              const cx = px - sg * r * Math.sin(pth), cz = pz + sg * r * Math.cos(pth);
+              pth += sg * ang;
+              px = cx + sg * r * Math.sin(pth);
+              pz = cz - sg * r * Math.cos(pth);
+            };
+            arc(s1, a1);
+            px += Math.cos(pth) * c.L;
+            pz += Math.sin(pth) * c.L;
+            arc(s2, a2);
+            if (Math.hypot(px - gx, pz - gz) > 1 || Math.abs(mod(pth - gth + Math.PI) - Math.PI) > 0.01) continue;
+            const tot = (a1 + a2) * r + c.L;
+            if (!best || tot < best.a1 * r + best.L + best.a2 * r) best = { s1, s2, a1, L: c.L, a2 };
+          }
+        }
+      }
+      if (!best) return false;
+      const total = (best.a1 + best.a2) * r + best.L + lead;
+      const dyAll = -y;
+      const deg = (a: number) => (a * 180) / Math.PI;
+      if (best.a1 > 1e-3) api.turn(best.s1 === 1 ? 1 : -1, deg(best.a1), r, (dyAll * best.a1 * r) / total);
+      if (best.L > 1e-3) api.fwd(best.L, (dyAll * best.L) / total);
+      if (best.a2 > 1e-3) api.turn(best.s2 === 1 ? 1 : -1, deg(best.a2), r, (dyAll * best.a2 * r) / total);
+      api.fwd(lead, (dyAll * lead) / total);
+      return true;
+    },
     end() {
       return { pts, marks, heads, x, y, z, th };
     },
@@ -78,7 +134,7 @@ function turtle() {
   return api;
 }
 
-const SCALE = { neon: 1.6, cyber: 1.45, sun: 1.7 };
+const SCALE = { neon: 1.6, cyber: 1.45, sun: 1.7, abyss: 1.1, cryo: 1.1 };
 
 type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[]; spire?: [number, number]; loops?: Array<[number, number]> };
 
@@ -410,17 +466,181 @@ function cyberControl(): Built {
   };
 }
 
+/** Gemensam byggare för sidovägar över/under en dal eller kulle (som Kromspiran): rak bro mellan två märken. */
+function sideRouteFor(r: ReturnType<ReturnType<typeof turtle>['end']>, scale: number, a: number, b: number, cut: number, mainKey: StringKey, sideKey: StringKey, sideHigh: boolean, hole = 55): ForkDef {
+  const br = bridge(r.pts[a], r.pts[b], 1, 6.5 / scale, 70 / scale);
+  const ja = Math.round(br.n * cut);
+  return { a, b, side: 1, control: br.control, jumps: [[ja, ja + 2]], narrows: [[ja + 3, Math.min(br.n, ja + 7), 0.62]], hole, x0: 6.5, taper: 70, mainKey, sideKey, sideHigh };
+}
+
+export type Variant = { d: number[]; r: number; lead: number; e?: number[] };
+
+/** Djuphavet: vatten, dyk under ytan, spiraler, hopp, två vägval och en genväg. */
+export function abyssControl(v: Variant = { d: [-1, -1, -1, -1, 1, 1, -1, -1], r: 110, lead: 300, e: [0, 200, 0] }): Built & { ok: boolean; r: ReturnType<ReturnType<typeof turtle>['end']> } {
+  const t = turtle();
+  const [d1, d2, d3, d4, d5, d6, d7 = 1, d8 = 1] = v.d;
+  const [e0, e1, e2] = v.e ?? [0, 0, 0];
+  t.fwd(520)
+    .jump(80, 'j1')
+    .fwd(120)
+    .turn(d1 as 1 | -1, 90, 120)
+    .fwd(160)
+    .narrowFrom('n1')
+    .turn(d2 as 1 | -1, 50, 90)
+    .turn((-d2) as 1 | -1, 50, 90)
+    .mark('n1b')
+    .fwd(260, -30)
+    .fwd(150, -40)
+    .mark('tin')
+    .fwd(270, -70)
+    .turn(d3 as 1 | -1, 360, 85, -70)
+    .fwd(240)
+    .turn((-d3) as 1 | -1, 360, 85, 70)
+    .fwd(160)
+    .hole(120, 'h1')
+    .fwd(280, 105)
+    .mark('tout')
+    .fwd(150)
+    .mark('f1a')
+    .fwd(170, -110)
+    .fwd(80)
+    .fwd(300, 110)
+    .mark('f1b')
+    .turn(d4 as 1 | -1, 180, 100)
+    .fwd(200 + e0)
+    .jump(100, 'j2')
+    .fwd(160)
+    .turn(d5 as 1 | -1, 540, 80, 170)
+    .fwd(100)
+    .jump(90, 'j3')
+    .fwd(120)
+    .turn((-d5) as 1 | -1, 360, 80, -170)
+    .fwd(120)
+    .turn(d7 as 1 | -1, 90, 110)
+    .fwd(80 + e1)
+    .mark('k1a')
+    .turn((-d6) as 1 | -1, 180, 42)
+    .fwd(240)
+    .turn(d6 as 1 | -1, 180, 42)
+    .mark('k1b')
+    .fwd(100)
+    .turn(d8 as 1 | -1, 90, 110)
+    .fwd(100 + e2)
+    .mark('f2a')
+    .fwd(170, 110)
+    .fwd(60)
+    .fwd(170, -110)
+    .mark('f2b')
+    .fwd(100)
+    .hole(130, 'h2')
+    .fwd(80);
+  const ok = t.closeLoop(v.r, v.lead);
+  const r = t.end();
+  const m = r.marks;
+  return {
+    ok,
+    r,
+    control: r.pts.slice(0, -1),
+    tunnel: [m.tin, m.tout],
+    jumps: [[m.j1a, m.j1b], [m.j2a, m.j2b], [m.j3a, m.j3b]],
+    holes: [[m.h1a, m.h1b, -1], [m.h2a, m.h2b, 1]],
+    narrows: [[m.n1a, m.n1b, 0.62]],
+    skips: [[m.k1a, m.k1b]],
+    forks: [sideRouteFor(r, SCALE.abyss, m.f1a, m.f1b, 0.44, 'routeTrench', 'routeReef', true), sideRouteFor(r, SCALE.abyss, m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false)],
+  };
+}
+
+/** Kryobanan: snö och is, nedåtspiral, glaciärtunnel, korkskruv, hopp, två vägval och en genväg. */
+export function cryoControl(v: Variant = { d: [1, 1, 1, 1, 1, -1], r: 110, lead: 300, e: [0, 0, 0] }): Built & { ok: boolean; r: ReturnType<ReturnType<typeof turtle>['end']> } {
+  const t = turtle();
+  const [d1, d2, d3, d4, d5, d6] = v.d;
+  const [e0, e1, e2] = v.e ?? [0, 0, 0];
+  t.fwd(480)
+    .jump(90, 'j1')
+    .fwd(100)
+    .turn(d1 as 1 | -1, 90, 110)
+    .fwd(150)
+    .narrowFrom('n1')
+    .turn(d2 as 1 | -1, 50, 90)
+    .turn((-d2) as 1 | -1, 50, 90)
+    .mark('n1b')
+    .fwd(420, -80)
+    .hole(140, 'h1')
+    .fwd(80)
+    .turn(d2 as 1 | -1, 360, 80, -100)
+    .fwd(150)
+    .mark('tin')
+    .fwd(120)
+    .turn(d3 as 1 | -1, 90, 100)
+    .fwd(200)
+    .turn((-d3) as 1 | -1, 90, 100)
+    .fwd(120)
+    .mark('tout')
+    .fwd(150)
+    .mark('f1a')
+    .fwd(180, 110)
+    .fwd(60)
+    .fwd(180, -110)
+    .mark('f1b')
+    .turn(d4 as 1 | -1, 180, 100)
+    .fwd(240 + e0)
+    .jump(110, 'j2')
+    .fwd(120)
+    .mark('r1a')
+    .fwd(300)
+    .mark('r1b')
+    .turn(d5 as 1 | -1, 540, 85, 280)
+    .fwd(80)
+    .jump(100, 'j3')
+    .fwd(120)
+    .turn((-d5) as 1 | -1, 360, 85, -100)
+    .fwd(160 + e1)
+    .mark('k1a')
+    .turn((-d6) as 1 | -1, 180, 42)
+    .fwd(240)
+    .turn(d6 as 1 | -1, 180, 42)
+    .mark('k1b')
+    .fwd(160 + e2)
+    .mark('f2a')
+    .fwd(170, -110)
+    .fwd(90)
+    .fwd(300, 110)
+    .mark('f2b')
+    .fwd(100)
+    .hole(130, 'h2')
+    .fwd(80);
+  const ok = t.closeLoop(v.r, v.lead);
+  const r = t.end();
+  const m = r.marks;
+  return {
+    ok,
+    r,
+    control: r.pts.slice(0, -1),
+    tunnel: [m.tin, m.tout],
+    jumps: [[m.j1a, m.j1b], [m.j2a, m.j2b], [m.j3a, m.j3b]],
+    holes: [[m.h1a, m.h1b, -1], [m.h2a, m.h2b, 1]],
+    narrows: [[m.n1a, m.n1b, 0.62]],
+    skips: [[m.k1a, m.k1b]],
+    rolls: [[m.r1a, m.r1b, Math.PI * 2]],
+    forks: [sideRouteFor(r, SCALE.cryo, m.f1a, m.f1b, 0.3, 'routeOver', 'routeUnder', false), sideRouteFor(r, SCALE.cryo, m.f2a, m.f2b, 0.44, 'routeCave', 'routeBridge', true)],
+  };
+}
+
 const DUSK = duskControl();
 const NEON = neonControl();
 const CYBER = cyberControl();
 const MECHA = mechaControl();
 const SUN = sunControl();
+const ABYSS = abyssControl();
+const CRYO = cryoControl();
 
 export const TRACKS: TrackDef[] = [
   { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips, rolls: NEON.rolls, forks: NEON.forks },
   { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes, narrows: SUN.narrows, skips: SUN.skips, forks: SUN.forks },
   { id: 'dusk', nameKey: 'trackDusk', subKey: 'trackDuskSub', theme: 'dusk', scale: 1.7, control: DUSK.control, tunnel: DUSK.tunnel, jumps: DUSK.jumps, holes: DUSK.holes, narrows: DUSK.narrows, skips: DUSK.skips, rolls: DUSK.rolls },
   { id: 'cyber', nameKey: 'trackCyber', subKey: 'trackCyberSub', theme: 'cyber', scale: 1.45, control: CYBER.control, jumps: CYBER.jumps, holes: CYBER.holes, narrows: CYBER.narrows, skips: CYBER.skips, rolls: CYBER.rolls, forks: CYBER.forks, spire: CYBER.spire },
+  { id: 'abyss', nameKey: 'trackAbyss', subKey: 'trackAbyssSub', theme: 'water', scale: SCALE.abyss, control: ABYSS.control, tunnel: ABYSS.tunnel, jumps: ABYSS.jumps, holes: ABYSS.holes, narrows: ABYSS.narrows, skips: ABYSS.skips, forks: ABYSS.forks },
+  { id: 'cryo', nameKey: 'trackCryo', subKey: 'trackCryoSub', theme: 'ice', scale: SCALE.cryo, control: CRYO.control, tunnel: CRYO.tunnel, jumps: CRYO.jumps, holes: CRYO.holes, narrows: CRYO.narrows, skips: CRYO.skips, rolls: CRYO.rolls, forks: CRYO.forks },
   { id: 'mecha', nameKey: 'trackMecha', subKey: 'trackMechaSub', theme: 'mecha', scale: 1.1, control: MECHA.control, jumps: MECHA.jumps, holes: MECHA.holes, narrows: MECHA.narrows, skips: MECHA.skips, rolls: MECHA.rolls, loops: MECHA.loops },
 ];
 
