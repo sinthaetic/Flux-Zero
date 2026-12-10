@@ -497,6 +497,24 @@ export class Track {
     return ((s % this.length) + this.length) % this.length;
   }
 
+  /** Projicerar en världspunkt på banan nära s0: ger bandistans (samma varvräkning som s0) och sidoläge. */
+  project(p: THREE.Vector3, s0: number, win = 30): { s: number; x: number } {
+    const i0 = Math.round(this.wrap(s0) / this.ds);
+    const K = Math.ceil(win / this.ds);
+    let bk = 0, bd = Infinity;
+    for (let k = -K; k <= K; k++) {
+      const a = this.wi(i0 + k) * 3;
+      const dx = this.pos[a] - p.x, dy = this.pos[a + 1] - p.y, dz = this.pos[a + 2] - p.z;
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d < bd) { bd = d; bk = k; }
+    }
+    let s = s0 + bk * this.ds; // närmaste sampling
+    const f = this.frameAt(s, makeFrame());
+    s += (p.x - f.pos.x) * f.tan.x + (p.y - f.pos.y) * f.tan.y + (p.z - f.pos.z) * f.tan.z;
+    this.frameAt(s, f);
+    return { s, x: (p.x - f.pos.x) * f.right.x + (p.y - f.pos.y) * f.right.y + (p.z - f.pos.z) * f.right.z };
+  }
+
   frameAt(s: number, out: Frame): Frame {
     const u = this.wrap(s) / this.ds;
     const f = Math.floor(u);

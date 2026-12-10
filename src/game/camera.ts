@@ -32,6 +32,20 @@ export class ChaseCam {
     this.init = false;
   }
 
+  /** Skeppet byter väg (delning/anslutning): behåll kamerans världsläge genom att flytta sidoläget. */
+  shiftLat(d: number): void {
+    this.lat += d;
+    this.lookLat += d;
+    this.switching = true;
+  }
+  private switching = false;
+  private lastPos = new THREE.Vector3();
+  private lastLook = new THREE.Vector3();
+  private velP = new THREE.Vector3();
+  private velL = new THREE.Vector3();
+  private offP = new THREE.Vector3();
+  private offL = new THREE.Vector3();
+
   addShake(a: number): void {
     this.shake = Math.max(this.shake, a);
   }
@@ -62,10 +76,32 @@ export class ChaseCam {
       this.lat += (latT - this.lat) * k(10);
       this.lookLat += (lookLatT - this.lookLat) * k(8);
     }
-    track.frameAt(ship.s - this.back, this.f);
+    const sBack = ship.s - this.back;
+    track.frameAt(Math.max(0, sBack), this.f);
+    // strax efter en delning ligger kameran före sidovägens början: förläng bakåt i stället för att klampa
+    if (sBack < 0 && track.open) this.f.pos.addScaledVector(this.f.tan, sBack);
     this.pos.copy(this.f.pos).addScaledVector(this.f.right, this.lat).addScaledVector(this.f.up, this.height + ship.airH * 0.55);
     track.frameAt(ship.s + 18, this.f2);
     this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5 + ship.airH * 0.8);
+
+    // väg byts (delning/anslutning): ta upp kamerakastet mjukt
+    if (this.switching) {
+      this.switching = false;
+      this.offP.copy(this.lastPos).add(this.velP).sub(this.pos);
+      this.offL.copy(this.lastLook).add(this.velL).sub(this.look);
+      if (this.offP.length() > 12) this.offP.setLength(12);
+    }
+    if (this.offP.lengthSq() > 1e-4) {
+      const d = Math.exp(-dt * 6);
+      this.offP.multiplyScalar(d);
+      this.offL.multiplyScalar(d);
+      this.pos.add(this.offP);
+      this.look.add(this.offL);
+    }
+    this.velP.subVectors(this.pos, this.lastPos);
+    this.velL.subVectors(this.look, this.lastLook);
+    this.lastPos.copy(this.pos);
+    this.lastLook.copy(this.look);
 
     // genväg: följ skeppet i luften i stället för vägen
     const fl = ship.flight;

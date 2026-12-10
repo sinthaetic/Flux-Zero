@@ -4,6 +4,7 @@ import { Track, isNight, type Fork, type TrackDef } from './track';
 import { TRACKS } from './tracks';
 import { World, THEMES } from './world';
 import { Ship, BASE_SPEED } from './ship';
+const BARRIERS_ON = false;
 import { SHIPS, setShipEnv, type ShipDef } from './shipmodels';
 import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
@@ -309,7 +310,8 @@ export class Game {
   }
 
   private applyBarriers(): void {
-    const lv = this.difficulty === 'easy' ? 0.3 : this.difficulty === 'normal' ? 0.75 : 1;
+    // Spärrarna är avstängda tills de har en rättvis, tydligt förvarnad form (slumpade block hinns inte med i hög fart).
+    const lv = BARRIERS_ON ? (this.difficulty === 'easy' ? 0.3 : this.difficulty === 'normal' ? 0.75 : 1) : 0;
     this.track.barrierLevel = lv;
     this.world.setBarrierLevel(lv);
   }
@@ -486,9 +488,12 @@ export class Game {
     if (fk) {
       // anslutning: sidovägens slut → tillbaka på huvudbanan
       if (sh.s >= fk.track.length - 0.5) {
-        sh.s = sh.base + fk.sb + (sh.s - fk.track.length);
-        sh.x = Math.max(-11, Math.min(11, sh.x + fk.side * fk.x0));
+        const ox = sh.x;
+        const q = this.track.project(sh.group.position, sh.base + fk.sb + (sh.s - fk.track.length), 24);
+        sh.s = q.s;
+        sh.x = Math.max(-11, Math.min(11, q.x));
         sh.fork = null;
+        if (sh === this.ship) this.cam.shiftLat(sh.x - ox);
       }
     } else if (sh.koT <= 0) {
       const L = this.track.length;
@@ -501,8 +506,11 @@ export class Game {
           if (sh === this.ship) this.events.route?.(true, f);
           sh.base = base;
           const hw = f.track.halfAt(0) - 1.5;
-          sh.s = Math.max(0.05, sh.s - base - f.sa);
-          sh.x = Math.max(-hw, Math.min(hw, sh.x - f.side * f.x0));
+          const ox = sh.x;
+          const q = f.track.project(sh.group.position, Math.max(0.05, sh.s - base - f.sa), 24);
+          sh.s = Math.max(0.05, q.s);
+          sh.x = Math.max(-hw, Math.min(hw, q.x));
+          if (sh === this.ship) this.cam.shiftLat(sh.x - ox);
           break;
         }
       }
