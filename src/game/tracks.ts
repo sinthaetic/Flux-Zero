@@ -168,44 +168,50 @@ function neonControl(): Built {
 /** Titanverket: mechabana – dubbelloop, spiraler åt alla håll, upp-och-nervänd sträcka, korkskruv och en DNA-dubbelspiral. */
 function mechaControl(): Built {
   const t = turtle();
-  t.fwd(380)
+  t.fwd(320)
     .loop(54, 34, 'L1')
-    .fwd(170)
+    .fwd(150)
     .loop(50, -34, 'L2')
-    .fwd(140)
+    .fwd(90)
     .turn(1, 90, 90)
-    .fwd(120)
-    .turn(-1, 360, 75, 100)
-    .fwd(80)
-    .mark('r1a')
-    .fwd(260)
-    .mark('r1b')
-    .fwd(80)
-    .turn(1, 360, 75, -100)
-    .fwd(260)
-    .turn(1, 90, 90)
+    .fwd(70)
+    .turn(-1, 360, 75, 100) // vänsterspiral uppåt
     .fwd(60)
+    .mark('r1a')
+    .fwd(220)
+    .mark('r1b')
+    .fwd(60)
+    .turn(1, 360, 75, -100) // högerspiral nedåt
+    .fwd(620)
+    .turn(1, 90, 90)
+    .fwd(40)
     .mark('r2a')
-    .fwd(300)
+    .fwd(260)
     .mark('r2b')
-    .fwd(80)
+    .fwd(60)
     .jump(80, 'j1')
-    .fwd(100)
+    .fwd(60)
+    .fwd(200, 90)
+    .turn(-1, 360, 70, -90) // vänsterspiral nedåt
+    .fwd(40)
     .turn(1, 60, 100)
     .turn(-1, 60, 100)
-    .fwd(200)
-    .turn(1, 90, 90)
-    .fwd(80)
-    .hole(140, 'h1')
-    .fwd(60)
-    .loop(52, 34, 'L3')
-    .fwd(190)
-    .turn(1, 360, 70, 60)
-    .fwd(130)
-    .turn(-1, 360, 70, -60)
     .fwd(100)
     .turn(1, 90, 90)
-    .fwd(269.2);
+    .fwd(60)
+    .hole(140, 'h1')
+    .fwd(40)
+    .loop(52, 34, 'L3')
+    .fwd(170)
+    .turn(1, 360, 70, 60) // DNA: högerspiral upp …
+    .fwd(130)
+    .turn(-1, 360, 70, -60) // … vänsterspiral ned
+    .fwd(40)
+    .fwd(340, 140)
+    .turn(1, 720, 85, -140) // dubbel nedåtspiral
+    .fwd(10)
+    .turn(1, 90, 90)
+    .fwd(419.2);
   const r = t.end();
   const m = r.marks;
   return {
@@ -415,7 +421,7 @@ export const TRACKS: TrackDef[] = [
   { id: 'sun', nameKey: 'trackSun', subKey: 'trackSunSub', theme: 'day', scale: 1.7, control: SUN.control, tunnel: SUN.tunnel, jumps: SUN.jumps, holes: SUN.holes, narrows: SUN.narrows, skips: SUN.skips, forks: SUN.forks },
   { id: 'dusk', nameKey: 'trackDusk', subKey: 'trackDuskSub', theme: 'dusk', scale: 1.7, control: DUSK.control, tunnel: DUSK.tunnel, jumps: DUSK.jumps, holes: DUSK.holes, narrows: DUSK.narrows, skips: DUSK.skips, rolls: DUSK.rolls },
   { id: 'cyber', nameKey: 'trackCyber', subKey: 'trackCyberSub', theme: 'cyber', scale: 1.45, control: CYBER.control, jumps: CYBER.jumps, holes: CYBER.holes, narrows: CYBER.narrows, skips: CYBER.skips, rolls: CYBER.rolls, forks: CYBER.forks, spire: CYBER.spire },
-  { id: 'mecha', nameKey: 'trackMecha', subKey: 'trackMechaSub', theme: 'mecha', scale: 1.3, control: MECHA.control, jumps: MECHA.jumps, holes: MECHA.holes, narrows: MECHA.narrows, skips: MECHA.skips, rolls: MECHA.rolls, loops: MECHA.loops },
+  { id: 'mecha', nameKey: 'trackMecha', subKey: 'trackMechaSub', theme: 'mecha', scale: 1.1, control: MECHA.control, jumps: MECHA.jumps, holes: MECHA.holes, narrows: MECHA.narrows, skips: MECHA.skips, rolls: MECHA.rolls, loops: MECHA.loops },
 ];
 
 export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

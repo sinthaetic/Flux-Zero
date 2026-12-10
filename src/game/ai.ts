@@ -5,9 +5,9 @@ export type Difficulty = 'easy' | 'normal' | 'hard';
 
 /** Basfart (andel av grundfart), gummiband och boostlust per svårighetsgrad. */
 export const DIFFICULTY: Record<Difficulty, { speed: number; rubber: number; boost: number; pads: number; aggr: number; skip: number }> = {
-  easy: { speed: 0.74, rubber: 0.03, boost: 0.1, pads: 0.25, aggr: 0, skip: 0.1 },
-  normal: { speed: 0.8, rubber: 0.05, boost: 0.3, pads: 0.5, aggr: 0.1, skip: 0.3 },
-  hard: { speed: 0.88, rubber: 0.06, boost: 0.6, pads: 0.8, aggr: 0.35, skip: 0.6 },
+  easy: { speed: 0.8, rubber: 0.05, boost: 0.2, pads: 0.4, aggr: 0, skip: 0.2 },
+  normal: { speed: 0.93, rubber: 0.11, boost: 0.55, pads: 0.7, aggr: 0.22, skip: 0.5 },
+  hard: { speed: 1.0, rubber: 0.15, boost: 0.9, pads: 0.9, aggr: 0.5, skip: 0.8 },
 };
 
 export interface AiOutput {
@@ -40,7 +40,7 @@ export class AiDriver {
       return x - Math.floor(x);
     };
     this.lane = (r(1) - 0.5) * 12;
-    this.skill = DIFFICULTY[diff].speed + (r(2) - 0.5) * 0.04;
+    this.skill = DIFFICULTY[diff].speed + (r(2) - 0.5) * 0.05;
     this.laneT = r(3) * 4;
   }
 

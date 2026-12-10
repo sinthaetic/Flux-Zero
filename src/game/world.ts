@@ -1044,6 +1044,7 @@ export class World {
     }
 
     // --- stad ---
+    if (theme === 'mecha') this.mechSpots = this.pickMechSpots(track);
     g.add(this.buildCity(track, quality === 'high' ? 560 : 320, theme === 'mecha' ? 230 : 620));
     if (track.def.spire) this.buildSpire(track);
     if (theme === 'mecha') this.buildMecha(track, quality === 'high' ? 9 : 5);
@@ -1283,7 +1284,35 @@ export class World {
   }
 
   /** Tunnel: valv av mörk betong med lysremsor och portaler. */
-  /** Mecha-scenografi: jättelika robotar runt banan och kugghjul i mitten av looparna. */
+  /** Platser där en kolossal robot står bredbent över vägen: raka, jämna partier långt från loopar, hopp, hål och rullningar. */
+  private pickMechSpots(track: Track): Array<{ s: number; x: number; z: number }> {
+    const spots: Array<{ s: number; x: number; z: number }> = [];
+    const L = track.length;
+    const bad = (s: number): boolean => {
+      for (const lp of track.loops) if (s > lp.s0 - 380 && s < lp.s1 + 380) return true;
+      for (const gp of track.gaps) if (s > gp.s0 - 300 && s < gp.s1 + 300) return true;
+      for (const h of track.holes) if (s > h.s0 - 300 && s < h.s1 + 200) return true;
+      for (const r of track.rolls) if (s > r.s0 - r.ease - 300 && s < r.s1 + r.ease + 300) return true;
+      for (const fk of track.forks) if (s > fk.sa - 300 && s < fk.sb + 300) return true;
+      return false;
+    };
+    const f = makeFrame();
+    for (let s = 150; s < L - 150; s += 30) {
+      if (spots.length >= 3) break;
+      if (spots.some((p) => Math.abs(p.s - s) < 2300)) continue;
+      if (bad(s)) continue;
+      let flat = true;
+      for (const d of [-220, -110, 0, 110, 220]) {
+        if (Math.abs(track.curvatureAt(s + d)) > 0.0008 || Math.abs(track.pitchAt(s + d)) > 0.12) flat = false;
+      }
+      if (!flat) continue;
+      track.frameAt(s, f);
+      spots.push({ s, x: f.pos.x, z: f.pos.z });
+    }
+    return spots;
+  }
+
+  /** Mecha-scenografi: kolossala robotar som står bredbent över vägen, jättar i fjärran och kugghjul i mitten av looparna. */
   private buildMecha(track: Track, count: number): void {
     const g = this.group;
     const r = rng(777);
@@ -1296,22 +1325,98 @@ export class World {
       geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
       return geo;
     };
-    const steel = [0x2b3039, 0x343a45, 0x232830, 0x3d4450].map((c) => new THREE.Color(c));
+    const white = new THREE.Color(0xdfe6ee);
+    const grey = new THREE.Color(0x8d98a6);
+    const steel = new THREE.Color(0x3a414c);
     const orange = new THREE.Color(0xff6a1a);
-    const white = new THREE.Color(0xd8e0ea);
-    const dark = new THREE.Color(0x101216);
+    const dark = new THREE.Color(0x15181d);
+    const cyan = new THREE.Color(0x9ae0ff);
+    const amber = new THREE.Color(0xff9a4a);
+    // en robot: ursprung vid fötternas mitt, front mot +z, höjd ≈ 145 enheter
+    const mech = (m: THREE.Matrix4, flip = false): void => {
+      const add = (list: THREE.BufferGeometry[], w: number, h: number, d: number, px: number, py: number, pz: number, c: THREE.Color, rz = 0, rx = 0) => {
+        const b = new THREE.BoxGeometry(w, h, d);
+        if (rx) b.rotateX(rx);
+        if (rz) b.rotateZ(rz);
+        b.translate(px, py, pz);
+        b.applyMatrix4(m);
+        list.push(col(b, c));
+      };
+      const cyl = (list: THREE.BufferGeometry[], rad: number, len: number, px: number, py: number, pz: number, c: THREE.Color, axis: 'x' | 'y' | 'z' = 'y') => {
+        const b = new THREE.CylinderGeometry(rad, rad, len, 10);
+        if (axis === 'x') b.rotateZ(Math.PI / 2);
+        if (axis === 'z') b.rotateX(Math.PI / 2);
+        b.translate(px, py, pz);
+        b.applyMatrix4(m);
+        list.push(col(b, c));
+      };
+      void flip;
+      for (const sd of [-1, 1]) {
+        // ben: klor, vrist, underben med pansar, knä med kolv, lår
+        add(body, 24, 9, 40, sd * 18, 4.5, 8, dark);
+        add(body, 8, 6, 14, sd * 18, 5, 33, orange);
+        add(body, 20, 10, 26, sd * 18, 14, 2, white);
+        add(body, 17, 36, 19, sd * 18, 33, 0, white);
+        add(body, 12, 30, 5, sd * 18, 32, 11.5, steel);
+        add(glow, 2.4, 26, 1.2, sd * 18, 32, 14.4, cyan);
+        add(body, 21, 12, 23, sd * 18, 54, 5, orange);
+        cyl(body, 3, 26, sd * 18, 66, -12, steel);
+        add(body, 20, 30, 21, sd * 18, 72, 0, grey);
+        add(body, 22, 5, 22, sd * 18, 88, 0, dark);
+        // axelpansar med kanon
+        add(body, 26, 24, 30, sd * 46, 126, 0, white);
+        add(body, 28, 5, 32, sd * 46, 138, 0, orange);
+        add(glow, 20, 2.2, 1.4, sd * 46, 120, 15.6, amber);
+        add(body, 13, 34, 15, sd * 50, 100, 0, steel);
+        add(body, 16, 38, 18, sd * 52, 68, 6, grey);
+        cyl(body, 3.6, 26, sd * 52, 58, 24, dark, 'z');
+        add(glow, 5, 5, 1, sd * 52, 58, 37.5, amber);
+        // ryggraketer
+        cyl(body, 6, 22, sd * 14, 118, -26, dark, 'z');
+        add(glow, 8, 8, 1, sd * 14, 118, -37.6, cyan);
+      }
+      add(body, 60, 16, 32, 0, 96, 0, dark); // bäcken
+      add(body, 34, 14, 24, 0, 106, 0, steel); // midja
+      add(body, 64, 46, 38, 0, 132, 0, white); // bål
+      add(body, 58, 10, 4, 0, 118, 19.5, orange); // bröstband
+      add(body, 24, 24, 3, 0, 138, 19.5, dark);
+      add(glow, 20, 20, 1.6, 0, 138, 21.3, amber); // reaktor
+      add(body, 22, 18, 24, 0, 161, 2, white); // huvud
+      add(body, 26, 4, 26, 0, 171, 2, orange);
+      add(glow, 24, 7, 1.6, 0, 162, 14.4, cyan); // visir
+      for (const sd of [-1, 1]) add(body, 3, 22, 8, sd * 8, 176, -3, white, sd * 0.35);
+      cyl(body, 1, 22, 0, 186, -3, dark);
+    };
+
+    const place = (x: number, y: number, z: number, S: number, yaw: number): void => {
+      const m = new THREE.Matrix4().makeRotationY(yaw);
+      m.setPosition(x, y, z);
+      m.multiply(new THREE.Matrix4().makeScale(S, S, S));
+      mech(m);
+    };
+
+    // 1) kolosser som står bredbent över vägen – man åker under dem
+    const f = makeFrame();
+    for (const sp of this.mechSpots) {
+      track.frameAt(sp.s, f);
+      const yaw = Math.atan2(-f.tan.x, -f.tan.z);
+      place(f.pos.x, f.pos.y - 34 * 6.4, f.pos.z, 6.4, yaw);
+    }
+
+    // 2) jättar i fjärran
     const sx: number[] = [], sy: number[] = [], sz: number[] = [];
     for (let i = 0; i < track.n; i += 3) {
       sx.push(track.pos[i * 3]);
       sy.push(track.pos[i * 3 + 1]);
       sz.push(track.pos[i * 3 + 2]);
     }
-    const placed: Array<[number, number]> = [];
+    const placed: Array<[number, number]> = this.mechSpots.map((p) => [p.x, p.z]);
     let tries = 0;
-    while (placed.length < count && tries++ < 600) {
+    let far = 0;
+    while (far < count && tries++ < 800) {
       const i = Math.floor(r() * sx.length);
       const ang = r() * Math.PI * 2;
-      const dist = 260 + r() * 300;
+      const dist = 330 + r() * 260;
       const x = sx[i] + Math.cos(ang) * dist;
       const z = sz[i] + Math.sin(ang) * dist;
       let min = Infinity;
@@ -1320,48 +1425,14 @@ export class World {
         const d = Math.hypot(sx[j] - x, sz[j] - z);
         if (d < min) { min = d; near = j; }
       }
-      if (min < 210) continue;
-      if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 300)) continue;
+      if (min < 280) continue;
+      if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 420)) continue;
       placed.push([x, z]);
-      const S = 4.6 + r() * 2;
-      const yaw = Math.atan2(sx[near] - x, sz[near] - z); // vänd mot banan (framsidan = +z)
-      const base = Math.min(...sy) - 260 - r() * 40;
-      const m = new THREE.Matrix4().makeRotationY(yaw);
-      m.setPosition(x, base, z);
-      m.multiply(new THREE.Matrix4().makeScale(S, S, S));
-      const steelC = steel[Math.floor(r() * steel.length)];
-      const add = (list: THREE.BufferGeometry[], w: number, h: number, d: number, px: number, py: number, pz: number, c: THREE.Color, rz = 0) => {
-        const b = new THREE.BoxGeometry(w, h, d);
-        if (rz) b.rotateZ(rz);
-        b.translate(px, py, pz);
-        b.applyMatrix4(m);
-        list.push(col(b, c));
-      };
-      for (const sd of [-1, 1]) {
-        add(body, 22, 8, 34, sd * 15, 4, 6, dark); // fot
-        add(body, 14, 34, 16, sd * 15, 25, 0, steelC); // underben
-        add(body, 18, 10, 20, sd * 15, 44, 6, orange); // knäskydd
-        add(body, 16, 28, 18, sd * 15, 60, 0, steelC); // lår
-        add(body, 22, 22, 26, sd * 40, 112, 0, orange); // axelpansar
-        add(body, 12, 30, 14, sd * 44, 90, 0, steelC); // överarm
-        add(body, 14, 34, 16, sd * 46, 60, 4, dark); // underarmskanon
-        add(body, 3, 16, 6, sd * 8, 138, -2, white, sd * 0.3); // antennfena
-        add(glow, 3, 2.6, 1, sd * 46, 44, 14, orange); // kanonmynning
-      }
-      add(body, 52, 14, 28, 0, 78, 0, dark); // bäcken
-      add(body, 30, 12, 22, 0, 86, 0, steelC); // midja
-      add(body, 56, 40, 34, 0, 102, 0, steelC); // bål
-      add(body, 40, 6, 2, 0, 92, 17.5, orange); // ventiler
-      add(body, 18, 16, 20, 0, 128, 2, white); // huvud
-      add(glow, 22, 7, 1.5, 0, 129, 12.4, new THREE.Color(0x9ae0ff)); // visir
-      add(glow, 20, 20, 1.5, 0, 104, 17.9, new THREE.Color(0xff9a4a)); // reaktor
-      for (const sd of [-1, 1]) {
-        add(glow, 22, 2.4, 1.5, sd * 40, 119, 13.2, new THREE.Color(0xff8a3a)); // axelljus
-        add(glow, 3, 30, 1.5, sd * 15, 25, 8.4, new THREE.Color(0x9ae0ff)); // benljus
-      }
+      far++;
+      place(x, Math.min(...sy) - 250 - r() * 30, z, 6 + r() * 2.5, Math.atan2(sx[near] - x, sz[near] - z));
     }
     if (body.length) {
-      const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.4, roughness: 0.6, emissive: 0x4a2410, emissiveIntensity: 0.9 }));
+      const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.55, emissive: 0x5a3018, emissiveIntensity: 1 }));
       mesh.frustumCulled = false;
       g.add(mesh);
       const gm = new THREE.Mesh(mergeGeometries(glow)!, new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
@@ -1369,7 +1440,6 @@ export class World {
       g.add(gm);
     }
     // kugghjul i mitten av varje loop (snurrar sakta)
-    const f = makeFrame();
     for (const lp of track.loops) {
       track.frameAt(lp.s0, f);
       const p0 = f.pos.clone();
@@ -1418,6 +1488,7 @@ export class World {
 
   /** Spiraltornet: ett högt, ljusprydt torn mitt i korkskruven (banan varvar upp runt det). */
   private gears: Array<{ o: THREE.Object3D; w: number }> = [];
+  private mechSpots: Array<{ s: number; x: number; z: number }> = [];
   private spireLamp?: THREE.Mesh;
   private finishMat?: THREE.MeshBasicMaterial;
   private finishBeam?: THREE.MeshBasicMaterial;
@@ -1607,6 +1678,7 @@ export class World {
         if (dd < min) min = dd;
       }
       if (Math.sqrt(min) < 45 + Math.max(w, d) * 0.7) continue;
+      if (this.mechSpots.some((p) => Math.hypot(p.x - x, p.z - z) < 230)) continue;
       const h = 80 + Math.pow(r(), 2.2) * hMax;
       const base = sy[i] - 260 - r() * 60;
       const geo = new THREE.BoxGeometry(w, h, d);
