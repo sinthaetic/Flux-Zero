@@ -459,7 +459,7 @@ export class UI {
       'leaderboard',
       'modal',
       `<div class="card wide">
-         <header><h2>${t('lbTitle')}</h2><span class="lb-tabs"><button class="chip ${kind === 'track' ? 'on' : ''}" data-act="lbTrack">${t('lbTabTrack')}</button><button class="chip ${kind === 'daily' ? 'on' : ''}" data-act="lbDaily">${t('lbTabDaily')}</button></span><span>${trackName ? `<b class="lb-track">${esc(trackName)}</b> · ` : ''}${kind === 'daily' ? '' : t('lbSubtitle')}${source ? ` · <em class="lb-src ${source}">${t(source === 'global' ? 'lbGlobal' : 'lbLocal')}</em>` : ''}</span></header>
+         <header><h2>${t('lbTitle')}</h2><span class="lb-tabs"><button class="chip ${kind === 'track' ? 'on' : ''}" data-act="lbTrack">${t('lbTabTrack')}</button><button class="chip ${kind === 'daily' ? 'on' : ''}" data-act="lbDaily">${t('lbTabDaily')}</button></span><span>${trackName ? `<b class="lb-track">${esc(trackName)}</b> · ` : ''}${kind === 'daily' ? '' : t('lbSubtitle')}${source ? `${kind === 'daily' ? '' : ' · '}<em class="lb-src ${source}">${t(source === 'global' ? 'lbGlobal' : 'lbLocal')}</em>` : ''}</span></header>
          <div class="lb-cols"><ol>${list.slice(0, 5).join('')}</ol><ol start="6">${list.slice(5).join('')}</ol></div>
          ${entries.length ? '' : `<p class="muted center">${t('lbEmpty')}</p>`}
          <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>

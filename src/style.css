@@ -347,8 +347,8 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
 .lb-src { font-style: normal; font-size: 0.85em; padding: 0.1em 0.6em; border-radius: 99px; background: rgba(255,255,255,0.1); } .lb-src.global { background: var(--lime); color: #04050f; font-weight: 700; }
 
 .lb-tabs{display:inline-flex;gap:6px;margin-right:8px}
-.lb-tabs .chip{cursor:pointer;opacity:.6;background:transparent;font:inherit}
-.lb-tabs .chip.on{opacity:1}
+.lb-tabs .chip{cursor:pointer;background:transparent;color:#cfe;border:1px solid rgba(255,255,255,.35);font:inherit;font-size:.8em;letter-spacing:.08em;text-transform:uppercase;padding:6px 14px;border-radius:999px}
+.lb-tabs .chip.on{background:#c8ff2e;color:#06101f;border-color:#c8ff2e;font-weight:700}
 .daily-top{list-style:none;margin:6px 0;padding:0;display:grid;gap:2px;font-size:.85em}
 .daily-top li{display:flex;gap:8px;justify-content:space-between;opacity:.85}
 .daily-top li.me{color:var(--accent,#5ff);opacity:1}
