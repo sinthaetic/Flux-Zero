@@ -313,3 +313,8 @@ html.padmode .hud .boost-btn, html.padmode .hud .item-btn { pointer-events: none
 html.tv, html.tv body { font-size: clamp(18px, 3.3vh, 40px); }
 html.tv { --pad: 3.5vh; }
 html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
+
+/* ---------- Ghost ---------- */
+.hud-tc .ghost-delta { font: 700 0.85em var(--display); letter-spacing: 0.1em; min-height: 1.2em; }
+.hud-tc .ghost-delta.ahead { color: var(--lime); }
+.hud-tc .ghost-delta.behind { color: #ff6a7a; }

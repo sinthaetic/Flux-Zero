@@ -45,7 +45,7 @@ export class Ship {
   /** Ljuspöl på banan under skeppet. */
   readonly underglow: THREE.Mesh;
   private body = new THREE.Group();
-  private beam: THREE.Mesh;
+  beam: THREE.Mesh;
   stats: ShipStats = SHIPS[0].stats;
   traits: ShipTraits = DEFAULT_TRAITS;
   // härledda egenskaper
@@ -68,7 +68,7 @@ export class Ship {
   itemT = 0;
   shieldT = 0;
   spinT = 0;
-  private shieldMesh: THREE.Mesh;
+  shieldMesh: THREE.Mesh;
   /** Höjd över vägen under hopp. */
   airH = 0;
   airSlope = 0;

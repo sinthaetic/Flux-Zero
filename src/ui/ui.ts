@@ -28,7 +28,7 @@ export interface Actions {
   openShips(): void;
   shipStep(dir: number): void;
   saveScore(name: string): void;
-  setting(key: 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
+  setting(key: 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
   copyLink(): void;
   dismissInApp(): void;
 }
@@ -37,6 +37,7 @@ export interface SettingsState {
   music: boolean;
   sfx: boolean;
   invert: boolean;
+  ghost: boolean;
   control: 'tilt' | 'buttons';
   tiltAvailable: boolean;
   sens: number;
@@ -148,6 +149,7 @@ export class UI {
       <div class="hud-tc panel">
         <b class="big" data-f="lapTime">0:00.00</b>
         <span class="sub">${t('best')} <i data-f="best">${t('noTime')}</i></span>
+        <span class="sub ghost-delta" data-f="ghost"></span>
       </div>
       <button class="icon-btn hud-pause" data-f="pause" aria-label="${t('pause')}"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
       <div class="hud-speed">
@@ -196,7 +198,7 @@ export class UI {
     }
   }
   readonly minimap = new Minimap();
-  updateHud(d: { lap: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number; item: ItemId | null }): void {
+  updateHud(d: { lap: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number; item: ItemId | null; ghostDelta?: number | null }): void {
     const itemKey = d.item ?? '';
     if (this.cache.item !== itemKey) {
       this.cache.item = itemKey;
@@ -209,6 +211,15 @@ export class UI {
     this.set('total', fmtTime(d.total));
     this.set('lapTime', fmtTime(d.lapMs));
     this.set('best', isFinite(d.bestMs) ? fmtTime(d.bestMs) : t('noTime'));
+    const gd = d.ghostDelta;
+    if (gd === null || gd === undefined) {
+      this.set('ghost', '');
+    } else {
+      const sec = gd / 1000;
+      this.set('ghost', `${t('ghostShort')} ${sec <= 0 ? '−' : '+'}${Math.abs(sec).toFixed(2)}`);
+      this.fields.ghost.classList.toggle('ahead', gd <= 0);
+      this.fields.ghost.classList.toggle('behind', gd > 0);
+    }
     this.set('spd', String(Math.round(d.kmh)));
     const w = `${Math.round(Math.min(1, d.speed01) * 100)}%`;
     if (this.cache.bar !== w) {
@@ -418,6 +429,7 @@ export class UI {
            <label>${t('sfx')}</label>${onoff('sfx', st.sfx)}
            <label>${t('control')}</label>${seg('control', [['tilt', t('controlTilt')], ['buttons', t('controlButtons')]], st.control, st.tiltAvailable ? undefined : 'tilt')}
            <label>${t('invertTilt')}</label>${onoff('invert', st.invert)}
+           <label>${t('ghost')}</label>${onoff('ghost', st.ghost)}
            <label>${t('sensitivity')}</label><div class="sens-wrap"><input type="range" min="0.5" max="2.6" step="0.1" value="${st.sens}" data-k="sens" /><output class="sens-val">${st.sens.toFixed(1)}</output><button type="button" class="btn sens-reset">${t('sensDefault')} 1.1</button></div>
            ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
            <label>${t('difficulty')}</label>${seg('diff', [['easy', t('diffEasy')], ['normal', t('diffNormal')], ['hard', t('diffHard')]], st.diff)}
@@ -430,10 +442,10 @@ export class UI {
     this.wire(s);
     s.querySelectorAll<HTMLButtonElement>('.seg button').forEach((b) =>
       b.addEventListener('click', () => {
-        const key = b.dataset.k as 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff';
+        const key = b.dataset.k as 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff';
         const v = b.dataset.v!;
         b.parentElement!.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-        this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' ? v === '1' : v);
+        this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' || key === 'ghost' ? v === '1' : v);
       }),
     );
     const rng = s.querySelector<HTMLInputElement>('input[type=range]')!;

@@ -7,6 +7,7 @@ import { Ship, BASE_SPEED } from './ship';
 const BARRIERS_ON = false;
 const INTRO_S = 3.6;
 import { isTV } from '../env';
+import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostLap } from './ghost';
 import { SHIPS, setShipEnv, type ShipDef } from './shipmodels';
 import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
@@ -119,6 +120,15 @@ export class Game {
   private pixelRatio: number;
   private ema = 16;
   private slowFor = 0;
+  // ghost (bästa varvet som genomskinligt skepp)
+  ghostOn = load<boolean>('ghostOn', true);
+  ghostDelta: number | null = null; // ms: + = spelaren är efter ghosten
+  private ghost: GhostLap | null = null;
+  private ghostShip: Ship | null = null;
+  private ghostShipId = '';
+  private ghostRec = new GhostRecorder();
+  private ghostP = new THREE.Vector3();
+  private ghostQ = new THREE.Quaternion();
   private halfRate = false;
   private accDt = 0;
   private skipFrame = false;
@@ -139,6 +149,8 @@ export class Game {
     this.pixelRatio = this.pixelRatioCap;
     this.worldQuality = dpr >= 3 || isTV ? 'low' : 'high';
     this.track = new Track(def);
+    this.ghost = loadGhost(def.id);
+    this.ghostRec.reset();
     this.world = new World(this.track, this.worldQuality);
     this.applyBarriers();
     this.scene.add(this.world.group);
@@ -614,9 +626,11 @@ export class Game {
     this.lapIndex = b;
     if (b === 0) {
       this.raceStart = this.lapStart = tCross;
+      this.ghostRec.reset();
       return;
     }
     const lapMs = tCross - this.lapStart;
+    this.finishGhostLap(lapMs);
     this.lapTimes.push(lapMs);
     this.lapStart = tCross;
     const isBest = lapMs < Math.min(this.bestLapMs, ...this.lapTimes.slice(0, -1));
@@ -633,6 +647,71 @@ export class Game {
     }
   }
 
+  /** Ett varv klart: är det snabbare än sparad ghost blir det den nya ghosten. */
+  private finishGhostLap(lapMs: number): void {
+    const g = this.ghostRec.finish(lapMs, this.ship.def.id);
+    this.ghostRec.reset();
+    if (!g || (this.ghost && this.ghost.ms <= lapMs)) return;
+    this.ghost = g;
+    saveGhost(this.track.def.id, g);
+  }
+
+  /** Samplar spelaren och flyttar ghost-skeppet (anropas varje bildruta efter place()). */
+  private updateGhost(): void {
+    const racing = (this.state === 'racing' || this.state === 'paused') && this.lapStart >= 0;
+    const t = this.currentLapMs;
+    if (this.state === 'racing' && this.lapStart >= 0) this.ghostRec.sample(t, this.ship.group.position, this.ship.group.quaternion, this.ship.prog - this.lapIndex * this.track.length);
+    const g = this.ghost;
+    const show = racing && this.ghostOn && !!g;
+    this.ghostDelta = null;
+    if (!show || !g) {
+      if (this.ghostShip) this.ghostShip.group.visible = false;
+      return;
+    }
+    if (!this.ghostShip || this.ghostShipId !== g.ship) this.makeGhostShip(g.ship);
+    const gs = this.ghostShip!;
+    const ok = ghostAt(g, t, this.ghostP, this.ghostQ);
+    gs.group.visible = ok;
+    if (ok) {
+      gs.group.position.copy(this.ghostP);
+      gs.group.quaternion.copy(this.ghostQ);
+    }
+    const gt = ghostTimeAtS(g, this.ship.prog - this.lapIndex * this.track.length);
+    if (gt !== null) this.ghostDelta = t - gt;
+  }
+
+  private makeGhostShip(id: string): void {
+    if (this.ghostShip) {
+      this.scene.remove(this.ghostShip.group);
+      this.ghostShip.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose?.());
+    }
+    const gs = new Ship(SHIPS.find((x) => x.id === id) ?? SHIPS[0]);
+    gs.beam.visible = false;
+    gs.shieldMesh.visible = false;
+    gs.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      const fade = (mat: THREE.Material): THREE.Material => {
+        const c = mat.clone();
+        c.transparent = true;
+        c.depthWrite = false;
+        c.opacity = Math.min(1, c.opacity) * 0.38;
+        return c;
+      };
+      if (m.material) m.material = Array.isArray(m.material) ? m.material.map(fade) : fade(m.material);
+    });
+    gs.group.renderOrder = 5;
+    gs.group.visible = false;
+    this.ghostShip = gs;
+    this.ghostShipId = id;
+    this.scene.add(gs.group);
+  }
+
+  setGhostOn(v: boolean): void {
+    this.ghostOn = v;
+    save('ghostOn', v);
+    if (!v && this.ghostShip) this.ghostShip.group.visible = false;
+  }
+
   get currentLapMs(): number {
     return this.lapStart < 0 ? 0 : Math.max(0, this.clock - this.lapStart);
   }
@@ -646,6 +725,7 @@ export class Game {
   private render(dt: number): void {
     const f = this.ship.place(this.trackOf(this.ship));
     for (const r of this.rivals) r.ship.place(this.trackOf(r.ship));
+    this.updateGhost();
     this.finishT = this.state === 'finished' ? (this.finishT < 0 ? 0 : this.finishT + dt) : -1;
     this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished', this.finishT, this.state === 'countdown' && this.introT > 0 ? 1 - this.introT / INTRO_S : -1, Math.max(...this.allShips().map((x) => x.s)));
     if (this.state === 'racing') this.track.barrierTime += dt;

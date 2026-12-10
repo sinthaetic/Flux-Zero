@@ -72,6 +72,7 @@ const settingsState = (): SettingsState => ({
   music: audio.musicOn,
   sfx: audio.sfxOn,
   invert: input.invert,
+  ghost: game.ghostOn,
   control: controlPref === 'buttons' || !isTouch ? 'buttons' : 'tilt',
   tiltAvailable: isTouch,
   sens: input.sensitivity,
@@ -176,6 +177,7 @@ const actions: Actions = {
       case 'music': audio.setMusic(v as boolean); break;
       case 'sfx': audio.setSfx(v as boolean); break;
       case 'invert': input.setInvert(v as boolean); break;
+      case 'ghost': game.setGhostOn(v as boolean); break;
       case 'sens': input.setSensitivity(v as number); break;
       case 'control':
         controlPref = v as ControlMode;
@@ -447,6 +449,7 @@ game.onFrame = () => {
     boosting: s.boosting,
     place: game.place,
     item: s.item,
+    ghostDelta: game.ghostDelta,
   });
 };
 

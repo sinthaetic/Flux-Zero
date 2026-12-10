@@ -115,3 +115,7 @@ Varningsrandiga block mitt på banan (enstaka, glidande grindar du måste tajma,
 - Installera på Google TV: ladda ner appen *Downloader* på TV:n, skriv in adressen ovan och installera (tillåt "okända källor" för Downloader). Eller `adb install flux-zero-tv.apk`.
 - Bygga om: `cd android && gradle assembleRelease` (kräver Android SDK, `ANDROID_HOME`), kopiera sedan `app/build/outputs/apk/release/app-release.apk` till `public/flux-zero-tv.apk`.
 - Appen laddar sidan online, så spelet uppdateras utan ny APK.
+
+## Spöke (ghost)
+
+Ditt snabbaste varv på varje bana spelas in (ca 30 kB per bana i `localStorage`) och körs sedan som ett genomskinligt skepp i samma modell som du körde med. HUD visar tidsdifferensen mot spöket (grön = före, röd = efter). Spöket uppdateras automatiskt när du slår det, och kan stängas av under *Inställningar → Spöke*.
