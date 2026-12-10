@@ -343,3 +343,4 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
 .item-btn span { font-size: max(8px, calc(var(--bs) * 0.082)); letter-spacing: 0.01em; white-space: nowrap; max-width: 100%; }
 .btn.settings-btn { display: inline-flex; align-items: center; gap: 0.5em; }
 .btn.settings-btn svg { width: 1.3em; height: 1.3em; fill: var(--cyan); flex: none; }
+.lb-track { color: var(--cyan); font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
