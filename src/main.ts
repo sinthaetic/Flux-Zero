@@ -423,6 +423,7 @@ music.onEnded = (n) => {
 
 // ---------- HUD-loop & ljud ----------
 game.weather.onThunder = (delay, power) => audio.thunder(delay, power);
+let hudTick = 0;
 game.onFrame = () => {
   const s = game.ship;
   audio.setRain(game.weather.visible);
@@ -431,6 +432,8 @@ game.onFrame = () => {
     audio.setEngine(s.speed / BASE_SPEED, s.boostK);
   }
   if (!active) return;
+  // TV-dongel: uppdatera HUD/karta var tredje bildruta (sparar mycket DOM- och canvasarbete)
+  if (isTV && hudTick++ % 3) return;
   const best = Math.min(bestLapMs, ...game.lapTimes);
   ui.minimap.update(game.track, s, game.rivals.map((r) => r.ship));
   ui.updateHud({

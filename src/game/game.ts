@@ -119,6 +119,9 @@ export class Game {
   private pixelRatio: number;
   private ema = 16;
   private slowFor = 0;
+  private halfRate = false;
+  private accDt = 0;
+  private skipFrame = false;
   private fastFor = 0;
   private quality: Quality = 'auto';
 
@@ -126,7 +129,7 @@ export class Game {
     const dpr = window.devicePixelRatio || 1;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: dpr < 2,
+      antialias: dpr < 2 || isTV, // TV: MSAA direkt på bildytan (billigt jämfört med efterbehandling) ger rena kanter
       alpha: false,
       stencil: false,
       powerPreference: 'high-performance',
@@ -134,7 +137,7 @@ export class Game {
     this.post = new Post(this.renderer);
     this.pixelRatioCap = Math.min(dpr, 2);
     this.pixelRatio = this.pixelRatioCap;
-    this.worldQuality = dpr >= 3 ? 'low' : 'high';
+    this.worldQuality = dpr >= 3 || isTV ? 'low' : 'high';
     this.track = new Track(def);
     this.world = new World(this.track, this.worldQuality);
     this.applyBarriers();
@@ -377,8 +380,16 @@ export class Game {
     this.lastT = performance.now();
     const loop = (now: number) => {
       this.raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.05, (now - this.lastT) / 1000);
+      let dt = Math.min(0.05, (now - this.lastT) / 1000);
       this.lastT = now;
+      if (this.halfRate) {
+        // 30 bilder/s: rita varannan ruta (jämnare än hackiga 20–45) – fysiken får dubbelt steg
+        this.accDt += dt;
+        this.skipFrame = !this.skipFrame;
+        if (this.skipFrame) return;
+        dt = Math.min(0.066, this.accDt);
+        this.accDt = 0;
+      }
       this.tick(dt);
     };
     this.raf = requestAnimationFrame(loop);
@@ -684,6 +695,7 @@ export class Game {
 
   /** Sänker upplösningen om bildrutorna blir för långsamma, höjer när det finns marginal. */
   private adapt(dt: number): void {
+    if (isTV) return this.adaptTV(dt);
     if (this.quality !== 'auto') return;
     const ms = dt * 1000;
     this.ema += (ms - this.ema) * 0.08;
@@ -708,6 +720,35 @@ export class Game {
     } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
       this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
       this.fastFor = 0;
+      this.resize();
+    }
+  }
+
+  /** TV/dongel: dynamisk upplösning (ner till ca 480p), därefter 30 bilder/s om det fortfarande hackar. */
+  private adaptTV(dt: number): void {
+    const target = this.halfRate ? 36 : 19; // ms per tick vi accepterar
+    this.ema += (dt * 1000 - this.ema) * 0.08;
+    const floor = Math.min(this.pixelRatioCap, 480 / Math.max(360, window.innerHeight));
+    if (this.ema > target) {
+      this.slowFor += dt;
+      this.fastFor = 0;
+    } else if (this.ema < target * 0.72) {
+      this.fastFor += dt;
+      this.slowFor = 0;
+    } else this.slowFor = this.fastFor = 0;
+    if (this.slowFor > 1.0) {
+      this.slowFor = 0;
+      this.ema = target * 0.85;
+      if (this.pixelRatio > floor + 0.01) {
+        this.pixelRatio = Math.max(floor, this.pixelRatio - this.pixelRatioCap * 0.12);
+        this.resize();
+      } else if (!this.halfRate) {
+        this.halfRate = true;
+        this.ema = 20;
+      }
+    } else if (this.fastFor > 7 && this.pixelRatio < this.pixelRatioCap) {
+      this.fastFor = 0;
+      this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + this.pixelRatioCap * 0.06);
       this.resize();
     }
   }
