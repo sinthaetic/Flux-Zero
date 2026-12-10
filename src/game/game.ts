@@ -3,7 +3,7 @@ import { LAPS } from '../config';
 import { Track, isNight, type Fork, type TrackDef } from './track';
 import { TRACKS } from './tracks';
 import { World, THEMES } from './world';
-import { Ship } from './ship';
+import { Ship, BASE_SPEED } from './ship';
 import { SHIPS, setShipEnv, type ShipDef } from './shipmodels';
 import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
@@ -601,6 +601,7 @@ export class Game {
     this.world.update(dt, this.cam.camera.position);
     this.updateWeather(dt);
     this.ambient?.update(dt);
+    this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
     this.post.render(this.scene, this.cam.camera, this.ship.boostK);
     this.onFrame(dt);
   }

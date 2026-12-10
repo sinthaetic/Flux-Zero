@@ -32,7 +32,7 @@ void main() {
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float aberr; uniform float vignette;
-uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom;
+uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
@@ -55,6 +55,14 @@ void main() {
   col.r = texture2D(tScene, uv + dd * aberr).r;
   col.g = texture2D(tScene, uv).g;
   col.b = texture2D(tScene, uv - dd * aberr).b;
+  // radiell rörelseoskärpa mot flyktpunkten (kanter suddas, mitten skarp)
+  if (mblur > 0.001) {
+    vec2 fc = uv - vec2(0.5, 0.56);
+    float m = smoothstep(0.18, 0.75, length(fc * vec2(aspect * 0.6, 1.0))) * mblur;
+    vec3 acc = col;
+    for (int i = 1; i < 6; i++) acc += texture2D(tScene, uv - fc * m * 0.16 * float(i) / 5.0).rgb;
+    col = acc / 6.0;
+  }
   col += texture2D(tBloom, uv).rgb * strength;
   col += rim * vec3(0.10, 0.14, 0.2);
   // regnmulet: lite avmättad och mörkare, blixt lyser upp allt
@@ -108,6 +116,7 @@ export class Post {
       aspect: { value: 1.6 },
       flash: { value: 0 },
       gloom: { value: 0 },
+      mblur: { value: 0 },
     });
     this.quad = new THREE.Mesh(geo, this.extract);
     this.quad.frustumCulled = false;
@@ -143,6 +152,9 @@ export class Post {
     u.gloom.value = gloom;
   }
 
+  /** Rörelseoskärpa 0–1 (sätts per bildruta av spelet). */
+  motionBlur = 0;
+
   render(scene: THREE.Scene, camera: THREE.Camera, boost: number): void {
     const r = this.renderer;
     if (!this.enabled || !this.supported) {
@@ -168,6 +180,7 @@ export class Post {
     this.comp.uniforms.tBloom.value = this.a.texture;
     this.comp.uniforms.aberr.value = 0.0015 + boost * 0.012;
     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
+    this.comp.uniforms.mblur.value = this.motionBlur;
     this.pass(this.comp, null);
   }
 }
