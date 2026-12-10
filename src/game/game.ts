@@ -606,6 +606,7 @@ export class Game {
     const f = this.ship.place(this.trackOf(this.ship));
     for (const r of this.rivals) r.ship.place(this.trackOf(r.ship));
     this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished');
+    if (this.state === 'racing') this.track.barrierTime += dt;
     this.streaks.update(dt, this.ship.speed, this.ship.boostK);
     this.world.update(dt, this.cam.camera.position);
     this.updateWeather(dt);

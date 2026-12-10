@@ -837,6 +837,7 @@ export class World {
     }
 
     // spärrar: varningsrandiga block med glödande topp
+    const mvBars: THREE.Group[] = this.movingBarriers;
     {
       const tex = canvasTex(128, 64, (c) => {
         c.fillStyle = '#14080a';
@@ -865,7 +866,13 @@ export class World {
         grp.add(top);
         grp.matrixAutoUpdate = false;
         grp.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos.clone().addScaledVector(f.right, br.x).addScaledVector(f.up, 1.3));
+        grp.scale.x = br.w / 5;
         grp.userData.r = br.r;
+        if (br.amp) {
+          grp.userData.br = br;
+          grp.userData.fr = { pos: f.pos.clone(), right: f.right.clone(), up: f.up.clone(), tan: f.tan.clone() };
+          mvBars.push(grp);
+        }
         g.add(grp);
         this.barrierMeshes.push(grp);
       }
@@ -1565,6 +1572,8 @@ export class World {
   private finishBeam?: THREE.MeshBasicMaterial;
   private warnMat?: THREE.MeshBasicMaterial;
   private barrierMeshes: THREE.Group[] = [];
+  movingBarriers: THREE.Group[] = [];
+  private tmpV = new THREE.Vector3();
   setBarrierLevel(l: number): void {
     for (const m of this.barrierMeshes) m.visible = m.userData.r < l;
   }
@@ -1784,6 +1793,12 @@ export class World {
   }
 
   update(dt: number, camPos: THREE.Vector3): void {
+    for (const m of this.movingBarriers) {
+      if (!m.visible) continue;
+      const fr = m.userData.fr, br = m.userData.br;
+      m.matrix.makeBasis(fr.right, fr.up, fr.tan.clone().negate()).setPosition(fr.pos.clone().addScaledVector(fr.right, this.track.barrierX(br)).addScaledVector(fr.up, 1.3));
+      m.matrix.scale(this.tmpV.set(br.w / 5, 1, 1));
+    }
     this.sky.position.copy(camPos);
     this.stars.position.copy(camPos);
     for (const o of this.skyFollow) o.position.copy(camPos).add(o.userData.off as THREE.Vector3);

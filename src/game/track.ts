@@ -94,6 +94,10 @@ export interface Barrier {
   x: number;
   w: number;
   r: number;
+  /** Glidande spärr: amplitud, period (s) och fas. */
+  amp?: number;
+  per?: number;
+  ph?: number;
 }
 
 export interface Skip {
@@ -152,6 +156,11 @@ export class Track {
   readonly barriers: Barrier[] = [];
   /** 0 = inga spärrar, 1 = alla (sätts av svårighetsgraden). */
   barrierLevel = 1;
+  barrierTime = 0;
+  /** Spärrens sidoläge just nu. */
+  barrierX(b: Barrier, ahead = 0): number {
+    return b.amp ? b.x + b.amp * Math.sin(((this.barrierTime + ahead) / b.per!) * Math.PI * 2 + b.ph!) : b.x;
+  }
   /** Sträckor [s0, s1] där banan går i en vertikal loop. */
   readonly loops: Array<{ s0: number; s1: number }> = [];
   /** Halv vägbredd per sampling. */
@@ -347,8 +356,12 @@ export class Track {
       const pat = rnd();
       const hw = this.halfAt(s);
       const list: Array<[number, number]> = []; // [dist, x]
-      if (pat < 0.4) list.push([0, (rnd() < 0.5 ? -1 : 1) * (1.5 + rnd() * (hw * 0.45))]);
-      else if (pat < 0.7) {
+      let slide = false;
+      if (pat < 0.55) {
+        slide = rnd() < 0.85;
+        list.push([0, slide ? 0 : (rnd() < 0.5 ? -1 : 1) * (1.5 + rnd() * (hw * 0.45))]);
+      }
+      else if (pat < 0.8) {
         const gx = (rnd() - 0.5) * hw * 0.8; // luckans mitt
         list.push([0, gx - hw * 0.55 - 1.2], [0, gx + hw * 0.55 + 1.2]);
       } else {
@@ -361,7 +374,8 @@ export class Track {
         if (!clear(bs)) continue;
         const half = this.halfAt(bs);
         const bx = Math.max(-half + 3, Math.min(half - 3, x));
-        this.barriers.push({ s: bs, x: bx, w: 5, r: rank });
+        if (slide) this.barriers.push({ s: bs, x: 0, w: 10, r: rank, amp: Math.min(hw * 0.5, hw - 6.5), per: 3.4 + rnd() * 2.2, ph: rnd() * 6.28 });
+        else this.barriers.push({ s: bs, x: bx, w: 5, r: rank });
       }
       s += 230 + rnd() * 200;
     }
@@ -373,7 +387,7 @@ export class Track {
     const a = this.wrap(prevS), b = a + (s - prevS);
     for (const br of this.barriers) {
       if (br.r >= this.barrierLevel) continue;
-      if (br.s >= a - 1.5 && br.s <= b + 1.5 && Math.abs(x - br.x) < br.w / 2 + 1.1) return br;
+      if (br.s >= a - 1.5 && br.s <= b + 1.5 && Math.abs(x - this.barrierX(br)) < br.w / 2 + 1.1) return br;
     }
     return null;
   }

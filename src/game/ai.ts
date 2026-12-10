@@ -138,10 +138,12 @@ export class AiDriver {
         if (!this.brSeen.has(br)) this.brSeen.set(br, Math.random() < (this.diff === 'easy' ? 0.3 : this.diff === 'normal' ? 0.12 : 0.03));
       }
       const live = brs.filter((b) => !this.brSeen.get(b));
-      const hit = live.find((b) => Math.abs(target - b.x) < b.w / 2 + 2.6);
+      const bx = (b: (typeof live)[number]): number => track.barrierX(b, Math.max(0, (b.s - me.s) / Math.max(60, me.speed)));
+      const hit = live.find((b) => Math.abs(target - bx(b)) < b.w / 2 + 2.6);
       if (hit) {
         const side = track.halfAt(me.s + 25) - 3;
-        const cands = [hit.x - hit.w / 2 - 3.2, hit.x + hit.w / 2 + 3.2].filter((c) => Math.abs(c) <= side && live.every((b) => Math.abs(b.s - hit.s) > 30 || Math.abs(c - b.x) > b.w / 2 + 2.6));
+        const hx = bx(hit);
+        const cands = [hx - hit.w / 2 - 3.2, hx + hit.w / 2 + 3.2].filter((c) => Math.abs(c) <= side && live.every((b) => Math.abs(b.s - hit.s) > 30 || Math.abs(c - bx(b)) > b.w / 2 + 2.6));
         if (cands.length) target = cands.reduce((a, c) => (Math.abs(c - target) < Math.abs(a - target) ? c : a));
       }
       if (this.brSeen.size > 40) this.brSeen.clear();
