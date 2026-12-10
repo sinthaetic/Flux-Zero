@@ -77,9 +77,10 @@ export class ChaseCam {
       this.lookLat += (lookLatT - this.lookLat) * k(8);
     }
     const sBack = ship.s - this.back;
-    track.frameAt(Math.max(0, sBack), this.f);
-    // strax efter en delning ligger kameran före sidovägens början: förläng bakåt i stället för att klampa
-    if (sBack < 0 && track.open) this.f.pos.addScaledVector(this.f.tan, sBack);
+    // sidoväg (öppen bana): strax efter delningen ligger kameran före vägens början, förläng bakåt i stället för att klampa
+    const open = track.open && sBack < 0;
+    track.frameAt(open ? 0 : sBack, this.f);
+    if (open) this.f.pos.addScaledVector(this.f.tan, sBack);
     this.pos.copy(this.f.pos).addScaledVector(this.f.right, this.lat).addScaledVector(this.f.up, this.height + ship.airH * 0.55);
     track.frameAt(ship.s + 18, this.f2);
     this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5 + ship.airH * 0.8);
