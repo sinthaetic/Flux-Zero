@@ -302,3 +302,14 @@ button:focus:not(:focus-visible) { outline: none; }
 .btn.cool { opacity: 0.4; pointer-events: none; position: relative; overflow: hidden; }
 .btn.cool::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--cyan); transform-origin: left; animation: coolfill 1.8s linear forwards; }
 @keyframes coolfill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* ---------- Handkontroll / TV ---------- */
+.pad-focus { outline: 3px solid var(--lime) !important; outline-offset: 3px; box-shadow: 0 0 22px rgba(182, 255, 42, 0.6), inset 0 0 0 1.5px var(--lime) !important; filter: brightness(1.25); }
+.pad-hint { position: fixed; left: calc(var(--pad) + var(--sal)); bottom: calc(var(--pad) * 0.7 + var(--sab)); z-index: 5; pointer-events: none; padding: 0.35em 1.1em; border-radius: 999px; background: rgba(8, 11, 32, 0.72); box-shadow: inset 0 0 0 1px var(--edge); font-size: 0.78em; letter-spacing: 0.08em; color: var(--muted); white-space: nowrap; }
+/* med handkontroll behövs inga pekknappar för styrning och broms */
+html.padmode .hud .steer, html.padmode .hud .brake-btn { display: none !important; }
+html.padmode .hud .boost-btn, html.padmode .hud .item-btn { pointer-events: none; }
+/* TV: större text och marginal mot överscan */
+html.tv, html.tv body { font-size: clamp(18px, 3.3vh, 40px); }
+html.tv { --pad: 3.5vh; }
+html.tv .hud { --bs: clamp(84px, 17vh, 200px); }

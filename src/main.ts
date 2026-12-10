@@ -8,6 +8,7 @@ import { setLang, detectLang, t, type Lang } from './strings';
 import { LAPS, BASE_URL } from './config';
 import { load, save } from './storage';
 import { detectInAppBrowser, isTouch } from './env';
+import { PadNav } from './gamepad';
 import { Game, Quality } from './game/game';
 import type { WeatherMode } from './game/weather';
 import { trackDef, TRACKS } from './game/tracks';
@@ -229,6 +230,41 @@ const actions: Actions = {
 const ui = new UI(root, actions);
 input.bindButtons(ui.leftBtn, ui.rightBtn, ui.boostBtn, ui.brakeBtn);
 input.bindItem(ui.itemBtn);
+// --- handkontroll + TV-läge ---
+const tvUA = /CrKey|Android TV|GoogleTV|SMART-TV|SmartTV|AFT[A-Z]|BRAVIA|Tizen|Web0S|HbbTV|Large Screen/i.test(navigator.userAgent);
+if (tvUA || new URLSearchParams(location.search).has('tv') || matchMedia('(pointer: none)').matches) document.documentElement.classList.add('tv');
+const padNav = new PadNav(root.querySelector<HTMLElement>('.screen-host')!);
+input.menuNav = (b) => padNav.press(b);
+const padHint = document.createElement('div');
+padHint.className = 'pad-hint hidden';
+root.append(padHint);
+function setPadMode(v: boolean): void {
+  document.documentElement.classList.toggle('padmode', v);
+  padNav.on = v;
+  if (!v) padNav.clear();
+  else padNav.focusDefault();
+}
+input.pads.onActive = setPadMode;
+window.addEventListener('pointerdown', (e) => {
+  // pekskärm eller mus tar över igen
+  if (e.pointerType === 'touch' && document.documentElement.classList.contains('padmode')) {
+    input.pads.active = false;
+    setPadMode(false);
+  }
+});
+let hintSince = 0;
+let hintMenu = true;
+setInterval(() => {
+  const pm = document.documentElement.classList.contains('padmode');
+  const menu = !!root.querySelector('.screen-host')?.firstElementChild;
+  if (menu !== hintMenu) { hintMenu = menu; hintSince = performance.now(); }
+  // under körning visas knapptipsen bara de första sekunderna
+  const on = pm && (menu || performance.now() - hintSince < 9000);
+  padHint.classList.toggle('hidden', !on);
+  if (!on) return;
+  const txt = t(menu ? 'padHintMenu' : 'padHintRace');
+  if (padHint.textContent !== txt) padHint.textContent = txt;
+}, 300);
 input.onPause = () => {
   if (game.state === 'racing') pauseGame();
   else if (game.state === 'paused' && ui.current === 'pause') actions.resume();

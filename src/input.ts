@@ -1,5 +1,6 @@
 import { screenAngle } from './env';
 import { load, save } from './storage';
+import { Pads } from './gamepad';
 
 export type ControlMode = 'tilt' | 'buttons';
 export type GyroResult = 'granted' | 'denied' | 'unavailable';
@@ -29,6 +30,7 @@ export class Input {
   private keys = new Set<string>();
   private itemReq = false;
   onPause: () => void = () => {};
+  readonly pads = new Pads();
 
   constructor() {
     window.addEventListener('keydown', (e) => {
@@ -43,7 +45,15 @@ export class Input {
     const DOE = (typeof DeviceOrientationEvent !== 'undefined' ? DeviceOrientationEvent : null) as unknown as IOSDeviceOrientation | null;
     if (DOE && typeof DOE.requestPermission !== 'function') this.listen();
     window.addEventListener('blur', () => this.keys.clear());
+    this.pads.onPress = (b) => {
+      if (this.menuNav(b)) return;
+      if (b === 'x') this.itemReq = true;
+      if (b === 'start') this.onPause();
+    };
   }
+
+  /** Meny öppen? Sätts av main: ger styrkorset till menynavigeringen. */
+  menuNav: (b: 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'start' | 'lb' | 'rb') => boolean = () => false;
 
   /** Måste anropas direkt i ett tryck-/klick-handler (iOS kräver användargest). */
   async requestGyro(): Promise<GyroResult> {
@@ -154,6 +164,7 @@ export class Input {
   }
 
   steer(dt: number): number {
+    if (this.pads.steer) return this.pads.steer;
     const k = (this.keys.has('ArrowRight') || this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('ArrowLeft') || this.keys.has('KeyA') ? 1 : 0);
     if (k) return k;
     const b = (this.right ? 1 : 0) - (this.left ? 1 : 0);
@@ -171,10 +182,10 @@ export class Input {
   }
 
   brake(): boolean {
-    return this.brakeBtn || this.keys.has('ArrowDown') || this.keys.has('KeyS');
+    return this.brakeBtn || this.pads.brake || this.keys.has('ArrowDown') || this.keys.has('KeyS');
   }
 
   boost(): boolean {
-    return this.boostBtn || this.keys.has('Space') || this.keys.has('ArrowUp') || this.keys.has('ShiftLeft');
+    return this.boostBtn || this.pads.boost || this.keys.has('Space') || this.keys.has('ArrowUp') || this.keys.has('ShiftLeft');
   }
 }

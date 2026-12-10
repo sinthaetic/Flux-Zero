@@ -95,6 +95,8 @@ const sv = {
   saved: 'Sparat på topplistan',
   playAgain: 'Kör igen',
   nextTrack: 'Nästa bana',
+  padHintMenu: '✛ Navigera   A Välj   B Tillbaka',
+  padHintRace: 'Vänster spak: styr   A / RT: boost   B / LT: broms   X: föremål   Start: paus',
   share: 'Dela',
 
   // Topplista
@@ -305,6 +307,8 @@ const en: Dictionary = {
   saved: 'Saved to the leaderboard',
   playAgain: 'Race again',
   nextTrack: 'Next track',
+  padHintMenu: '✛ Navigate   A Select   B Back',
+  padHintRace: 'Left stick: steer   A / RT: boost   B / LT: brake   X: item   Start: pause',
   share: 'Share',
   lbTitle: 'Leaderboard',
   lbSubtitle: 'Best lap time',

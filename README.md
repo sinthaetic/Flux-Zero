@@ -100,3 +100,9 @@ Obs: öppen insättning går att fuska med – lägg valideringen i en Edge Func
 Varningsrandiga block mitt på banan (enstaka, glidande grindar du måste tajma, par med lucka, slalom). Genereras med fast slump per bana på rena sträckor, aldrig nära hopp, hål, förgreningar eller loopar. Träff = snurr och kraftigt farttapp. Antalet styrs av svårighetsgraden (lätt 30 
 ### Spärrar (avstängda tills vidare)
 Varningsrandiga block mitt på banan (enstaka, glidande grindar du måste tajma, par med lucka, slalom). Genereras med fast slump per bana på rena sträckor, aldrig nära hopp, hål, förgreningar eller loopar. Träff = snurr och kraftigt farttapp. Antalet styrs av svårighetsgraden (lätt 30 %, normal 75 %, svår 100 %). AI väjer, lätt AI missar ibland.
+
+## Handkontroll och TV
+
+- **Handkontroll (Gamepad API):** vänster spak/styrkors styr, A eller RT = boost, B eller LT = broms, X = föremål, Start = paus. I menyer: styrkors/spak navigerar, A väljer, B backar, LB/RB bläddrar (t.ex. skepp). Fungerar i Chrome med Bluetooth/USB-kontroller (PC, Android, Google TV).
+- **TV-läge:** aktiveras automatiskt på Android/Google TV/smart-TV-webbläsare (eller med `?tv` i adressen): större text och marginal mot överscan. Pekknappar för styrning och broms döljs så fort en handkontroll används.
+- Chromecast utan Google TV kan bara spegla en flik; Chromecast med Google TV öppnar sidan direkt i webbläsaren.
