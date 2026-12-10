@@ -417,7 +417,7 @@ export class UI {
            <label>${t('sfx')}</label>${onoff('sfx', st.sfx)}
            <label>${t('control')}</label>${seg('control', [['tilt', t('controlTilt')], ['buttons', t('controlButtons')]], st.control, st.tiltAvailable ? undefined : 'tilt')}
            <label>${t('invertTilt')}</label>${onoff('invert', st.invert)}
-           <label>${t('sensitivity')}</label><input type="range" min="0.5" max="2.6" step="0.1" value="${st.sens}" data-k="sens" />
+           <label>${t('sensitivity')}</label><div class="sens-wrap"><input type="range" min="0.5" max="2.6" step="0.1" value="${st.sens}" data-k="sens" /><output class="sens-val">${st.sens.toFixed(1)}</output><button type="button" class="btn sens-reset">${t('sensDefault')} 1.1</button></div>
            ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
            <label>${t('difficulty')}</label>${seg('diff', [['easy', t('diffEasy')], ['normal', t('diffNormal')], ['hard', t('diffHard')]], st.diff)}
            <label>${t('quality')}</label>${seg('quality', [['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['low', t('qualityLow')]], st.quality)}
@@ -435,9 +435,17 @@ export class UI {
         this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' ? v === '1' : v);
       }),
     );
-    s.querySelector<HTMLInputElement>('input[type=range]')!.addEventListener('input', (e) =>
-      this.a.setting('sens', parseFloat((e.target as HTMLInputElement).value)),
-    );
+    const rng = s.querySelector<HTMLInputElement>('input[type=range]')!;
+    const val = s.querySelector<HTMLOutputElement>('.sens-val')!;
+    rng.addEventListener('input', () => {
+      val.textContent = parseFloat(rng.value).toFixed(1);
+      this.a.setting('sens', parseFloat(rng.value));
+    });
+    s.querySelector<HTMLButtonElement>('.sens-reset')!.addEventListener('click', () => {
+      rng.value = '1.1';
+      val.textContent = '1.1';
+      this.a.setting('sens', 1.1);
+    });
   }
 
   showCalibrate(): void {

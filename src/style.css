@@ -211,6 +211,12 @@ input[type='range'] { touch-action: pan-x; width: 100%; accent-color: var(--cyan
 .rotate b { font: 900 1.3em var(--display); letter-spacing: 0.1em; text-transform: uppercase; }
 @media (orientation: portrait) and (pointer: coarse) { .rotate { display: grid; } }
 
+/* ---------- Känslighetsreglage ---------- */
+.sens-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sens-wrap input[type=range] { flex: 1; min-width: 0; }
+.sens-val { font: 700 1.05em var(--display); color: var(--cyan); min-width: 2.2em; text-align: right; }
+.sens-reset { padding: 0.35em 0.7em; font-size: 0.8em; white-space: nowrap; }
+
 /* ---------- Kompakt liggande ---------- */
 @media (max-height: 430px) {
   .set-grid { grid-template-columns: auto 1fr auto 1fr; gap: 0.5em 1em; }
