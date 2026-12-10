@@ -5,6 +5,7 @@ import { TRACKS } from './tracks';
 import { World, THEMES } from './world';
 import { Ship, BASE_SPEED } from './ship';
 const BARRIERS_ON = false;
+const INTRO_S = 3.6;
 import { SHIPS, setShipEnv, type ShipDef } from './shipmodels';
 import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
@@ -103,6 +104,7 @@ export class Game {
   bestLapMs = Infinity; // personligt bästa (sätts utifrån)
   lapIndex = -1; // -1 före startlinjen
   private countdownT = 0;
+  private introT = 0;
   private lastCount = 4;
   private raf = 0;
   private lastT = 0;
@@ -392,6 +394,7 @@ export class Game {
     this.resetShip();
     this.state = 'countdown';
     this.countdownT = 3.2;
+    this.introT = INTRO_S;
     this.lastCount = 4;
   }
 
@@ -417,7 +420,12 @@ export class Game {
       return;
     }
 
-    if (this.state === 'countdown') {
+    if (this.state === 'countdown' && this.introT > 0) {
+      // intro: kameran svepar över startfältet innan nedräkningen
+      this.introT -= dt;
+      this.stepShip(ship, dt, 0, false, { drive: false });
+      this.updateRivals(dt, false);
+    } else if (this.state === 'countdown') {
       this.countdownT -= dt;
       const n = Math.ceil(this.countdownT);
       if (n < this.lastCount && n >= 1) {
@@ -615,7 +623,7 @@ export class Game {
     const f = this.ship.place(this.trackOf(this.ship));
     for (const r of this.rivals) r.ship.place(this.trackOf(r.ship));
     this.finishT = this.state === 'finished' ? (this.finishT < 0 ? 0 : this.finishT + dt) : -1;
-    this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished', this.finishT);
+    this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished', this.finishT, this.state === 'countdown' && this.introT > 0 ? 1 - this.introT / INTRO_S : -1);
     if (this.state === 'racing') this.track.barrierTime += dt;
     this.streaks.update(dt, this.ship.speed, this.ship.boostK);
     this.world.update(dt, this.cam.camera.position);
