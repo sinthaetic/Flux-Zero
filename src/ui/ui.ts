@@ -67,7 +67,7 @@ export interface DailyInfo {
 
 export interface ChallengeResultData {
   totalMs: number;
-  askName: boolean;
+  name: string; // sparade initialer (förifyllda)
   bestMs: number;
   newBest: boolean;
   streak: number;
@@ -405,13 +405,9 @@ export class UI {
            <div class="name-box">
              <p class="muted">${esc(d.info.trackName)} · ${esc(d.info.shipName)}</p>
              <p class="muted">${esc(d.info.rule)} · ${esc(d.info.weather)}</p>
-             ${
-               d.askName
-                 ? `<label>${t('enterInitials')}</label>
-                    <form data-act="form"><input name="n" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${t('initialsPlaceholder')}" inputmode="text" />
-                    <button class="btn primary" type="submit">${t('save')}</button></form>`
-                 : ''
-             }
+             <label>${d.name ? t('dailyNameSent') : t('enterInitials')}</label>
+             <form data-act="form"><input name="n" maxlength="3" value="${esc(d.name)}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${t('initialsPlaceholder')}" inputmode="text" />
+             <button class="btn primary" type="submit">${t('save')}</button></form>
              <p class="saved hidden" data-f="saved">${t('saved')}</p>
              <ol class="daily-top" data-f="top"></ol>
              <p class="chip alt">${d.streak === 1 ? t('dailyStreak1') : t('dailyStreak', { n: d.streak })}</p>

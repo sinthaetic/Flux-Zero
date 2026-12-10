@@ -521,7 +521,7 @@ async function onChallengeFinish(c: Challenge, total: number): Promise<void> {
   music.play(rec.newBest ? 'record' : 'menu');
   if (rec.newBest) setTimeout(() => audio.recordSfx(), 900);
   ui.showHud(false);
-  ui.showChallengeResult({ totalMs: total, askName: !name, bestMs: rec.best, newBest: rec.newBest, streak: rec.streak, info });
+  ui.showChallengeResult({ totalMs: total, name, bestMs: rec.best, newBest: rec.newBest, streak: rec.streak, info });
   if (name) void submitDaily(c, name);
 }
 
