@@ -60,6 +60,7 @@ let returnTo: 'menu' | 'pause' | 'guide' = 'menu';
 let lastScoreTs = 0;
 let challenge: Challenge | null = null; // dagens utmaning pågår (tills man går till menyn)
 let lastChallengeShare = '';
+let pendingDaily = false; // dagens utmaning ställs in först efter att sensortillståndet begärts (iOS kräver det direkt i tryck-händelsen)
 const activeShip = () => (challenge ? challenge.ship : shipId);
 
 game.setQuality(quality);
@@ -95,7 +96,7 @@ const settingsState = (): SettingsState => ({
 const actions: Actions = {
   start: () => void onStart(),
   daily: () => {
-    beginChallenge();
+    pendingDaily = true;
     void onStart();
   },
   dailyShare: async () => {
@@ -400,6 +401,10 @@ async function onStart(): Promise<void> {
   // OBS: ordningen är viktig – iOS kräver att sensortillståndet begärs direkt i tryck-händelsen.
   const wantTilt = controlPref !== 'buttons' && isTouch;
   const gyro = wantTilt && !input.gyroOk ? input.requestGyro() : Promise.resolve(input.gyroOk ? 'granted' : 'unavailable');
+  if (pendingDaily) {
+    pendingDaily = false;
+    beginChallenge();
+  }
   void wakeLock.enable(); // hindra att skärmen dimmar/släcks (kräver användargest)
   audio.unlock();
   music.preload();
