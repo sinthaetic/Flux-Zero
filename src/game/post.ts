@@ -32,7 +32,7 @@ void main() {
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float aberr; uniform float vignette;
-uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under;
+uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
@@ -63,6 +63,10 @@ void main() {
     for (int i = 1; i < 6; i++) acc += texture2D(tScene, uv - fc * m * 0.16 * float(i) / 5.0).rgb;
     col = acc / 6.0;
   }
+  // lätt skärpning (unsharp mask) så kanter och skyltar blir tydligare
+  vec3 nb = texture2D(tScene, uv + vec2(px.x, 0.0)).rgb + texture2D(tScene, uv - vec2(px.x, 0.0)).rgb
+          + texture2D(tScene, uv + vec2(0.0, px.y)).rgb + texture2D(tScene, uv - vec2(0.0, px.y)).rgb;
+  col += clamp(col - nb * 0.25, -0.15, 0.15) * 0.55 * grade;
   col += texture2D(tBloom, uv).rgb * strength;
   col += rim * vec3(0.10, 0.14, 0.2);
   // regnmulet: lite avmättad och mörkare, blixt lyser upp allt
@@ -70,6 +74,17 @@ void main() {
   col = mix(col, vec3(l), gloom * 0.35) * (1.0 - gloom * 0.12);
   col += vec3(0.55, 0.62, 0.95) * flash * 0.22 * (0.4 + l);
   col = mix(col, col * vec3(0.5, 0.95, 1.15) + vec3(0.0, 0.025, 0.045), under);
+  // färgkorrigering: mjuk högdagerkurva, svag S-kurva, delad toning, lite mer färg
+  float lg = dot(col, vec3(0.299, 0.587, 0.114));
+  float sh = lg > 0.72 ? 0.72 + (1.0 - exp(-(lg - 0.72) * 2.2)) * 0.55 : lg;
+  vec3 gcol = col * (sh / max(lg, 1e-4));
+  float ll = clamp(sh, 0.0, 1.0);
+  gcol = mix(gcol, gcol * gcol * (3.0 - 2.0 * min(gcol, vec3(1.0))) , 0.35);
+  gcol = mix(vec3(sh), gcol, 1.12);
+  gcol += mix(vec3(0.0, 0.012, 0.03), vec3(0.025, 0.006, 0.0), ll) * (1.0 - ll * 0.5);
+  col = mix(col, max(gcol, 0.0), grade);
+  // dither mot bandning i mörka toningar
+  col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0);
   col *= 1.0 - dot(d, d) * vignette;
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
@@ -118,6 +133,8 @@ export class Post {
       flash: { value: 0 },
       gloom: { value: 0 },
       under: { value: 0 },
+      px: { value: new THREE.Vector2(0.001, 0.001) },
+      grade: { value: 1 },
       mblur: { value: 0 },
     });
     this.quad = new THREE.Mesh(geo, this.extract);
@@ -172,7 +189,7 @@ export class Post {
     this.extract.uniforms.texel.value.set(1 / this.rt.width, 1 / this.rt.height);
     this.pass(this.extract, this.a);
     // två blurrunder (horisontell + vertikal) i kvartsupplösning
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       this.blur.uniforms.tDiffuse.value = this.a.texture;
       this.blur.uniforms.dir.value.set(1 / this.size.x, 0).multiplyScalar(1 + i);
       this.pass(this.blur, this.b);
@@ -186,6 +203,7 @@ export class Post {
     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
     this.comp.uniforms.mblur.value = this.motionBlur;
     this.comp.uniforms.under.value = this.underwater;
+    this.comp.uniforms.px.value.set(1 / this.rt.width, 1 / this.rt.height);
     this.pass(this.comp, null);
   }
 }

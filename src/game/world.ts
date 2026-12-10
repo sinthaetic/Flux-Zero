@@ -123,7 +123,7 @@ function roadTexture(): THREE.CanvasTexture {
 /** Asfalt/betong: skiftande rutor, fogar, hjulspår, oljefläckar och korn. Returnerar färg, råhet och relief. */
 function asphaltSet(theme: Theme): { map: THREE.CanvasTexture; rough: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
   const night = isNight(theme);
-  const base = theme === 'ice' ? [150, 186, 214] : theme === 'water' ? [20, 46, 62] : theme === 'mecha' ? [44, 44, 50] : theme === 'cyber' ? [22, 36, 42] : night ? [26, 30, 52] : theme === 'dusk' ? [70, 56, 66] : [78, 82, 96];
+  const base = theme === 'ice' ? [112, 144, 178] : theme === 'water' ? [20, 46, 62] : theme === 'mecha' ? [44, 44, 50] : theme === 'cyber' ? [22, 36, 42] : night ? [26, 30, 52] : theme === 'dusk' ? [70, 56, 66] : [78, 82, 96];
   let seed = theme === 'cyber' ? 17 : night ? 11 : 23;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const draw = (kind: 'map' | 'rough' | 'bump') => (g: CanvasRenderingContext2D) => {
