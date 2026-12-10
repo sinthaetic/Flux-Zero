@@ -937,6 +937,21 @@ export class World {
       polygonOffsetFactor: -3,
     });
     const padGeo = new THREE.PlaneGeometry(8, 16);
+    // ljus väg (is): additiv gul syns inte mot vitt/blått, så lägg en mörk botten under plattan
+    const padUnder = ic
+      ? new THREE.MeshBasicMaterial({ color: 0x0a1426, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
+      : null;
+    const addPad = (mesh: THREE.Mesh): void => {
+      if (padUnder) {
+        const u = new THREE.Mesh(padGeo, padUnder);
+        u.matrixAutoUpdate = false;
+        u.matrix.copy(mesh.matrix);
+        u.renderOrder = 1;
+        g.add(u);
+        mesh.renderOrder = 2;
+      }
+      g.add(mesh);
+    };
     const blocked = (s: number): boolean =>
       track.skips.some((k) => (s > k.s0 - 130 && s < k.s0 + 20) || (s > k.s1 - 20 && s < k.s1 + 40)) ||
       track.halfAt(s) < HALF - 0.5 || track.halfAt(s + 60) < HALF - 0.5 ||
@@ -954,7 +969,7 @@ export class World {
       mesh.matrix
         .makeBasis(f.right, f.tan, f.up)
         .setPosition(f.pos.clone().addScaledVector(f.right, x).addScaledVector(f.up, 0.08));
-      g.add(mesh);
+      addPad(mesh);
     }
 
     // skyltbryggor vid avfarten: vänster = dalen (orange, nedåt), höger = bron (cyan, uppåt)
@@ -1015,7 +1030,7 @@ export class World {
           const mesh = new THREE.Mesh(padGeo, padMat);
           mesh.matrixAutoUpdate = false;
           mesh.matrix.makeBasis(f.right, f.tan, f.up).setPosition(f.pos.clone().addScaledVector(f.right, x).addScaledVector(f.up, 0.08));
-          g.add(mesh);
+          addPad(mesh);
         }
       }
       this.branchPads.set(fk, bp);
