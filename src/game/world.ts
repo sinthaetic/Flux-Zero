@@ -1596,14 +1596,30 @@ export class World {
     const cyan = new THREE.Color(0x9ae0ff);
     const amber = new THREE.Color(0xff9a4a);
     // en robot: ursprung vid fötternas mitt, front mot +z, höjd ≈ 145 enheter
-    const mech = (m: THREE.Matrix4): void => {
+    // kollisionsproxy: klot i världskoordinater för varje del (fylls vid torrkörning, används för att inte placera en robot genom vägen)
+    let probe: Array<[number, number, number, number]> | null = null;
+    const vtmp = new THREE.Vector3();
+    const dtmp = new THREE.Vector3();
+    const prox = (m: THREE.Matrix4, px: number, py: number, pz: number, rad: number): void => {
+      if (!probe) return;
+      vtmp.set(px, py, pz).applyMatrix4(m);
+      probe.push([vtmp.x, vtmp.y, vtmp.z, rad * m.getMaxScaleOnAxis()]);
+    };
+    const AX_X = new THREE.Vector3(1, 0, 0);
+    const AX_Z = new THREE.Vector3(0, 0, 1);
+    const mech = (m: THREE.Matrix4, dry = false): void => {
       const fin = (list: THREE.BufferGeometry[], b: THREE.BufferGeometry, px: number, py: number, pz: number, c: THREE.Color): void => {
+        if (dry) {
+          b.dispose();
+          return;
+        }
         b.translate(px, py, pz);
         b.applyMatrix4(m);
         list.push(col(b, c));
       };
       // ellipsoid (rundad form): halvaxlar rx, ry, rz
       const ell = (list: THREE.BufferGeometry[], rx: number, ry: number, rz: number, px: number, py: number, pz: number, c: THREE.Color, rotZ = 0, rotX = 0): void => {
+        if (list === body) prox(m, px, py, pz, Math.max(rx, ry, rz) * 0.97);
         const b = new THREE.SphereGeometry(1, 12, 8);
         b.scale(rx, ry, rz);
         if (rotX) b.rotateX(rotX);
@@ -1612,12 +1628,17 @@ export class World {
       };
       // avsmalnande cylinder längs y (r0 överst, r1 nederst), valfri lutning
       const tcyl = (list: THREE.BufferGeometry[], r0: number, r1: number, len: number, px: number, py: number, pz: number, c: THREE.Color, rotX = 0, rotZ = 0): void => {
+        if (probe) {
+          dtmp.set(0, 1, 0).applyAxisAngle(AX_X, rotX).applyAxisAngle(AX_Z, rotZ);
+          for (const k of [-0.33, 0, 0.33]) prox(m, px + dtmp.x * len * k, py + dtmp.y * len * k, pz + dtmp.z * len * k, Math.max(r0, r1) + len * 0.17);
+        }
         const b = new THREE.CylinderGeometry(r0, r1, len, 9);
         if (rotX) b.rotateX(rotX);
         if (rotZ) b.rotateZ(rotZ);
         fin(list, b, px, py, pz, c);
       };
       const box = (list: THREE.BufferGeometry[], w: number, h: number, d: number, px: number, py: number, pz: number, c: THREE.Color, rotZ = 0, rotX = 0): void => {
+        if (list === body) prox(m, px, py, pz, Math.hypot(w, h, d) * 0.45);
         const b = new THREE.BoxGeometry(w, h, d);
         if (rotX) b.rotateX(rotX);
         if (rotZ) b.rotateZ(rotZ);
@@ -1682,11 +1703,50 @@ export class World {
       ell(glow, 1.8, 1.8, 1.8, 0, 200, -3, cyan);
     };
 
-    const place = (x: number, y: number, z: number, S: number, yaw: number): void => {
+    // provpunkter längs vägen (mitt, ±10 i sidled, 2 och 7 över vägen)
+    const probePts: Array<[number, number, number, number]> = []; // x, y, z, s
+    for (let i = 0; i < track.n; i += 2) {
+      for (const lat of [-10, 0, 10]) {
+        for (const h of [2, 7]) {
+          probePts.push([
+            track.pos[i * 3] + track.right[i * 3] * lat + track.up[i * 3] * h,
+            track.pos[i * 3 + 1] + track.right[i * 3 + 1] * lat + track.up[i * 3 + 1] * h,
+            track.pos[i * 3 + 2] + track.right[i * 3 + 2] * lat + track.up[i * 3 + 2] * h,
+            i * track.ds,
+          ]);
+        }
+      }
+    }
+    for (const fk of track.forks) {
+      for (let i = 0; i < fk.track.n; i += 2) {
+        for (const lat of [-8, 0, 8]) {
+          probePts.push([fk.track.pos[i * 3] + fk.track.right[i * 3] * lat + fk.track.up[i * 3] * 3, fk.track.pos[i * 3 + 1] + fk.track.right[i * 3 + 1] * lat + fk.track.up[i * 3 + 1] * 3, fk.track.pos[i * 3 + 2] + fk.track.right[i * 3 + 2] * lat + fk.track.up[i * 3 + 2] * 3, -1e9]);
+        }
+      }
+    }
+    /** Placerar en robot om ingen del av den hamnar i någon väg (egen väg inom ±ownS undantagen). Returnerar om den placerades. */
+    const place = (x: number, y: number, z: number, S: number, yaw: number, ownS = -1): boolean => {
       const m = new THREE.Matrix4().makeRotationY(yaw);
       m.setPosition(x, y, z);
       m.multiply(new THREE.Matrix4().makeScale(S, S, S));
+      probe = [];
+      mech(m, true);
+      const pr = probe as Array<[number, number, number, number]>;
+      probe = null;
+      const L = track.length;
+      for (const [px, py, pz, ps] of probePts) {
+        if (ownS >= 0 && ps > -1e8) {
+          const d = Math.abs(ps - ownS);
+          if (Math.min(d, L - d) < 330) continue;
+        }
+        for (const [cx, cy, cz, cr] of pr) {
+          const dx = px - cx, dy = py - cy, dz = pz - cz;
+          const rr = cr + 6;
+          if (dx * dx + dy * dy + dz * dz < rr * rr) return false;
+        }
+      }
       mech(m);
+      return true;
     };
 
     // 1) kolosser som står bredbent över vägen – man åker under dem
@@ -1694,7 +1754,7 @@ export class World {
     for (const sp of this.mechSpots) {
       track.frameAt(sp.s, f);
       const yaw = Math.atan2(-f.tan.x, -f.tan.z);
-      place(f.pos.x, f.pos.y - 34 * 6.4, f.pos.z, 6.4, yaw);
+      place(f.pos.x, f.pos.y - 34 * 6.4, f.pos.z, 6.4, yaw, sp.s);
     }
 
     // 2) jättar i fjärran
@@ -1721,9 +1781,11 @@ export class World {
       }
       if (min < 280) continue;
       if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 420)) continue;
+      const py = Math.min(...sy) - 250 - r() * 30;
+      const sc = 6 + r() * 2.5;
+      if (!place(x, py, z, sc, Math.atan2(sx[near] - x, sz[near] - z))) continue;
       placed.push([x, z]);
       far++;
-      place(x, Math.min(...sy) - 250 - r() * 30, z, 6 + r() * 2.5, Math.atan2(sx[near] - x, sz[near] - z));
     }
     if (body.length) {
       const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.38, emissive: 0x39414f, emissiveIntensity: 1, envMapIntensity: 1.4 }));
