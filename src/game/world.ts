@@ -1422,59 +1422,90 @@ export class World {
     const cyan = new THREE.Color(0x9ae0ff);
     const amber = new THREE.Color(0xff9a4a);
     // en robot: ursprung vid fötternas mitt, front mot +z, höjd ≈ 145 enheter
-    const mech = (m: THREE.Matrix4, flip = false): void => {
-      const add = (list: THREE.BufferGeometry[], w: number, h: number, d: number, px: number, py: number, pz: number, c: THREE.Color, rz = 0, rx = 0) => {
+    const mech = (m: THREE.Matrix4): void => {
+      const fin = (list: THREE.BufferGeometry[], b: THREE.BufferGeometry, px: number, py: number, pz: number, c: THREE.Color): void => {
+        b.translate(px, py, pz);
+        b.applyMatrix4(m);
+        list.push(col(b, c));
+      };
+      // ellipsoid (rundad form): halvaxlar rx, ry, rz
+      const ell = (list: THREE.BufferGeometry[], rx: number, ry: number, rz: number, px: number, py: number, pz: number, c: THREE.Color, rotZ = 0, rotX = 0): void => {
+        const b = new THREE.SphereGeometry(1, 12, 8);
+        b.scale(rx, ry, rz);
+        if (rotX) b.rotateX(rotX);
+        if (rotZ) b.rotateZ(rotZ);
+        fin(list, b, px, py, pz, c);
+      };
+      // avsmalnande cylinder längs y (r0 överst, r1 nederst), valfri lutning
+      const tcyl = (list: THREE.BufferGeometry[], r0: number, r1: number, len: number, px: number, py: number, pz: number, c: THREE.Color, rotX = 0, rotZ = 0): void => {
+        const b = new THREE.CylinderGeometry(r0, r1, len, 9);
+        if (rotX) b.rotateX(rotX);
+        if (rotZ) b.rotateZ(rotZ);
+        fin(list, b, px, py, pz, c);
+      };
+      const box = (list: THREE.BufferGeometry[], w: number, h: number, d: number, px: number, py: number, pz: number, c: THREE.Color, rotZ = 0, rotX = 0): void => {
         const b = new THREE.BoxGeometry(w, h, d);
-        if (rx) b.rotateX(rx);
-        if (rz) b.rotateZ(rz);
-        b.translate(px, py, pz);
-        b.applyMatrix4(m);
-        list.push(col(b, c));
+        if (rotX) b.rotateX(rotX);
+        if (rotZ) b.rotateZ(rotZ);
+        fin(list, b, px, py, pz, c);
       };
-      const cyl = (list: THREE.BufferGeometry[], rad: number, len: number, px: number, py: number, pz: number, c: THREE.Color, axis: 'x' | 'y' | 'z' = 'y') => {
-        const b = new THREE.CylinderGeometry(rad, rad, len, 10);
-        if (axis === 'x') b.rotateZ(Math.PI / 2);
-        if (axis === 'z') b.rotateX(Math.PI / 2);
-        b.translate(px, py, pz);
-        b.applyMatrix4(m);
-        list.push(col(b, c));
-      };
-      void flip;
+      const HP = Math.PI / 2;
       for (const sd of [-1, 1]) {
-        // ben: klor, vrist, underben med pansar, knä med kolv, lår
-        add(body, 24, 9, 40, sd * 18, 4.5, 8, dark);
-        add(body, 8, 6, 14, sd * 18, 5, 33, orange);
-        add(body, 20, 10, 26, sd * 18, 14, 2, white);
-        add(body, 17, 36, 19, sd * 18, 33, 0, white);
-        add(body, 12, 30, 5, sd * 18, 32, 11.5, steel);
-        add(glow, 2.4, 26, 1.2, sd * 18, 32, 14.4, cyan);
-        add(body, 21, 12, 23, sd * 18, 54, 5, orange);
-        cyl(body, 3, 26, sd * 18, 66, -12, steel);
-        add(body, 20, 30, 21, sd * 18, 72, 0, grey);
-        add(body, 22, 5, 22, sd * 18, 88, 0, dark);
-        // axelpansar med kanon
-        add(body, 26, 24, 30, sd * 46, 126, 0, white);
-        add(body, 28, 5, 32, sd * 46, 138, 0, orange);
-        add(glow, 20, 2.2, 1.4, sd * 46, 120, 15.6, amber);
-        add(body, 13, 34, 15, sd * 50, 100, 0, steel);
-        add(body, 16, 38, 18, sd * 52, 68, 6, grey);
-        cyl(body, 3.6, 26, sd * 52, 58, 24, dark, 'z');
-        add(glow, 5, 5, 1, sd * 52, 58, 37.5, amber);
+        const X = sd * 19;
+        // ben: fot, ankel, underben, knä, lår med kolv, höftled
+        ell(body, 12, 6, 22, X, 6, 9, dark);
+        ell(body, 9, 4.5, 11, X, 9, 24, orange);
+        ell(body, 7.5, 7.5, 7.5, X, 15, 0, steel);
+        tcyl(body, 8, 11, 40, X, 36, -1, white, 0.08);
+        box(glow, 2.4, 28, 1.2, X, 36, 10.5, cyan, 0, 0.08);
+        ell(body, 12, 11, 11, X, 58, 5, orange);
+        tcyl(body, 10.5, 8.5, 34, X, 76, 0, grey, -0.1);
+        tcyl(body, 2.2, 2.2, 30, X, 72, -10, dark, -0.12);
+        ell(body, 12.5, 12.5, 12.5, X, 94, 0, steel);
+        // axelpansar (klot) med ring, överarm, armbåge, underarm, hand och kanon
+        const SX = sd * 48;
+        ell(body, 19, 17, 20, SX, 140, 0, white);
+        ell(body, 21, 4, 22, SX, 150, 0, orange);
+        box(glow, 16, 2.4, 1.4, SX, 134, 19, amber);
+        tcyl(body, 9, 8, 30, SX + sd * 3, 112, 1, steel);
+        ell(body, 9.5, 9.5, 9.5, SX + sd * 3, 94, 2, dark);
+        tcyl(body, 11, 8, 36, SX + sd * 4, 72, 8, grey, -0.32);
+        tcyl(body, 5, 5, 36, SX + sd * 4, 66, 28, dark, HP);
+        ell(body, 6, 6, 6, SX + sd * 4, 66, 48, steel);
+        ell(body, 3.6, 3.6, 2, SX + sd * 4, 66, 54, amber);
         // ryggraketer
-        cyl(body, 6, 22, sd * 14, 118, -26, dark, 'z');
-        add(glow, 8, 8, 1, sd * 14, 118, -37.6, cyan);
+        tcyl(body, 7, 8, 24, sd * 15, 124, -30, dark, HP);
+        ell(glow, 6, 6, 2, sd * 15, 124, -43, cyan);
       }
-      add(body, 60, 16, 32, 0, 96, 0, dark); // bäcken
-      add(body, 34, 14, 24, 0, 106, 0, steel); // midja
-      add(body, 64, 46, 38, 0, 132, 0, white); // bål
-      add(body, 58, 10, 4, 0, 118, 19.5, orange); // bröstband
-      add(body, 24, 24, 3, 0, 138, 19.5, dark);
-      add(glow, 20, 20, 1.6, 0, 138, 21.3, amber); // reaktor
-      add(body, 22, 18, 24, 0, 161, 2, white); // huvud
-      add(body, 26, 4, 26, 0, 171, 2, orange);
-      add(glow, 24, 7, 1.6, 0, 162, 14.4, cyan); // visir
-      for (const sd of [-1, 1]) add(body, 3, 22, 8, sd * 8, 176, -3, white, sd * 0.35);
-      cyl(body, 1, 22, 0, 186, -3, dark);
+      // bäcken, midja, bål
+      ell(body, 33, 10, 19, 0, 98, 0, dark);
+      box(body, 16, 10, 3, 0, 94, 19, orange);
+      tcyl(body, 14, 16, 14, 0, 107, 0, steel);
+      ell(body, 38, 24, 22, 0, 130, 0, white);
+      ell(body, 18, 12, 11, -17, 137, 13, grey, 0.28);
+      ell(body, 18, 12, 11, 17, 137, 13, grey, -0.28);
+      box(glow, 12, 1.8, 1.2, -18, 136, 22, cyan, 0.28);
+      box(glow, 12, 1.8, 1.2, 18, 136, 22, cyan, -0.28);
+      ell(body, 25, 6, 14, 0, 115, 8, orange);
+      // bröstreaktor: ljuspunkt + ring
+      ell(glow, 8, 8, 3, 0, 127, 21, amber);
+      const ring = new THREE.TorusGeometry(10, 1.6, 6, 20);
+      fin(body, ring, 0, 127, 21, orange);
+      // ryggsäck
+      ell(body, 25, 21, 10, 0, 130, -22, dark);
+      // nacke och huvud med hjälm, visir, kam och antenner
+      tcyl(body, 5, 6, 8, 0, 152, 0, steel);
+      ell(body, 13, 12.5, 14, 0, 163, 1, white);
+      ell(body, 9, 7, 8, 0, 157, 10, dark);
+      ell(glow, 12, 3.2, 2.2, 0, 165, 13, cyan);
+      box(glow, 5, 1.5, 1.2, 0, 159, 15, amber);
+      box(body, 3, 14, 18, 0, 176, -1, orange, 0, 0.35);
+      for (const sd of [-1, 1]) {
+        box(body, 2, 24, 3, sd * 9, 178, -5, white, sd * 0.5);
+        ell(body, 4, 6, 5, sd * 13, 161, 0, steel);
+      }
+      tcyl(body, 0.6, 0.6, 20, 0, 190, -3, dark);
+      ell(glow, 1.8, 1.8, 1.8, 0, 200, -3, cyan);
     };
 
     const place = (x: number, y: number, z: number, S: number, yaw: number): void => {
@@ -1521,7 +1552,7 @@ export class World {
       place(x, Math.min(...sy) - 250 - r() * 30, z, 6 + r() * 2.5, Math.atan2(sx[near] - x, sz[near] - z));
     }
     if (body.length) {
-      const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.55, emissive: 0x5a3018, emissiveIntensity: 1 }));
+      const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.38, emissive: 0x39414f, emissiveIntensity: 1, envMapIntensity: 1.4 }));
       mesh.frustumCulled = false;
       g.add(mesh);
       const gm = new THREE.Mesh(mergeGeometries(glow)!, new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
