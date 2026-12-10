@@ -11,7 +11,7 @@ const HOVER = 1.1;
 const KO_TIME = 1.5;
 const KICK_DECAY = 2.6;
 /** Hur hårt kurvor trycker skeppet utåt (spelaren måste styra emot). */
-export const CENT_K = 0.13 * 0.3;
+export const CENT_K = 0.13 * 0.58; // centrifugalkraft i kurvor: skarpa kurvor kräver nu broms/gaspådrag av, särskilt i boost
 /** Minsta fart för att klara ett hopp. */
 export const GAP_MIN = 90;
 /** Tyngdkraft för frifall efter backkrön. */
@@ -109,6 +109,8 @@ export class Ship {
   steerSm = 0;
   boosting = false;
   braking = false;
+  /** Kvarvarande tid med nedsatt fart efter väggkrock. */
+  slowT = 0;
   private hitCd = 0;
   private padCd = 0;
   private t = 0;
@@ -227,6 +229,7 @@ export class Ship {
     this.itemT = 0;
     this.shieldT = 0;
     this.spinT = 0;
+    this.slowT = 0;
     this.airH = 0;
     this.airSlope = 0;
     this.inGap = false;
@@ -405,8 +408,9 @@ export class Ship {
     this.boostK += ((this.boosting ? 1 : 0) - this.boostK) * Math.min(1, dt * (this.boosting ? 5 : 2.2));
 
     // fart
-    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.45 : this.boosting ? BOOST_SPEED * this.speedK * this.traits.boostTop : BASE_SPEED * this.speedK * (opts.scale ?? 1) * (this.spinT > 0 ? 0.55 : 1));
-    const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : 48) * this.accelK : braking ? 170 : 40);
+    this.slowT = Math.max(0, this.slowT - dt);
+    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.62 : this.boosting ? BOOST_SPEED * this.speedK * this.traits.boostTop : BASE_SPEED * this.speedK * (opts.scale ?? 1) * (this.spinT > 0 ? 0.55 : 1) * (this.slowT > 0 ? 0.72 : 1));
+    const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : this.speed < BASE_SPEED * 0.88 ? 95 : 48) * this.accelK : braking ? 170 : 40);
     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), acc * dt);
     if (!drive && !opts.cruise) this.speed = 0;
 
@@ -414,10 +418,12 @@ export class Ship {
     if (this.inGap || this.freeAir || this.flight) steerIn *= Math.min(1, (this.freeAir ? 0.4 : 0.2) * this.traits.airSteer); // lite styrning i luften
     if (this.spinT > 0) steerIn = Math.sin(this.t * 11) * 0.5;
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
-    const grip = braking ? 1.35 : 1; // broms ger bättre grepp i kurvor
+    const grip = braking ? 1.6 : 1; // broms ger mycket bättre grepp i kurvor
     const latMax = (17 + this.speed * 0.02) * grip * this.handlingK;
     const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK);
     this.vx += (tvx - this.vx) * Math.min(1, dt * 5.2);
+    // bromsladdning: att bromsa i en kurva fyller boostmätaren
+    if (braking && Math.abs(k) > 0.004 && this.speed > BASE_SPEED * 0.5) this.energy = Math.min(1, this.energy + dt * 0.32);
     this.x += (this.vx + this.kick) * dt;
     this.kick *= Math.exp(-dt * KICK_DECAY);
     this.hitCd = Math.max(0, this.hitCd - dt);
@@ -437,11 +443,14 @@ export class Ship {
       }
       if (this.vx * side > 0) this.vx *= -0.25;
       if (kickOut > 0) this.kick *= -0.3;
-      this.speed *= 1 - Math.min(0.5, dt * 1.6 * this.traits.wallLoss); // skrap
+      this.speed *= 1 - Math.min(0.5, dt * 2.8 * this.traits.wallLoss); // skrap
       if (this.hitCd <= 0) {
         this.hitCd = 0.35;
         this.hitFlash = 1;
-        this.speed *= 1 - (0.18 - this.stats.shield * 0.012) * this.traits.wallLoss;
+        this.slowT = 0.9;
+        this.padBoost = 0;
+        this.energy = Math.max(0, this.energy - 0.1);
+        this.speed *= 1 - (0.3 - this.stats.shield * 0.014) * this.traits.wallLoss;
         res.hitWall = true;
       }
     }

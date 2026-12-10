@@ -800,6 +800,42 @@ export class World {
       g.add(bn);
     }
 
+    // brytpunkter: röda tavlor (3-2-1 streck) vid ytterkanten före skarpa kurvor
+    {
+      const boardTex = (n: number): THREE.CanvasTexture =>
+        canvasTex(64, 128, (c) => {
+          c.fillStyle = '#10080a';
+          c.fillRect(0, 0, 64, 128);
+          c.fillStyle = '#ff2b3a';
+          c.fillRect(0, 0, 64, 8);
+          c.fillRect(0, 120, 64, 8);
+          for (let i = 0; i < n; i++) c.fillRect(10, 22 + i * 32, 44, 18);
+        });
+      const mats = [1, 2, 3].map((n) => new THREE.MeshBasicMaterial({ map: boardTex(n), side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const geo = new THREE.PlaneGeometry(3.4, 6.8);
+      let i = 0;
+      const step = Math.max(1, Math.round(10 / track.ds));
+      while (i < track.n) {
+        if (Math.abs(track.curv[i]) > 0.0105 && !track.inLoop(i * track.ds, 40)) {
+          const s0 = i * track.ds;
+          const sign = Math.sign(track.curv[i]);
+          for (let k = 0; k < 3; k++) {
+            const s = s0 - 200 + k * 60;
+            if (s < 0 || track.inLoop(s, 20) || track.gaps.some((gp) => s > gp.s0 - 60 && s < gp.s1 + 20)) continue;
+            track.frameAt(s, f);
+            const hw = track.halfAt(s);
+            const m = new THREE.Mesh(geo, mats[2 - k]);
+            m.matrixAutoUpdate = false;
+            // planets normal = -tan (vänd mot bilen som kommer bakifrån)
+            m.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos.clone().addScaledVector(f.right, -sign * (hw + 3.2)).addScaledVector(f.up, 5));
+            g.add(m);
+          }
+          // hoppa förbi hela kurvan
+          while (i < track.n && Math.abs(track.curv[i]) > 0.006) i += step;
+        } else i += step;
+      }
+    }
+
     // --- boostplattor ---
     this.padTex = padTexture();
     this.padTex.repeat.set(1, 1);

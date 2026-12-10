@@ -163,7 +163,11 @@ export class AiDriver {
     const scale = this.skill + ahead * cfg.rubber * (ahead > 0 ? 1 : 0.7);
 
     // broms om för snabbt in i kraftig kurva
-    const brake = Math.abs(track.curvatureAt(me.s + 50)) > 0.0095 && me.speed > BASE_SPEED * 1.05 && !track.gapAhead(me.s, 260) && !me.inGap && !(this.takeSkip && track.skipAhead(me.s, 260));
+    // kurvan framför kräver mer sidokraft än skeppet orkar → bromsa
+    const kAhead = Math.max(Math.abs(track.curvatureAt(me.s + 40)), Math.abs(track.curvatureAt(me.s + 90)), Math.abs(track.curvatureAt(me.s + 140)));
+    const needLat = (kAhead * me.speed * me.speed * CENT_K) / me.gripK;
+    const haveLat = (17 + me.speed * 0.02) * me.handlingK;
+    const brake = needLat > haveLat * 1.02 && me.speed > BASE_SPEED * 0.55 && !track.gapAhead(me.s, 260) && !me.inGap && !(this.takeSkip && track.skipAhead(me.s, 260));
     return { steer, boost, brake, scale };
   }
 }
