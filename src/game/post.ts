@@ -32,7 +32,7 @@ void main() {
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float aberr; uniform float vignette;
-uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade;
+uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
@@ -68,6 +68,20 @@ void main() {
           + texture2D(tScene, uv + vec2(0.0, px.y)).rgb + texture2D(tScene, uv - vec2(0.0, px.y)).rgb;
   col += clamp(col - nb * 0.25, -0.15, 0.15) * 0.55 * grade;
   col += texture2D(tBloom, uv).rgb * strength;
+  // solstrålar (skärmrymd): ljusa delar av himlen smetas mot solen, hinder blockerar
+  if (sunU.z > 0.01) {
+    vec2 sd = (sunU.xy - uv) * 0.5 / 10.0;
+    vec2 sp = uv;
+    float acc = 0.0; float w = 1.0;
+    for (int i = 0; i < 10; i++) {
+      sp += sd;
+      vec3 sc = texture2D(tBloom, sp).rgb;
+      acc += dot(sc, vec3(0.299, 0.587, 0.114)) * w;
+      w *= 0.9;
+    }
+    float fall = 1.0 - smoothstep(0.0, 1.1, length((uv - sunU.xy) * vec2(aspect, 1.0)));
+    col += sunCol * acc * 0.36 * sunU.z * (0.35 + fall);
+  }
   col += rim * vec3(0.10, 0.14, 0.2);
   // regnmulet: lite avmättad och mörkare, blixt lyser upp allt
   float l = dot(col, vec3(0.299, 0.587, 0.114));
@@ -135,6 +149,8 @@ export class Post {
       under: { value: 0 },
       px: { value: new THREE.Vector2(0.001, 0.001) },
       grade: { value: 1 },
+      sunU: { value: new THREE.Vector3(0.5, 0.5, 0) },
+      sunCol: { value: new THREE.Color(1, 0.9, 0.7) },
       mblur: { value: 0 },
     });
     this.quad = new THREE.Mesh(geo, this.extract);
@@ -173,6 +189,13 @@ export class Post {
 
   /** Rörelseoskärpa 0–1 (sätts per bildruta av spelet). */
   motionBlur = 0;
+  /** Solens riktning i världen (null = inga solstrålar) och färg. */
+  sunDir: THREE.Vector3 | null = null;
+  sunStrength = 1;
+  private sunV = new THREE.Vector3();
+  setSunColor(c: number): void {
+    (this.comp.uniforms.sunCol.value as THREE.Color).setHex(c);
+  }
   /** 0–1: kameran är under vatten. */
   underwater = 0;
 
@@ -203,6 +226,13 @@ export class Post {
     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
     this.comp.uniforms.mblur.value = this.motionBlur;
     this.comp.uniforms.under.value = this.underwater;
+    const su = this.comp.uniforms.sunU.value as THREE.Vector3;
+    su.z = 0;
+    if (this.sunDir) {
+      const v = this.sunV.copy(this.sunDir).multiplyScalar(1000).add(camera.position).project(camera);
+      const fwd = this.sunDir.dot(camera.getWorldDirection(new THREE.Vector3()));
+      if (fwd > 0.05 && Math.abs(v.x) < 2.2 && Math.abs(v.y) < 2.2) su.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, Math.min(1, fwd * 2.5) * this.sunStrength);
+    }
     this.comp.uniforms.px.value.set(1 / this.rt.width, 1 / this.rt.height);
     this.pass(this.comp, null);
   }

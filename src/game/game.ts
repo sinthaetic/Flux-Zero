@@ -175,6 +175,14 @@ export class Game {
     this.sunLight.intensity = th.sunI;
     this.sunLight.position.set(...th.sunPos);
     this.post.setDay(!isNight(this.track.def.theme));
+    {
+      const th2 = this.track.def.theme;
+      const dayLike = th2 === 'day' || th2 === 'dusk';
+      // samma riktning som solen i världen (se World.buildCoast)
+      this.post.sunDir = dayLike ? new THREE.Vector3(-0.5, th2 === 'dusk' ? 0.1 : 0.45, 0.55).normalize() : null;
+      this.post.sunStrength = th2 === 'dusk' ? 1.3 : 1;
+      this.post.setSunColor(th2 === 'dusk' ? 0xff9a50 : 0xfff0d0);
+    }
     this.env?.dispose();
     this.env = buildEnv(this.renderer, this.track.def.theme);
     setShipEnv(this.env);

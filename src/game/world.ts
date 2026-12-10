@@ -534,6 +534,7 @@ export class World {
   waterY: number | null = null;
   private waterTex: THREE.CanvasTexture | null = null;
   private waterMesh: THREE.Mesh | null = null;
+  private beams: THREE.Mesh[] = [];
   private pbr: THREE.MeshStandardMaterial[] = [];
   private roadMats: THREE.MeshStandardMaterial[] = [];
   private wallTex: Array<[THREE.CanvasTexture, THREE.CanvasTexture]> = [];
@@ -1170,6 +1171,7 @@ export class World {
     if (theme === 'mecha') this.mechSpots = this.pickMechSpots(track);
     g.add(this.buildCity(track, quality === 'high' ? 560 : 320, theme === 'mecha' ? 230 : 620));
     if (track.def.spire) this.buildSpire(track);
+    this.buildBeams(track, quality);
     if (wt) this.buildWater(track);
     if ((wt || ic) && track.tunnel) this.buildTunnel(track);
     if (theme === 'mecha') this.buildMecha(track, quality === 'high' ? 9 : 5);
@@ -1199,6 +1201,39 @@ export class World {
     );
     this.stars.frustumCulled = false;
     g.add(this.stars);
+  }
+
+  /** Volymetriska ljusstrålar (sökljus) som sveper över staden: additiva koner med tonad gradient. */
+  private buildBeams(track: Track, quality: 'high' | 'low'): void {
+    const tex = canvasTex(16, 128, (g) => {
+      const gr = g.createLinearGradient(0, 128, 0, 0);
+      gr.addColorStop(0, 'rgba(255,255,255,0.9)');
+      gr.addColorStop(0.35, 'rgba(255,255,255,0.35)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 16, 128);
+    });
+    const tints = this.theme === 'water' ? [0x30ffe0, 0x19e6ff, 0xff2bd6] : this.theme === 'ice' ? [0xbfe8ff, 0x7ad8ff, 0xff5ae0] : this.theme === 'mecha' ? [0xff6a1a, 0xff3a2a, 0x7ad0ff] : this.theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0xff2bd6] : [0x19e6ff, 0xff2bd6, 0x7a5cff];
+    const geo = new THREE.CylinderGeometry(30, 1.5, 760, 14, 1, true).translate(0, 380, 0);
+    const r = rng(555);
+    const n = quality === 'high' ? 14 : 6;
+    const f = makeFrame();
+    for (let i = 0; i < n; i++) {
+      const s = ((i + 0.3 + r() * 0.4) / n) * track.length;
+      track.frameAt(s, f);
+      const side = r() < 0.5 ? -1 : 1;
+      const off = 70 + r() * 110;
+      const m = new THREE.Mesh(
+        geo,
+        new THREE.MeshBasicMaterial({ map: tex, color: tints[i % tints.length], transparent: true, opacity: 0.2 + r() * 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      );
+      m.position.copy(f.pos).addScaledVector(f.right, side * off);
+      m.position.y = f.pos.y - 40;
+      m.frustumCulled = false;
+      m.userData = { ph: r() * 6.28, ax: (r() - 0.5) * 0.7, az: (r() - 0.5) * 0.7, sp: 0.25 + r() * 0.3 };
+      this.beams.push(m);
+      this.group.add(m);
+    }
   }
 
   /** Djuphavet: genomskinlig vattenyta som banan dyker ner under. */
@@ -1936,6 +1971,11 @@ export class World {
     for (const o of this.skyFollow) o.position.copy(camPos).add(o.userData.off as THREE.Vector3);
     if (this.sea) this.sea.position.set(Math.round(camPos.x / 200) * 200, this.sea.position.y, Math.round(camPos.z / 200) * 200);
     this.padTex.offset.y -= dt * 0.9;
+    for (const m of this.beams) {
+      const u = m.userData;
+      m.rotation.x = u.ax + Math.sin(this.t * u.sp + u.ph) * 0.22;
+      m.rotation.z = u.az + Math.cos(this.t * u.sp * 0.8 + u.ph) * 0.22;
+    }
     if (this.waterMesh && this.waterTex) {
       this.waterMesh.position.set(Math.round(camPos.x / 200) * 200, this.waterMesh.position.y, Math.round(camPos.z / 200) * 200);
       this.waterTex.offset.x += dt * 0.004;

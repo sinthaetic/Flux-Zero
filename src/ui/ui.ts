@@ -88,7 +88,6 @@ function wordmark(): string {
     </defs>
     <g fill="none" stroke-width="10" stroke-linejoin="miter" stroke-linecap="butt" transform="skewX(-12) translate(14 0)">
       ${place('FLUX', 0, 'wm1')}${place('ZERO', 240, 'wm2')}
-      <path d="M218 35H232" stroke="#ff9a1f" stroke-width="6"/>
     </g>
   </svg>`;
 }
