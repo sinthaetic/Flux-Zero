@@ -308,7 +308,7 @@ function nextTrackDef(): (typeof TRACKS)[number] {
 function startRace(): void {
   game.beginCountdown();
   ui.showHud(true);
-  audio.startEngine();
+  audio.startEngine(shipId);
   music.play('menu');
 }
 
@@ -332,7 +332,7 @@ async function onStart(): Promise<void> {
   if (wantTilt && res !== 'granted') ui.toast(res === 'denied' ? t('gyroDenied') : t('gyroMissing'));
   started = true;
   applyControlMode();
-  audio.startEngine();
+  audio.startEngine(shipId);
   if (input.mode === 'tilt') {
     ui.showCalibrate();
     game.state = 'menu';

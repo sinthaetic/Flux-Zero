@@ -333,10 +333,19 @@ export class Weather {
         this.drops.splice(i, 1);
         continue;
       }
-      // droppar glider ryckvis nedåt och mot mitten (luftflödet)
+      // droppar glider ryckvis: tyngdkraft nedåt vid låg fart, och luftflödet skjuter dem utåt från mitten
+      // (snett ut åt sidorna, uppåt över kanten) ju fortare man åker
       const stick = Math.max(0, Math.sin(d.age * 3 + d.jerk)) ** 2;
-      d.y -= d.vy * (0.3 + stick * 2) * dt * (1 + speed * 0.004);
-      d.x += (0.5 - d.x) * dt * 0.01 * speed * 0.01;
+      const sk = Math.min(1, speed / 320);
+      const jerk = 0.3 + stick * 2;
+      d.y -= d.vy * 6 * jerk * dt * (1 - 0.7 * sk);
+      const rx = d.x - 0.5, ry = d.y - 0.56;
+      const rl = Math.max(0.05, Math.hypot(rx, ry));
+      const push = sk * (0.08 + d.vy * 8) * (0.4 + stick * 1.6) * dt;
+      d.x += (rx / rl) * push;
+      d.y += (ry / rl) * push * 0.7;
+      d.r *= 1 - dt * 0.05; // de krymper när de smetas ut
+      if (d.x < -0.1 || d.x > 1.1 || d.y > 1.1) d.age = d.life;
       if (d.y < -0.1) d.age = d.life;
     }
     for (let i = 0; i < MAX_DROPS; i++) {
