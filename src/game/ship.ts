@@ -458,6 +458,11 @@ export class Ship {
     const prevS = this.s;
     this.s += this.speed * dt;
 
+    // spärrar på vägen
+    if (drive && !this.inGap && !this.freeAir && this.airH < 1.2 && this.invuln <= 0) {
+      const br = track.barrierCross(prevS, this.s, this.x);
+      if (br && this.hit(Math.sign(this.x - br.x) || 1)) res.hitWall = true;
+    }
     // genväg: kör över rampen i högerfilen med god fart
     if (drive && !this.inGap && !this.freeAir && this.speed > 120) {
       const sk = track.skipCross(prevS, this.s, this.x);

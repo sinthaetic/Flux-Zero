@@ -28,6 +28,7 @@ export class AiDriver {
   private padTarget: number | null = null;
   private ramUntil = 0;
   private skipSeen: object | null = null;
+  private brSeen = new Map<object, boolean>();
   private takeSkip = false;
   private forkSeen: object | null = null;
   private takeFork = false;
@@ -130,6 +131,21 @@ export class AiDriver {
     // hål i vägen: håll dig på hela halvan
     const hole = track.holeAhead(me.s, 380);
     if (hole) target = -hole.side * 6.5;
+    // spärrar: väj till närmaste fria läge (lätt AI missar ibland)
+    const brs = track.barrierAhead(me.s, 120);
+    if (brs.length) {
+      for (const br of brs) {
+        if (!this.brSeen.has(br)) this.brSeen.set(br, Math.random() < (this.diff === 'easy' ? 0.3 : this.diff === 'normal' ? 0.12 : 0.03));
+      }
+      const live = brs.filter((b) => !this.brSeen.get(b));
+      const hit = live.find((b) => Math.abs(target - b.x) < b.w / 2 + 2.6);
+      if (hit) {
+        const side = track.halfAt(me.s + 25) - 3;
+        const cands = [hit.x - hit.w / 2 - 3.2, hit.x + hit.w / 2 + 3.2].filter((c) => Math.abs(c) <= side && live.every((b) => Math.abs(b.s - hit.s) > 30 || Math.abs(c - b.x) > b.w / 2 + 2.6));
+        if (cands.length) target = cands.reduce((a, c) => (Math.abs(c - target) < Math.abs(a - target) ? c : a));
+      }
+      if (this.brSeen.size > 40) this.brSeen.clear();
+    }
     // förgrening: välj väg (slumpas en gång per avfart) och håll rätt fil
     let fk = null as (typeof track.forks)[number] | null;
     for (const f of track.forks) {

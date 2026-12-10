@@ -130,6 +130,7 @@ export class Game {
     this.worldQuality = dpr >= 3 ? 'low' : 'high';
     this.track = new Track(def);
     this.world = new World(this.track, this.worldQuality);
+    this.applyBarriers();
     this.scene.add(this.world.group);
     this.scene.add(this.hemi, this.sunLight);
     this.makeItems();
@@ -214,6 +215,7 @@ export class Game {
     });
     this.track = new Track(def);
     this.world = new World(this.track, this.worldQuality);
+    this.applyBarriers();
     this.scene.add(this.world.group);
     this.applyTheme();
     this.makeItems();
@@ -306,8 +308,15 @@ export class Game {
     this.onFrame(dt);
   }
 
+  private applyBarriers(): void {
+    const lv = this.difficulty === 'easy' ? 0.3 : this.difficulty === 'normal' ? 0.75 : 1;
+    this.track.barrierLevel = lv;
+    this.world.setBarrierLevel(lv);
+  }
+
   setDifficulty(d: Difficulty): void {
     this.difficulty = d;
+    this.applyBarriers();
     this.rivals.forEach((r) => r.ai.setDifficulty(d));
   }
 

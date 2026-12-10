@@ -836,6 +836,41 @@ export class World {
       }
     }
 
+    // spärrar: varningsrandiga block med glödande topp
+    {
+      const tex = canvasTex(128, 64, (c) => {
+        c.fillStyle = '#14080a';
+        c.fillRect(0, 0, 128, 64);
+        c.fillStyle = '#ffb21f';
+        for (let i = -2; i < 8; i++) {
+          c.beginPath();
+          c.moveTo(i * 24, 64);
+          c.lineTo(i * 24 + 14, 64);
+          c.lineTo(i * 24 + 46, 0);
+          c.lineTo(i * 24 + 32, 0);
+          c.closePath();
+          c.fill();
+        }
+      });
+      const body = new THREE.MeshBasicMaterial({ map: tex });
+      const glow = new THREE.MeshBasicMaterial({ color: 0xff2b3a });
+      const geoB = new THREE.BoxGeometry(5, 2.4, 1.4);
+      const geoT = new THREE.BoxGeometry(5.2, 0.35, 1.6);
+      for (const br of track.barriers) {
+        track.frameAt(br.s, f);
+        const grp = new THREE.Group();
+        grp.add(new THREE.Mesh(geoB, body));
+        const top = new THREE.Mesh(geoT, glow);
+        top.position.y = 1.3;
+        grp.add(top);
+        grp.matrixAutoUpdate = false;
+        grp.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos.clone().addScaledVector(f.right, br.x).addScaledVector(f.up, 1.3));
+        grp.userData.r = br.r;
+        g.add(grp);
+        this.barrierMeshes.push(grp);
+      }
+    }
+
     // --- boostplattor ---
     this.padTex = padTexture();
     this.padTex.repeat.set(1, 1);
@@ -1529,6 +1564,10 @@ export class World {
   private finishMat?: THREE.MeshBasicMaterial;
   private finishBeam?: THREE.MeshBasicMaterial;
   private warnMat?: THREE.MeshBasicMaterial;
+  private barrierMeshes: THREE.Group[] = [];
+  setBarrierLevel(l: number): void {
+    for (const m of this.barrierMeshes) m.visible = m.userData.r < l;
+  }
   private buildSpire(track: Track): void {
     const [a, b] = track.def.spire!;
     const sc = track.def.scale;

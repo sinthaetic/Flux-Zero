@@ -88,6 +88,14 @@ export interface Roll {
   ease: number;
 }
 
+/** Spärr på vägen (blockerar en del av bredden). `r` = slumprank: aktiv om r < barrierLevel. */
+export interface Barrier {
+  s: number;
+  x: number;
+  w: number;
+  r: number;
+}
+
 export interface Skip {
   s0: number;
   s1: number;
@@ -141,6 +149,9 @@ export class Track {
   readonly holes: Hole[] = [];
   readonly skips: Skip[] = [];
   readonly rolls: Roll[] = [];
+  readonly barriers: Barrier[] = [];
+  /** 0 = inga spärrar, 1 = alla (sätts av svårighetsgraden). */
+  barrierLevel = 1;
   /** Sträckor [s0, s1] där banan går i en vertikal loop. */
   readonly loops: Array<{ s0: number; s1: number }> = [];
   /** Halv vägbredd per sampling. */
@@ -310,6 +321,74 @@ export class Track {
       this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side, fork: true }, { s0: sb - hole, s1: sb, side: fk.side, fork: true });
       this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
     }
+    if (!open) this.genBarriers();
+  }
+
+  /** Spärrar: enstaka block, par med lucka och slalom – på rena sträckor, med fast slump per bana. */
+  private genBarriers(): void {
+    let seed = 7;
+    for (const ch of this.def.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    const rnd = (): number => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const L = this.length;
+    const near = (s: number, a: number, b: number, m0: number, m1: number): boolean => s > a - m0 && s < b + m1;
+    const clear = (s: number): boolean => {
+      if (s < 420 || s > L - 320) return false;
+      for (const g of this.gaps) if (near(s, g.s0, g.s1, 110, 40)) return false;
+      for (const h of this.holes) if (near(s, h.s0, h.s1, 90, 30)) return false;
+      for (const f of this.forks) if (near(s, f.sa, f.sb, 90, 40)) return false;
+      for (const l of this.loops) if (near(s, l.s0, l.s1, 80, 80)) return false;
+      for (const k of this.skips) if (near(s, k.s0, k.s1, 120, 40)) return false;
+      for (const ro of this.rolls) if (near(s, ro.s0, ro.s1, 40, 40)) return false;
+      if (Math.abs(this.curv[Math.floor(s / this.ds) % this.n]) > 0.011) return false;
+      return true;
+    };
+    let s = 480 + rnd() * 120;
+    while (s < L - 320) {
+      const pat = rnd();
+      const hw = this.halfAt(s);
+      const list: Array<[number, number]> = []; // [dist, x]
+      if (pat < 0.4) list.push([0, (rnd() < 0.5 ? -1 : 1) * (1.5 + rnd() * (hw * 0.45))]);
+      else if (pat < 0.7) {
+        const gx = (rnd() - 0.5) * hw * 0.8; // luckans mitt
+        list.push([0, gx - hw * 0.55 - 1.2], [0, gx + hw * 0.55 + 1.2]);
+      } else {
+        const sd = rnd() < 0.5 ? -1 : 1;
+        for (let i = 0; i < 3; i++) list.push([i * 52, sd * (i % 2 ? -1 : 1) * hw * 0.32]);
+      }
+      const rank = rnd();
+      for (const [dd, x] of list) {
+        const bs = s + dd;
+        if (!clear(bs)) continue;
+        const half = this.halfAt(bs);
+        const bx = Math.max(-half + 3, Math.min(half - 3, x));
+        this.barriers.push({ s: bs, x: bx, w: 5, r: rank });
+      }
+      s += 230 + rnd() * 200;
+    }
+  }
+
+  /** Aktiv spärr som skeppet (på sidoläge x) korsar när s går prevS → s? */
+  barrierCross(prevS: number, s: number, x: number): Barrier | null {
+    if (this.barrierLevel <= 0) return null;
+    const a = this.wrap(prevS), b = a + (s - prevS);
+    for (const br of this.barriers) {
+      if (br.r >= this.barrierLevel) continue;
+      if (br.s >= a - 1.5 && br.s <= b + 1.5 && Math.abs(x - br.x) < br.w / 2 + 1.1) return br;
+    }
+    return null;
+  }
+  /** Närmaste aktiva spärr inom `dist` framför s (för AI). */
+  barrierAhead(s: number, dist: number): Barrier[] {
+    if (this.barrierLevel <= 0) return [];
+    const w = this.wrap(s);
+    const out: Barrier[] = [];
+    for (const br of this.barriers) {
+      if (br.r >= this.barrierLevel) continue;
+      let d = br.s - w;
+      if (d < -this.length / 2) d += this.length;
+      if (d > -4 && d < dist) out.push(br);
+    }
+    return out;
   }
 
   /** Ligger s i en vertikal loop (med marginal `m`)? */
