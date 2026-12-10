@@ -28,7 +28,7 @@ export interface Actions {
   openShips(): void;
   shipStep(dir: number): void;
   saveScore(name: string): void;
-  setting(key: 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
+  setting(key: 'haptics' | 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
   copyLink(): void;
   dismissInApp(): void;
 }
@@ -38,6 +38,8 @@ export interface SettingsState {
   sfx: boolean;
   invert: boolean;
   ghost: boolean;
+  haptics: boolean;
+  hapticsAvailable: boolean;
   control: 'tilt' | 'buttons';
   tiltAvailable: boolean;
   sens: number;
@@ -430,10 +432,12 @@ export class UI {
            <label>${t('control')}</label>${seg('control', [['tilt', t('controlTilt')], ['buttons', t('controlButtons')]], st.control, st.tiltAvailable ? undefined : 'tilt')}
            <label>${t('invertTilt')}</label>${onoff('invert', st.invert)}
            <label>${t('ghost')}</label>${onoff('ghost', st.ghost)}
+           ${st.hapticsAvailable ? `<label>${t('haptics')}</label>${onoff('haptics', st.haptics)}` : ''}
            <label>${t('sensitivity')}</label><div class="sens-wrap"><input type="range" min="0.5" max="2.6" step="0.1" value="${st.sens}" data-k="sens" /><output class="sens-val">${st.sens.toFixed(1)}</output><button type="button" class="btn sens-reset">${t('sensDefault')} 1.1</button></div>
            ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
            <label>${t('difficulty')}</label>${seg('diff', [['easy', t('diffEasy')], ['normal', t('diffNormal')], ['hard', t('diffHard')]], st.diff)}
-           <label>${t('quality')}</label>${seg('quality', [['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['low', t('qualityLow')]], st.quality)}
+           <label>${t('quality')}</label>${seg('quality', [['low', t('qualityLow')], ['auto', t('qualityAuto')], ['high', t('qualityHigh')]], st.quality)}
+           <small class="set-hint">${t('qualityHint')}</small>
            <label>${t('weather')}</label>${seg('weather', [['auto', t('weatherAuto')], ['off', t('weatherOff')], ['rain', t('weatherRain')]], st.weather)}
          </div>
          <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>
@@ -442,10 +446,10 @@ export class UI {
     this.wire(s);
     s.querySelectorAll<HTMLButtonElement>('.seg button').forEach((b) =>
       b.addEventListener('click', () => {
-        const key = b.dataset.k as 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff';
+        const key = b.dataset.k as 'haptics' | 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff';
         const v = b.dataset.v!;
         b.parentElement!.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-        this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' || key === 'ghost' ? v === '1' : v);
+        this.a.setting(key, key === 'music' || key === 'sfx' || key === 'invert' || key === 'ghost' || key === 'haptics' ? v === '1' : v);
       }),
     );
     const rng = s.querySelector<HTMLInputElement>('input[type=range]')!;

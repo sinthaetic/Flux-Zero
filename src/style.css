@@ -318,3 +318,4 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
 .hud-tc .ghost-delta { font: 700 0.85em var(--display); letter-spacing: 0.1em; min-height: 1.2em; }
 .hud-tc .ghost-delta.ahead { color: var(--lime); }
 .hud-tc .ghost-delta.behind { color: #ff6a7a; }
+.set-hint { grid-column: 1 / -1; color: var(--muted); font-size: 0.75em; margin-top: -0.3em; font-weight: 500; }

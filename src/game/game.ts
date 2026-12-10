@@ -233,8 +233,8 @@ export class Game {
   }
 
   /** Byt bana: bygger om världen och lägger tillbaka alla skepp i menyläge. */
-  loadTrack(def: TrackDef): void {
-    if (def.id === this.track.def.id) return;
+  loadTrack(def: TrackDef, force = false): void {
+    if (def.id === this.track.def.id && !force) return;
     this.scene.remove(this.world.group);
     this.world.group.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -255,6 +255,12 @@ export class Game {
 
   setQuality(q: Quality): void {
     this.quality = q;
+    // Max flyt: lättare värld (färre byggnader och sökljus) – byggs om direkt i menyn, annars vid nästa banbyte
+    const wq: 'high' | 'low' = q === 'low' || (window.devicePixelRatio || 1) >= 3 || isTV ? 'low' : 'high';
+    if (wq !== this.worldQuality) {
+      this.worldQuality = wq;
+      if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
+    }
     this.post.enabled = q !== 'low';
     this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
     // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)

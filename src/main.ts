@@ -9,6 +9,7 @@ import { LAPS, BASE_URL } from './config';
 import { load, save } from './storage';
 import { detectInAppBrowser, isTouch, isTV } from './env';
 import { PadNav } from './gamepad';
+import { buzz, setHaptics, hapticsOn, hapticsSupported } from './haptics';
 import { Game, Quality } from './game/game';
 import type { WeatherMode } from './game/weather';
 import { trackDef, TRACKS } from './game/tracks';
@@ -73,6 +74,8 @@ const settingsState = (): SettingsState => ({
   sfx: audio.sfxOn,
   invert: input.invert,
   ghost: game.ghostOn,
+  haptics: hapticsOn(),
+  hapticsAvailable: hapticsSupported,
   control: controlPref === 'buttons' || !isTouch ? 'buttons' : 'tilt',
   tiltAvailable: isTouch,
   sens: input.sensitivity,
@@ -178,6 +181,7 @@ const actions: Actions = {
       case 'sfx': audio.setSfx(v as boolean); break;
       case 'invert': input.setInvert(v as boolean); break;
       case 'ghost': game.setGhostOn(v as boolean); break;
+      case 'haptics': setHaptics(v as boolean); break;
       case 'sens': input.setSensitivity(v as number); break;
       case 'control':
         controlPref = v as ControlMode;
@@ -349,14 +353,17 @@ game.events = {
   countdown: (n) => {
     ui.countdown(String(n));
     audio.beep(false);
+    buzz(10);
   },
   go: () => {
     ui.countdown(t('go'));
     audio.beep(true);
+    buzz(45);
     music.play('race');
   },
   lap: (n, ms, isBest) => {
     audio.lapSfx();
+    buzz([20, 40, 20]);
     if (n >= LAPS) return; // målgångssekvensen tar över
     if (isBest) ui.banner(`${t('newBestLap')}  ${fmtTime(ms)}`, 'gold');
     else if (n < LAPS) ui.banner(`${t('lapTime', { n })}  ${fmtTime(ms)}`);
@@ -365,16 +372,30 @@ game.events = {
     ui.banner(t('lastLap'), 'hot');
     music.play('lastlap', 0.8);
   },
-  hitWall: () => audio.hitSfx(),
+  hitWall: () => {
+    audio.hitSfx();
+    buzz(45);
+  },
   knockout: () => {
     audio.hitSfx();
+    buzz([90, 40, 140]);
     ui.banner(t('knockedOut'), 'hot');
   },
-  land: () => audio.hitSfx(),
-  itemGot: () => audio.pickupSfx(),
-  itemUsed: () => audio.fireSfx(),
+  land: () => {
+    audio.hitSfx();
+    buzz(30);
+  },
+  itemGot: () => {
+    audio.pickupSfx();
+    buzz(12);
+  },
+  itemUsed: () => {
+    audio.fireSfx();
+    buzz(22);
+  },
   itemHit: (id) => {
     audio.hitSfx();
+    buzz([60, 30, 90]);
     ui.banner(t(id === 'missile' ? 'hitMissile' : id === 'mine' ? 'hitMine' : 'hitPulse'), 'hot');
   },
   itemScored: (id) => {
@@ -392,8 +413,14 @@ game.events = {
     audio.boostSfx();
     ui.banner(t('respawn'));
   },
-  boost: () => audio.boostSfx(),
-  bump: () => audio.hitSfx(),
+  boost: () => {
+    audio.boostSfx();
+    buzz([14, 30, 28]);
+  },
+  bump: () => {
+    audio.hitSfx();
+    buzz(22);
+  },
   finish: (total, laps, place) => void onFinish(total, laps, place),
 };
 
@@ -409,6 +436,7 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
   lastResult = { bestMs: best };
   input.releaseAll();
   audio.finishSfx();
+  buzz([30, 60, 30, 60, 90]);
   ui.finishSplash(place);
   await new Promise((r) => setTimeout(r, 2300));
   if (game.state !== 'finished') return; // spelaren hann lämna loppet
