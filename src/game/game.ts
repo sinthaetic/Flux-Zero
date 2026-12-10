@@ -623,7 +623,7 @@ export class Game {
     const f = this.ship.place(this.trackOf(this.ship));
     for (const r of this.rivals) r.ship.place(this.trackOf(r.ship));
     this.finishT = this.state === 'finished' ? (this.finishT < 0 ? 0 : this.finishT + dt) : -1;
-    this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished', this.finishT, this.state === 'countdown' && this.introT > 0 ? 1 - this.introT / INTRO_S : -1);
+    this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished', this.finishT, this.state === 'countdown' && this.introT > 0 ? 1 - this.introT / INTRO_S : -1, Math.max(...this.allShips().map((x) => x.s)));
     if (this.state === 'racing') this.track.barrierTime += dt;
     this.streaks.update(dt, this.ship.speed, this.ship.boostK);
     this.world.update(dt, this.cam.camera.position);

@@ -50,7 +50,7 @@ export class ChaseCam {
     this.shake = Math.max(this.shake, a);
   }
 
-  update(dt: number, ship: Ship, track: Track, shipFrame: Frame, cinematic = false, finishT = -1, intro = -1): void {
+  update(dt: number, ship: Ship, track: Track, shipFrame: Frame, cinematic = false, finishT = -1, intro = -1, introFront = 0): void {
     this.t += dt;
     const bk = ship.boostK;
     // Dynamisk vy: högre grundläge (överblick), lägre och längre bak vid boost (fartkänsla),
@@ -84,16 +84,19 @@ export class ChaseCam {
     track.frameAt(ship.s + 18, this.f2);
     this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5 + ship.airH * 0.8);
 
-    // intro före start: svep från framför startfältet, över de andra skeppen, och landa bakom spelaren
+    // intro före start: börja snett ovanför och framför fältet, glid längs sidan bakåt och landa bakom spelaren
     if (intro >= 0) {
       const u = Math.min(1, intro);
       const e = u * u * u * (u * (u * 6 - 15) + 10); // smootherstep
-      track.frameAt(ship.s + 54, this.f2);
-      const a = this.f2.pos.clone().addScaledVector(this.f2.right, 17 * Math.pow(1 - e, 1.4)).addScaledVector(this.f2.up, 5.5 + 2.5 * Math.sin(Math.PI * Math.min(1, e * 1.1)));
-      track.frameAt(ship.s + 16, this.f2);
-      const la = this.f2.pos.clone().addScaledVector(this.f2.up, 0.8);
-      this.pos.lerpVectors(a, this.pos, e);
-      this.look.lerpVectors(la, this.look, Math.min(1, e * 1.25));
+      const sCam = introFront + 16 + (ship.s - this.back - (introFront + 16)) * e;
+      const lat = this.lat + 13 * Math.pow(1 - e, 1.3);
+      const hgt = this.height + 3.4 * (1 - e) * (1 - e);
+      track.frameAt(sCam, this.f2);
+      this.pos.copy(this.f2.pos).addScaledVector(this.f2.right, lat).addScaledVector(this.f2.up, hgt);
+      // blicken följer fältet: från främre raden till platsen framför spelaren
+      const sLook = introFront + (ship.s + 18 - introFront) * e;
+      track.frameAt(sLook, this.f2);
+      this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat * e).addScaledVector(this.f2.up, 0.6 - 1.1 * e);
     }
     // målgång: kameran svepar från bakom skeppet till snett framifrån
     if (finishT >= 0) {
