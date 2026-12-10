@@ -1201,6 +1201,54 @@ export class World {
     );
     this.stars.frustumCulled = false;
     g.add(this.stars);
+    if (quality === 'low') this.mergeStatic();
+  }
+
+  /** Lätt värld (TV/Max flyt): slår ihop små statiska delar med samma material → färre ritanrop. */
+  private mergeStatic(): void {
+    const g = this.group;
+    const skip = new Set<THREE.Object3D>([this.sky, ...this.skyFollow, ...this.beams, ...this.gears.map((x) => x.o)]);
+    if (this.sea) skip.add(this.sea);
+    if (this.waterMesh) skip.add(this.waterMesh);
+    const buckets = new Map<string, { mat: THREE.Material; order: number; geos: THREE.BufferGeometry[]; src: THREE.Mesh[] }>();
+    const ids = new Map<THREE.Material, number>();
+    for (const o of g.children) {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || skip.has(m) || !m.visible || Object.keys(m.userData).length) continue;
+      const mat = m.material as THREE.Material;
+      if (Array.isArray(mat) || (mat.transparent && mat.blending !== THREE.AdditiveBlending)) continue;
+      const geo = m.geometry;
+      const tris = geo.index ? geo.index.count / 3 : geo.attributes.position.count / 3;
+      if (tris > 800 || !geo.attributes.position || (geo.attributes.normal && !geo.attributes.uv && mat instanceof THREE.MeshBasicMaterial && (mat as THREE.MeshBasicMaterial).map)) continue;
+      if (!ids.has(mat)) ids.set(mat, ids.size);
+      const key = `${ids.get(mat)}|${m.renderOrder}|${!!geo.attributes.uv}|${!!geo.attributes.normal}`;
+      const b = buckets.get(key) ?? { mat, order: m.renderOrder, geos: [], src: [] };
+      m.updateMatrix();
+      let gg = geo.clone();
+      gg.applyMatrix4(m.matrix);
+      if (gg.index) gg = gg.toNonIndexed();
+      for (const n of Object.keys(gg.attributes)) if (!['position', 'normal', 'uv'].includes(n)) gg.deleteAttribute(n);
+      b.geos.push(gg);
+      b.src.push(m);
+      buckets.set(key, b);
+    }
+    for (const b of buckets.values()) {
+      if (b.src.length < 2) {
+        b.geos.forEach((x) => x.dispose());
+        continue;
+      }
+      const merged = mergeGeometries(b.geos);
+      b.geos.forEach((x) => x.dispose());
+      if (!merged) continue;
+      for (const m of b.src) {
+        g.remove(m);
+        m.geometry.dispose();
+      }
+      const mesh = new THREE.Mesh(merged, b.mat);
+      mesh.renderOrder = b.order;
+      mesh.frustumCulled = false;
+      g.add(mesh);
+    }
   }
 
   /** Volymetriska ljusstrålar (sökljus) som sveper över staden: additiva koner med tonad gradient. */

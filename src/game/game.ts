@@ -760,6 +760,22 @@ export class Game {
   private render(dt: number): void {
     const f = this.ship.place(this.trackOf(this.ship));
     for (const r of this.rivals) r.ship.place(this.trackOf(r.ship));
+    if (isTV && !this.showcase && this.state !== 'menu') {
+      // TV: rivaler långt bort ritas inte alls, och deras underljus bara på nära håll
+      const cp = this.cam.camera.position;
+      for (const r of this.rivals) {
+        const d2 = r.ship.group.position.distanceToSquared(cp);
+        r.ship.group.visible = d2 < 240 * 240;
+        if (d2 > 90 * 90) r.ship.underglow.visible = false;
+        r.ship.setFar(d2 > 70 * 70);
+      }
+    }
+    else if (isTV && !this.showcase) {
+      for (const r of this.rivals) {
+        r.ship.group.visible = true;
+        r.ship.setFar(false);
+      }
+    }
     this.updateGhost();
     this.finishT = this.state === 'finished' ? (this.finishT < 0 ? 0 : this.finishT + dt) : -1;
     this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished', this.finishT, this.state === 'countdown' && this.introT > 0 ? 1 - this.introT / INTRO_S : -1, Math.max(...this.allShips().map((x) => x.s)));

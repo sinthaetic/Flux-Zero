@@ -158,6 +158,12 @@ export class Ship {
     this.setModel(def);
   }
 
+  /** Långt bort (TV): dölj lågor och glödsprites så skeppet kostar färre ritanrop. */
+  setFar(far: boolean): void {
+    for (const f of this.flames) f.visible = !far;
+    for (const f of this.flameGlow) f.visible = !far;
+  }
+
   /** Byt skeppsmodell (även under körning). */
   def: ShipDef = SHIPS[0];
   setModel(def: ShipDef): void {
