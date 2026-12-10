@@ -367,7 +367,7 @@ function endChallenge(): void {
 
 async function openLeaderboard(): Promise<void> {
   const top = await store.top(10);
-  ui.showLeaderboard(top, lastScoreTs || undefined, t(trackDef(trackId).nameKey));
+  ui.showLeaderboard(top, lastScoreTs || undefined, t(trackDef(trackId).nameKey), store.source);
 }
 
 function pauseGame(): void {

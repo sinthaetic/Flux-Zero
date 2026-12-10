@@ -344,3 +344,4 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
 .btn.settings-btn { display: inline-flex; align-items: center; gap: 0.5em; }
 .btn.settings-btn svg { width: 1.3em; height: 1.3em; fill: var(--cyan); flex: none; }
 .lb-track { color: var(--cyan); font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.lb-src { font-style: normal; font-size: 0.85em; padding: 0.1em 0.6em; border-radius: 99px; background: rgba(255,255,255,0.1); } .lb-src.global { background: var(--lime); color: #04050f; font-weight: 700; }

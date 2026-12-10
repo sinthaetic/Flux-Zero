@@ -427,7 +427,7 @@ export class UI {
     window.setTimeout(() => btns.forEach((b) => (b.disabled = false)), 1500);
   }
 
-  showLeaderboard(entries: ScoreEntry[], highlightTs?: number, trackName?: string): void {
+  showLeaderboard(entries: ScoreEntry[], highlightTs?: number, trackName?: string, source?: 'global' | 'local'): void {
     const row = (e: ScoreEntry | undefined, i: number) =>
       `<li class="${e && e.ts === highlightTs ? 'me' : ''}"><i>${i + 1}</i><b>${e ? esc(e.name) : '–––'}</b><span>${e ? fmtTime(e.ms) : t('noTime')}</span>${e && e.ts === highlightTs ? `<em>${t('lbYou')}</em>` : ''}</li>`;
     const list = Array.from({ length: 10 }, (_, i) => row(entries[i], i));
@@ -435,7 +435,7 @@ export class UI {
       'leaderboard',
       'modal',
       `<div class="card wide">
-         <header><h2>${t('lbTitle')}</h2><span>${trackName ? `<b class="lb-track">${esc(trackName)}</b> · ` : ''}${t('lbSubtitle')}</span></header>
+         <header><h2>${t('lbTitle')}</h2><span>${trackName ? `<b class="lb-track">${esc(trackName)}</b> · ` : ''}${t('lbSubtitle')}${source ? ` · <em class="lb-src ${source}">${t(source === 'global' ? 'lbGlobal' : 'lbLocal')}</em>` : ''}</span></header>
          <div class="lb-cols"><ol>${list.slice(0, 5).join('')}</ol><ol start="6">${list.slice(5).join('')}</ol></div>
          ${entries.length ? '' : `<p class="muted center">${t('lbEmpty')}</p>`}
          <footer><button class="btn primary" data-act="close">${t('close')}</button></footer>

@@ -62,17 +62,11 @@ scripts/make-assets.mjs  Genererar platshållarikoner + og-bild
 
 Lägg `menu.mp3`, `race.mp3`, `lastlap.mp3`, `record.mp3` i `public/audio/`. Saknas filer är det tyst för just den låten. Detaljer i `public/audio/README.md`.
 
-## Topplista online (Supabase, ej aktiverad)
+## Global topplista (Supabase)
+Spelet läser och skriver topplistan i Supabase (projektet `flux-zero`; URL och publicerbar nyckel ligger i `src/data/leaderboard.ts` och kan åsidosättas med `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`). Om servern inte svarar används lokal lista och menyn visar "Bara denna enhet".
 
-Koden använder gränssnittet `LeaderboardStore`. Sätt `VITE_SUPABASE_URL` och `VITE_SUPABASE_ANON_KEY` så används `SupabaseStore` (med lokal reserv). Tabell:
-
-```sql
-create table scores (id bigint generated always as identity primary key, name text not null check (char_length(name) = 3), ms int not null check (ms > 10000), ts bigint not null);
-alter table scores enable row level security;
-create policy "läs" on scores for select using (true);
-create policy "skriv" on scores for insert with check (true);
-```
-Obs: öppen insättning går att fuska med – lägg valideringen i en Edge Function innan ni går live.
+Sätta upp: öppna Supabase → SQL Editor, klistra in `supabase/schema.sql` och kör. Tabellen `scores` har en rad per enhet och bana (bästa tid). Läsning är öppen (bara namn, tid och bana). Skrivning går bara via funktionen `submit_score`, som kräver känd bana, tre tecken A–Z/0–9 och en fysiskt möjlig tid (snabbare än banans minimum avvisas). Enhets-id är ett slumpat id i `localStorage`, ingen personinformation sparas.
+Begränsning: den som skickar egna anrop kan fortfarande skicka en påhittad men "rimlig" tid. Nästa nivå är att skicka med en körinspelning och kontrollera den på servern.
 
 ## Platshållare att byta
 

@@ -100,6 +100,8 @@ const sv = {
   share: 'Dela',
 
   // Topplista
+  lbGlobal: 'Global',
+  lbLocal: 'Bara denna enhet',
   lbTitle: 'Topplista',
   lbSubtitle: 'Bästa varvtid',
   lbEmpty: 'Inga tider ännu. Bli först!',
@@ -335,6 +337,8 @@ const en: Dictionary = {
   padHintMenu: '✛ Navigate   A Select   B Back',
   padHintRace: 'Left stick: steer   A / RT: boost   B / LT: brake   X: item   Start: pause',
   share: 'Share',
+  lbGlobal: 'Global',
+  lbLocal: 'This device only',
   lbTitle: 'Leaderboard',
   lbSubtitle: 'Best lap time',
   lbEmpty: 'No times yet. Be the first!',
