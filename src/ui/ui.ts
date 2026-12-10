@@ -417,7 +417,7 @@ export class UI {
            <label>${t('sfx')}</label>${onoff('sfx', st.sfx)}
            <label>${t('control')}</label>${seg('control', [['tilt', t('controlTilt')], ['buttons', t('controlButtons')]], st.control, st.tiltAvailable ? undefined : 'tilt')}
            <label>${t('invertTilt')}</label>${onoff('invert', st.invert)}
-           <label>${t('sensitivity')}</label><input type="range" min="0.5" max="2" step="0.1" value="${st.sens}" data-k="sens" />
+           <label>${t('sensitivity')}</label><input type="range" min="0.5" max="2.6" step="0.1" value="${st.sens}" data-k="sens" />
            ${st.canChangeLang ? `<label>${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang)}` : ''}
            <label>${t('difficulty')}</label>${seg('diff', [['easy', t('diffEasy')], ['normal', t('diffNormal')], ['hard', t('diffHard')]], st.diff)}
            <label>${t('quality')}</label>${seg('quality', [['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['low', t('qualityLow')]], st.quality)}
