@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Track, Frame, makeFrame, type Skip, type Fork } from './track';
 import type { ItemId } from './items';
+import { isTV } from '../env';
 import { SHIPS, buildShipModel, DEFAULT_TRAITS, type ShipDef, type ShipStats, type ShipTraits } from './shipmodels';
 
 export const BASE_SPEED = 150; // enheter/s  (≈ 540 km/h i mätaren)
@@ -162,6 +164,49 @@ export class Ship {
   setFar(far: boolean): void {
     for (const f of this.flames) f.visible = !far;
     for (const f of this.flameGlow) f.visible = !far;
+    if (this.modelGroup) this.modelGroup.visible = !far || !this.lod;
+    if (this.lod) this.lod.visible = far;
+  }
+
+  private modelGroup: THREE.Group | null = null;
+  private lod: THREE.Mesh | null = null;
+  private lodMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+  /** Enkel version av skeppet i ett enda ritanrop (för rivaler långt bort på TV). */
+  private buildLod(root: THREE.Group, def: ShipDef): void {
+    if (this.lod) {
+      this.body.remove(this.lod);
+      this.lod.geometry.dispose();
+      this.lod = null;
+    }
+    root.updateMatrixWorld(true);
+    const inv = root.matrixWorld.clone().invert();
+    const base = new THREE.Color(def.base);
+    const parts: THREE.BufferGeometry[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || Array.isArray(m.material)) return;
+      let g = m.geometry.clone();
+      g.applyMatrix4(inv.clone().multiply(m.matrixWorld));
+      if (g.index) g = g.toNonIndexed();
+      for (const n of Object.keys(g.attributes)) if (n !== 'position' && n !== 'normal') g.deleteAttribute(n);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const mat = m.material as THREE.MeshStandardMaterial;
+      const c = mat.map ? base : mat.color ?? base;
+      const col = new Float32Array(g.attributes.position.count * 3);
+      for (let i = 0; i < col.length; i += 3) { col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      parts.push(g);
+    });
+    const merged = parts.length ? mergeGeometries(parts) : null;
+    parts.forEach((x) => x.dispose());
+    if (!merged) return;
+    this.lod = new THREE.Mesh(merged, this.lodMat);
+    this.lod.position.copy(root.position);
+    this.lod.quaternion.copy(root.quaternion);
+    this.lod.scale.copy(root.scale);
+    this.lod.visible = false;
+    this.body.add(this.lod);
   }
 
   /** Byt skeppsmodell (även under körning). */
@@ -189,6 +234,8 @@ export class Ship {
     (this.beam.material as THREE.MeshBasicMaterial).color.setHex(def.glow);
     const model = buildShipModel(def);
     this.body.add(model.group);
+    this.modelGroup = model.group;
+    if (isTV) this.buildLod(model.group, def);
     for (const e of model.engines) {
       const flameGeo = new THREE.ConeGeometry(0.2, 1, 10, 1, true);
       flameGeo.rotateX(Math.PI / 2);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { isTV } from '../env';
 import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
 
 export const WALL_H = 2.6;
@@ -1169,7 +1170,7 @@ export class World {
 
     // --- stad ---
     if (theme === 'mecha') this.mechSpots = this.pickMechSpots(track);
-    g.add(this.buildCity(track, quality === 'high' ? 560 : 320, theme === 'mecha' ? 230 : 620));
+    g.add(this.buildCity(track, quality === 'high' ? 560 : isTV ? 200 : 320, theme === 'mecha' ? 230 : 620));
     if (track.def.spire) this.buildSpire(track);
     this.buildBeams(track, quality);
     if (wt) this.buildWater(track);
