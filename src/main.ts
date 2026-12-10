@@ -10,7 +10,7 @@ import { load, save } from './storage';
 import { detectInAppBrowser, isTouch } from './env';
 import { Game, Quality } from './game/game';
 import type { WeatherMode } from './game/weather';
-import { trackDef } from './game/tracks';
+import { trackDef, TRACKS } from './game/tracks';
 import type { Difficulty } from './game/ai';
 import { BASE_SPEED } from './game/ship';
 import { Input, ControlMode } from './input';
@@ -138,6 +138,17 @@ const actions: Actions = {
     audio.resume();
   },
   restart: () => {
+    ui.hideScreen();
+    startRace();
+  },
+  nextTrack: () => {
+    const i = TRACKS.findIndex((x) => x.id === trackId);
+    trackId = TRACKS[(i + 1) % TRACKS.length].id;
+    save('track', trackId);
+    setLeaderboardTrack(trackId);
+    game.loadTrack(trackDef(trackId));
+    bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
+    game.bestLapMs = bestLapMs;
     ui.hideScreen();
     startRace();
   },
@@ -357,7 +368,7 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
     music.play('record', 0.4);
   } else music.play('menu');
   ui.showHud(false);
-  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, place });
+  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, place, nextTrackName: t(TRACKS[(TRACKS.findIndex((x) => x.id === trackId) + 1) % TRACKS.length].nameKey) });
 }
 music.onEnded = (n) => {
   if (n === 'record') music.play('menu');

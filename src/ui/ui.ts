@@ -21,6 +21,7 @@ export interface Actions {
   pause(): void;
   resume(): void;
   restart(): void;
+  nextTrack(): void;
   recalibrate(): void;
   toMenu(): void;
   share(): void;
@@ -54,6 +55,7 @@ export interface ResultData {
   newPersonalBest: boolean;
   qualifies: boolean;
   place: number;
+  nextTrackName: string;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
@@ -549,7 +551,8 @@ export class UI {
          <footer>
            <button class="btn" data-act="share">${t('share')}</button>
            <button class="btn" data-act="menu">${t('toMenu')}</button>
-           <button class="btn primary" data-act="restart">${t('playAgain')}</button>
+           <button class="btn" data-act="restart">${t('playAgain')}</button>
+           <button class="btn primary" data-act="nextTrack">${t('nextTrack')}: ${d.nextTrackName}</button>
          </footer>
        </div>`,
     );
@@ -575,7 +578,7 @@ export class UI {
         'click',
         (e) => {
           const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
-          if (saved || (act !== 'restart' && act !== 'menu')) return;
+          if (saved || (act !== 'restart' && act !== 'menu' && act !== 'nextTrack')) return;
           if (!armed) {
             e.stopPropagation();
             armed = true;
@@ -611,6 +614,7 @@ export class UI {
       close: () => this.a.closeScreen(),
       resume: () => this.a.resume(),
       restart: () => this.a.restart(),
+      nextTrack: () => this.a.nextTrack(),
       recal: () => this.a.recalibrate(),
       menu: () => this.a.toMenu(),
       share: () => this.a.share(),

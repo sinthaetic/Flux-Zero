@@ -94,6 +94,7 @@ const sv = {
   save: 'Spara',
   saved: 'Sparat på topplistan',
   playAgain: 'Kör igen',
+  nextTrack: 'Nästa bana',
   share: 'Dela',
 
   // Topplista
@@ -296,6 +297,7 @@ const en: Dictionary = {
   save: 'Save',
   saved: 'Saved to the leaderboard',
   playAgain: 'Race again',
+  nextTrack: 'Next track',
   share: 'Share',
   lbTitle: 'Leaderboard',
   lbSubtitle: 'Best lap time',
