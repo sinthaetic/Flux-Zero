@@ -1171,6 +1171,7 @@ export class World {
     g.add(this.buildCity(track, quality === 'high' ? 560 : 320, theme === 'mecha' ? 230 : 620));
     if (track.def.spire) this.buildSpire(track);
     if (wt) this.buildWater(track);
+    if ((wt || ic) && track.tunnel) this.buildTunnel(track);
     if (theme === 'mecha') this.buildMecha(track, quality === 'high' ? 9 : 5);
 
     // --- himmel ---
@@ -1753,8 +1754,11 @@ export class World {
     const lp: number[][] = [[], []];
     const luv: number[] = [];
     const lidx: number[] = [];
-    const c0 = new THREE.Color(0x151a26);
-    const c1 = new THREE.Color(0x2a3347);
+    const wtn = this.theme === 'water', itn = this.theme === 'ice';
+    const c0 = new THREE.Color(wtn ? 0x06384a : itn ? 0x5f86b0 : 0x151a26);
+    const c1 = new THREE.Color(wtn ? 0x0f8aa8 : itn ? 0xcfe8ff : 0x2a3347);
+    const rib = new THREE.Color(wtn ? 0x30ffe0 : 0xffffff);
+    const ribPink = new THREE.Color(0xff3ad8);
     const tmp = new THREE.Vector3();
     const stripAt = (phi: number, side: number, off: number) => {
       tmp.copy(f.pos).addScaledVector(f.right, Math.cos(phi) * (A - 0.3) * 1).addScaledVector(f.up, Math.sin(phi) * (B - 0.3) + off);
@@ -1767,6 +1771,17 @@ export class World {
         tmp.copy(f.pos).addScaledVector(f.right, Math.cos(phi) * A).addScaledVector(f.up, Math.sin(phi) * B);
         pos.push(tmp.x, tmp.y, tmp.z);
         const c = c0.clone().lerp(c1, Math.sin(phi) * 0.8 + (((i >> 1) & 1) ? 0.08 : 0));
+        if (wtn) {
+          // glastunnel: lysande ribbor var 8:e tvärsnitt, rosa ribba var 32:a
+          if (i % 8 === 0) c.lerp(i % 32 === 0 ? ribPink : rib, 0.9).multiplyScalar(1.5);
+        } else if (itn) {
+          // kristallis: ojämna, frostiga fläckar och blå sprickor
+          const h = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+          const n = h - Math.floor(h);
+          c.multiplyScalar(0.78 + n * 0.42);
+          if (n > 0.93) c.lerp(rib, 0.7).multiplyScalar(1.25);
+          if (i % 40 === 0) c.lerp(new THREE.Color(0x30e0ff), 0.7).multiplyScalar(1.3);
+        }
         col.push(c.r, c.g, c.b);
       }
       if (i < i1) {
@@ -1788,8 +1803,9 @@ export class World {
     shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     shell.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     shell.setIndex(idx);
-    const shellMesh = new THREE.Mesh(shell, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    const shellMesh = new THREE.Mesh(shell, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: wtn, opacity: wtn ? 0.5 : 1, depthWrite: !wtn }));
     shellMesh.frustumCulled = false;
+    if (wtn) shellMesh.renderOrder = 3;
     g.add(shellMesh);
 
     // lysremsor (varje sida: två punkter per tvärsnitt, interleavad i lp[sd])
@@ -1816,7 +1832,7 @@ export class World {
     const dash = dashTexture();
     const lights = new THREE.Mesh(
       lg,
-      new THREE.MeshBasicMaterial({ map: dash, color: 0xffb45a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ map: dash, color: wtn ? 0x40ffe8 : itn ? 0xb8e8ff : 0xffb45a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
     );
     lights.frustumCulled = false;
     g.add(lights);
@@ -1833,7 +1849,7 @@ export class World {
     bx(2 * A + 5.2, 2.6, 2.2, 0, B + 2);
     bx(2 * A + 5.2, 0.5, 2.3, 0, B + 0.2);
     const portal = mergeGeometries(parts)!;
-    const pm = new THREE.MeshBasicMaterial({ color: 0xff8a3a });
+    const pm = new THREE.MeshBasicMaterial({ color: wtn ? 0x30ffe0 : itn ? 0xcfeaff : 0xff8a3a });
     for (const s of [s0, s1]) {
       track.frameAt(s, f);
       const m = new THREE.Mesh(portal, pm);

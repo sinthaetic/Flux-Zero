@@ -424,11 +424,13 @@ export class Ship {
     if (this.inGap || this.freeAir || this.flight) steerIn *= Math.min(1, (this.freeAir ? 0.4 : 0.2) * this.traits.airSteer); // lite styrning i luften
     if (this.spinT > 0) steerIn = Math.sin(this.t * 11) * 0.5;
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
-    const grip = braking ? 1.6 : 1; // broms ger mycket bättre grepp i kurvor
-    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK;
-    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK);
+    // is: sämre grepp, mer glid och tröghet (bromsen hjälper fortfarande, men mindre)
+    const ice = track.def?.theme === 'ice' && !this.inGap && !this.freeAir && !this.flight;
+    const grip = braking ? (ice ? 1.3 : 1.6) : 1; // broms ger mycket bättre grepp i kurvor
+    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1);
+    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK * (ice ? 0.8 : 1));
     // andra ordningens svar (fjäder + dämpning): mjukt, med lätt tröghet och överslag, som en bubbla i ett vattenpass
-    const W = 6.5, Z = 0.78;
+    const W = ice ? 4.6 : 6.5, Z = ice ? 0.5 : 0.78;
     this.vxv += (W * W * (tvx - this.vx) - 2 * Z * W * this.vxv) * dt;
     this.vx += this.vxv * dt;
     // bromsladdning: att bromsa i en kurva fyller boostmätaren
