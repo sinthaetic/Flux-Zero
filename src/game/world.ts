@@ -1239,7 +1239,7 @@ export class World {
       if (!ids.has(mat)) ids.set(mat, ids.size);
       const key = `${ids.get(mat)}|${m.renderOrder}|${!!geo.attributes.uv}|${!!geo.attributes.normal}`;
       const b = buckets.get(key) ?? { mat, order: m.renderOrder, geos: [], src: [] };
-      m.updateMatrix();
+      if (m.matrixAutoUpdate) m.updateMatrix(); // meshar med egen matris (plattor, skyltar) har den redan satt
       let gg = geo.clone();
       gg.applyMatrix4(m.matrix);
       if (gg.index) gg = gg.toNonIndexed();

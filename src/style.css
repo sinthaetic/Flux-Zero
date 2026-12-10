@@ -340,3 +340,4 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
 .card.settings .set-grid { overflow-y: auto; min-height: 0; padding-right: 6px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .card.settings footer { flex: none; }
 .card header .btn.x { padding: 0.2em 0.7em; min-height: 40px; font-size: 1.1em; }
+.item-btn span { font-size: max(8px, calc(var(--bs) * 0.082)); letter-spacing: 0.01em; white-space: nowrap; max-width: 100%; }
