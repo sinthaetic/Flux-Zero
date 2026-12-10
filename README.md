@@ -106,3 +106,12 @@ Varningsrandiga block mitt på banan (enstaka, glidande grindar du måste tajma,
 - **Handkontroll (Gamepad API):** vänster spak/styrkors styr, A eller RT = boost, B eller LT = broms, X = föremål, Start = paus. I menyer: styrkors/spak navigerar, A väljer, B backar, LB/RB bläddrar (t.ex. skepp). Fungerar i Chrome med Bluetooth/USB-kontroller (PC, Android, Google TV).
 - **TV-läge:** aktiveras automatiskt på Android/Google TV/smart-TV-webbläsare (eller med `?tv` i adressen): större text och marginal mot överscan. Pekknappar för styrning och broms döljs så fort en handkontroll används.
 - Chromecast utan Google TV kan bara spegla en flik; Chromecast med Google TV öppnar sidan direkt i webbläsaren.
+
+## Android TV / Google TV-app
+
+`android/` är ett litet Android-projekt som visar spelet i en helskärms-WebView med egen appikon och TV-banner (syns bland apparna på startskärmen, startar i TV-läge, handkontroll fungerar, Tillbaka = Escape).
+
+- Färdig APK (debug-signerad, för sidoladdning): `https://sinthaetic.github.io/Flux-Zero/flux-zero-tv.apk` (filen ligger i `public/`).
+- Installera på Google TV: ladda ner appen *Downloader* på TV:n, skriv in adressen ovan och installera (tillåt "okända källor" för Downloader). Eller `adb install flux-zero-tv.apk`.
+- Bygga om: `cd android && gradle assembleRelease` (kräver Android SDK, `ANDROID_HOME`), kopiera sedan `app/build/outputs/apk/release/app-release.apk` till `public/flux-zero-tv.apk`.
+- Appen laddar sidan online, så spelet uppdateras utan ny APK.
