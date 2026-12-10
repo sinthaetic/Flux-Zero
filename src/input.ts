@@ -14,7 +14,7 @@ const DEAD = 0.05;
 /** Samlar styrning från lutning, skärmknappar och tangentbord. */
 export class Input {
   mode: ControlMode = 'buttons';
-  sensitivity = load<number>('sens', 1.7);
+  sensitivity = load<number>('sens', 1.1);
   invert = load<boolean>('invert', false);
   gyroOk = false;
 

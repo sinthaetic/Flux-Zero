@@ -111,6 +111,8 @@ export class Ship {
   braking = false;
   /** Kvarvarande tid med nedsatt fart efter väggkrock. */
   slowT = 0;
+  /** Sidohastighetens ändringstakt (för tröghet i styrningen). */
+  vxv = 0;
   private hitCd = 0;
   private padCd = 0;
   private t = 0;
@@ -210,6 +212,7 @@ export class Ship {
     this.s = s;
     this.x = x;
     this.vx = 0;
+    this.vxv = 0;
     this.speed = 0;
     this.energy = 1;
     this.boostK = 0;
@@ -230,6 +233,7 @@ export class Ship {
     this.shieldT = 0;
     this.spinT = 0;
     this.slowT = 0;
+    this.vxv = 0;
     this.airH = 0;
     this.airSlope = 0;
     this.inGap = false;
@@ -262,6 +266,7 @@ export class Ship {
     this.flight = { t: 0, T: dist / Math.max(this.speed, 140), sA, sB, pa, pb, H: Math.max(14, Math.min(55, dist * 0.14)) };
     this.x = x;
     this.vx = 0;
+    this.vxv = 0;
     this.kick = 0;
   }
 
@@ -374,6 +379,7 @@ export class Ship {
         this.koT = 0;
         this.x = 0;
         this.vx = 0;
+        this.vxv = 0;
         this.kick = 0;
         this.speed = Math.max(this.speed, BASE_SPEED * 0.55);
         if (this.koFall) {
@@ -419,9 +425,12 @@ export class Ship {
     if (this.spinT > 0) steerIn = Math.sin(this.t * 11) * 0.5;
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
     const grip = braking ? 1.6 : 1; // broms ger mycket bättre grepp i kurvor
-    const latMax = (17 + this.speed * 0.02) * grip * this.handlingK;
+    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK;
     const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK);
-    this.vx += (tvx - this.vx) * Math.min(1, dt * 5.2);
+    // andra ordningens svar (fjäder + dämpning): mjukt, med lätt tröghet och överslag, som en bubbla i ett vattenpass
+    const W = 6.5, Z = 0.78;
+    this.vxv += (W * W * (tvx - this.vx) - 2 * Z * W * this.vxv) * dt;
+    this.vx += this.vxv * dt;
     // bromsladdning: att bromsa i en kurva fyller boostmätaren
     if (braking && Math.abs(k) > 0.004 && this.speed > BASE_SPEED * 0.5) this.energy = Math.min(1, this.energy + dt * 0.32);
     this.x += (this.vx + this.kick) * dt;
@@ -441,7 +450,7 @@ export class Ship {
         res.hitWall = true;
         return res;
       }
-      if (this.vx * side > 0) this.vx *= -0.25;
+      if (this.vx * side > 0) { this.vx *= -0.25; this.vxv = 0; }
       if (kickOut > 0) this.kick *= -0.3;
       this.speed *= 1 - Math.min(0.5, dt * 2.8 * this.traits.wallLoss); // skrap
       if (this.hitCd <= 0) {
