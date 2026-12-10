@@ -50,7 +50,7 @@ export class ChaseCam {
     this.shake = Math.max(this.shake, a);
   }
 
-  update(dt: number, ship: Ship, track: Track, shipFrame: Frame, cinematic = false): void {
+  update(dt: number, ship: Ship, track: Track, shipFrame: Frame, cinematic = false, finishT = -1): void {
     this.t += dt;
     const bk = ship.boostK;
     // Dynamisk vy: högre grundläge (överblick), lägre och längre bak vid boost (fartkänsla),
@@ -84,6 +84,21 @@ export class ChaseCam {
     track.frameAt(ship.s + 18, this.f2);
     this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5 + ship.airH * 0.8);
 
+    // målgång: kameran svepar från bakom skeppet till snett framifrån
+    if (finishT >= 0) {
+      const u = Math.min(1, finishT / 3.4);
+      const e = u * u * (3 - 2 * u);
+      const phi = e * 2.45 + Math.min(1, Math.max(0, finishT - 3.4)) * 0.0;
+      const dist = 8.2 + e * 1.6;
+      const hgt = 3.4 - e * 1.4;
+      track.frameAt(ship.s, this.f2);
+      const p = ship.group.position;
+      this.tmp.copy(this.f2.tan).multiplyScalar(-Math.cos(phi)).addScaledVector(this.f2.right, Math.sin(phi)).multiplyScalar(dist).addScaledVector(this.f2.up, hgt).add(p);
+      const w = Math.min(1, finishT / 0.5);
+      const ws = w * w * (3 - 2 * w);
+      this.pos.lerp(this.tmp, ws);
+      this.look.lerp(this.f2.tan.clone().multiplyScalar(2 + e * 1.5).add(p).addScaledVector(this.f2.up, 0.4), ws);
+    }
     // väg byts (delning/anslutning): ta upp kamerakastet mjukt
     if (this.switching) {
       this.switching = false;

@@ -84,6 +84,7 @@ export class Game {
   private showT = 0;
   readonly cam = new ChaseCam();
   private streaks = new Streaks();
+  private finishT = -1;
   weather!: Weather;
   private ambient: Ambient | null = null;
   private fogTmp = new THREE.Color();
@@ -613,7 +614,8 @@ export class Game {
   private render(dt: number): void {
     const f = this.ship.place(this.trackOf(this.ship));
     for (const r of this.rivals) r.ship.place(this.trackOf(r.ship));
-    this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished');
+    this.finishT = this.state === 'finished' ? (this.finishT < 0 ? 0 : this.finishT + dt) : -1;
+    this.cam.update(dt, this.ship, this.trackOf(this.ship), f, this.state === 'menu' || this.state === 'finished', this.finishT);
     if (this.state === 'racing') this.track.barrierTime += dt;
     this.streaks.update(dt, this.ship.speed, this.ship.boostK);
     this.world.update(dt, this.cam.camera.position);
