@@ -7,7 +7,7 @@ import './style.css';
 import { setLang, detectLang, t, type Lang } from './strings';
 import { LAPS, BASE_URL } from './config';
 import { load, save } from './storage';
-import { detectInAppBrowser, isTouch } from './env';
+import { detectInAppBrowser, isTouch, isTV } from './env';
 import { PadNav } from './gamepad';
 import { Game, Quality } from './game/game';
 import type { WeatherMode } from './game/weather';
@@ -45,7 +45,7 @@ const store = createStore();
 let bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
 if (bestLapMs === null) bestLapMs = Infinity;
 let controlPref = load<ControlMode | 'auto'>('control', 'auto');
-let quality = load<Quality>('quality', 'auto');
+let quality = load<Quality>('quality', isTV ? 'low' : 'auto'); // TV-dongles är svaga: börja lågt
 let weather = load<WeatherMode>('weather', 'auto');
 let diff = load<Difficulty>('diff', 'normal');
 let shipId = load<ShipId>('ship', 'vektor');
@@ -231,8 +231,7 @@ const ui = new UI(root, actions);
 input.bindButtons(ui.leftBtn, ui.rightBtn, ui.boostBtn, ui.brakeBtn);
 input.bindItem(ui.itemBtn);
 // --- handkontroll + TV-läge ---
-const tvUA = /CrKey|Android TV|GoogleTV|SMART-TV|SmartTV|AFT[A-Z]|BRAVIA|Tizen|Web0S|HbbTV|Large Screen/i.test(navigator.userAgent);
-if (tvUA || new URLSearchParams(location.search).has('tv') || matchMedia('(pointer: none)').matches) document.documentElement.classList.add('tv');
+if (isTV) document.documentElement.classList.add('tv');
 const padNav = new PadNav(root.querySelector<HTMLElement>('.screen-host')!);
 input.menuNav = (b) => padNav.press(b);
 const padHint = document.createElement('div');

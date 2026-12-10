@@ -5,6 +5,11 @@ export const isIOS =
 export const isAndroid = /Android/i.test(ua);
 export const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+/** TV-läge: Android/Google TV-webbläsare, vår TV-app (adressen har ?tv) eller enhet utan pekare. */
+export const isTV =
+  /CrKey|Android TV|GoogleTV|SMART-TV|SmartTV|AFT[A-Z]|BRAVIA|Tizen|Web0S|HbbTV|Large Screen/i.test(ua) ||
+  new URLSearchParams(location.search).has('tv') ||
+  matchMedia('(pointer: none)').matches;
 export const isStandalone =
   matchMedia('(display-mode: standalone)').matches ||
   matchMedia('(display-mode: fullscreen)').matches ||
@@ -12,6 +17,7 @@ export const isStandalone =
 
 /** Känner igen inbyggda webbläsare (Instagram, Snapchat, Facebook, TikTok …). */
 export function detectInAppBrowser(): string | null {
+  if (isTV) return null; // vår egen TV-app är en WebView – inget att varna för
   const m = ua.match(/Instagram|FBAN|FBAV|FB_IAB|Snapchat|TikTok|musical_ly|BytedanceWebview|LinkedInApp|Pinterest|Twitter|\bLine\//i);
   if (m) return m[0];
   if (/; wv\)/.test(ua)) return 'webview';

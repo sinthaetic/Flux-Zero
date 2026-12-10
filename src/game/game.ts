@@ -6,6 +6,7 @@ import { World, THEMES } from './world';
 import { Ship, BASE_SPEED } from './ship';
 const BARRIERS_ON = false;
 const INTRO_S = 3.6;
+import { isTV } from '../env';
 import { SHIPS, setShipEnv, type ShipDef } from './shipmodels';
 import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
@@ -241,6 +242,8 @@ export class Game {
     this.quality = q;
     this.post.enabled = q !== 'low';
     this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
+    // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
+    if (isTV) this.pixelRatioCap = Math.min(this.pixelRatioCap, 720 / Math.max(360, window.innerHeight));
     this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
     this.resize();
   }
