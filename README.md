@@ -118,7 +118,7 @@ Varningsrandiga block mitt på banan (enstaka, glidande grindar du måste tajma,
 
 ## Spöke (ghost)
 
-Ditt snabbaste varv på varje bana spelas in (ca 30 kB per bana i `localStorage`) och körs sedan som ett genomskinligt skepp i samma modell som du körde med. HUD visar tidsdifferensen mot spöket (grön = före, röd = efter). Spöket uppdateras automatiskt när du slår det, och kan stängas av under *Inställningar → Spöke*.
+Ditt snabbaste varv på varje bana spelas in (ca 30 kB per bana i `localStorage`) och körs sedan som ett genomskinligt skepp i samma modell som du körde med. HUD visar tidsdifferensen mot spöket (grön = före, röd = efter). Spöket uppdateras automatiskt när du slår det, och är avstängt som standard; slå på det under *Inställningar → Spöke*.
 
 ## Dagens utmaning
 Ett lopp per dag, samma för alla spelare utan server: bana, skepp, väder och regel räknas fram ur UTC-datumet (`src/game/daily.ts`, seedad slumpgenerator). Banor och skepp går i blandade cykler (varje en gång per cykel, aldrig samma bana två dagar i rad). Regler: vanligt lopp, tidsjakt utan rivaler, utan boost, svåra rivaler. Ett varv; medaljtider (guld/silver/brons) räknas ur banans längd och skeppets fart. Bästa tid och dagsserie sparas lokalt (`fluxzero.daily`). Utmaningen rör inte vanliga inställningar, topplista eller spöke. Veckans utmaning kan läggas till med samma motor (ISO-veckas seed, 3 varv). Medaljgränserna är ej inställda mot riktiga spelare.

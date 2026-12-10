@@ -127,7 +127,7 @@ export class Game {
   challengeMode = false;
   private rivalsStash: Racer[] = [];
   // ghost (bästa varvet som genomskinligt skepp)
-  ghostOn = load<boolean>('ghostOn', true);
+  ghostOn = load<boolean>('ghostOn', false);
   ghostDelta: number | null = null; // ms: + = spelaren är efter ghosten
   private ghost: GhostLap | null = null;
   private ghostShip: Ship | null = null;

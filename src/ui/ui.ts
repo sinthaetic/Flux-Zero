@@ -350,7 +350,7 @@ export class UI {
            <button class="btn" data-act="lb">${t('leaderboard')}</button>
            <button class="btn" data-act="share">${t('share')}</button>
            <button class="btn" data-act="help">${t('help')}</button>
-           <button class="btn icon" data-act="settings" aria-label="${t('settings')}"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8.2 5.2-1.7-.3a6.8 6.8 0 0 0-.7-1.6l1-1.4-1.5-1.5-1.4 1a6.8 6.8 0 0 0-1.6-.7L13.3 7h-2.1l-.3 1.7c-.6.2-1.1.4-1.6.7l-1.4-1L6.4 9.9l1 1.4c-.3.5-.5 1-.7 1.6l-1.7.3v2.1l1.7.3c.2.6.4 1.1.7 1.6l-1 1.4 1.5 1.5 1.4-1c.5.3 1 .5 1.6.7l.3 1.7h2.1l.3-1.7c.6-.2 1.1-.4 1.6-.7l1.4 1 1.5-1.5-1-1.4c.3-.5.5-1 .7-1.6l1.7-.3Z" transform="translate(0 -3)"/></svg></button>
+           <button class="btn settings-btn" data-act="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6c-.6.2-1.2.6-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.8 1.7 1l.4 2.6c0 .2.2.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.6c.6-.2 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>${t('settings')}</span></button>
          </div>
          <div class="best">${t('bestLapLabel')}: <b>${isFinite(bestMs) ? fmtTime(bestMs) : t('noTime')}</b></div>
        </div>`,
