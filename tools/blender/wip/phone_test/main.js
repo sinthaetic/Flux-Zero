@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -9,7 +10,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 {
   const $ = (id) => document.getElementById(id);
   const FILES = [['suncoast.gltf.json', 7697650], ['mammoth.gltf.json', 1835147], ['lans2.gltf.json', 1162657],
-    ['sky_1k_rgb.png', 567152], ['sky_1k_exp.png', 13817], ['overcast_1k_rgb.png', 439298], ['overcast_1k_exp.png', 9631]];
+    ['sky_1k.hdr.json', 1913503], ['overcast_1k.hdr.json', 1594435]];
   const TOTAL = FILES.reduce((a, f) => a + f[1], 0);
   const got = {};
   const progress = () => {
@@ -85,7 +86,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
           gl_FragColor = vec4(c * k, 1.0);
         }`,
     };
-    const rf = new Reflector(new THREE.PlaneGeometry(24, 220), { textureWidth: 256, textureHeight: 256, shader, clipBias: 0.003 });
+    const rf = new Reflector(new THREE.PlaneGeometry(24, 220), { textureWidth: 512, textureHeight: 1024, shader, clipBias: 0.003 });
     rf.material.blending = THREE.AdditiveBlending; rf.material.transparent = true; rf.material.depthWrite = false;
     rf.rotation.x = -Math.PI / 2; rf.position.set(0, 0.02, -40);
     const getRC = rf.getReflectionCamera.bind(rf);
@@ -149,18 +150,14 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
   async function start() {
     const bufs = await Promise.all(FILES.map(([f]) => fetchBuf(f)));
-    // himlar: RGBE uppdelat i två ogenomskinliga PNG (färg + exponent) → flyttalstextur
-    const pixelsOf = async (buf) => { const bm = await createImageBitmap(new Blob([buf], { type: 'image/png' }));
-      const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(bm, 0, 0); return g.getImageData(0, 0, bm.width, bm.height); };
-    const hdr = async (rgbBuf, expBuf) => { const a = await pixelsOf(rgbBuf), e = await pixelsOf(expBuf);
-      const n = a.width * a.height, f = new Float32Array(n * 4);
-      for (let i = 0; i < n; i++) { const k = Math.pow(2, e.data[i * 4] - 128) / 256;
-        f[i * 4] = (a.data[i * 4] + 0.5) * k; f[i * 4 + 1] = (a.data[i * 4 + 1] + 0.5) * k; f[i * 4 + 2] = (a.data[i * 4 + 2] + 0.5) * k; f[i * 4 + 3] = 1; }
-      const t = new THREE.DataTexture(f, a.width, a.height, THREE.RGBAFormat, THREE.FloatType);
+    // himlar: .hdr som base64 i JSON (bildavkodning i iOS ändrar exponenten → fläckig himmel)
+    const hl = new RGBELoader();
+    const hdr = (buf) => { const b64 = JSON.parse(new TextDecoder().decode(buf)).hdr;
+      const bin = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)); const d = hl.parse(bin.buffer);
+      const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);
       t.colorSpace = THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = true;
       t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true; return t; };
-    skyDry = await hdr(bufs[3], bufs[4]); skyWet = await hdr(bufs[5], bufs[6]);
+    skyDry = hdr(bufs[3]); skyWet = hdr(bufs[4]);
     // modeller: glTF-JSON med inbäddad buffert → packas om till GLB i minnet (inga data:-hämtningar)
     const toGlb = (buf) => { const j = JSON.parse(new TextDecoder().decode(buf)); const uri = j.buffers[0].uri;
       const bin = Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (ch) => ch.charCodeAt(0)); delete j.buffers[0].uri;
