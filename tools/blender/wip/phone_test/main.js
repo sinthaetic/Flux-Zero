@@ -9,7 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 {
   const $ = (id) => document.getElementById(id);
-  const FILES = [['suncoast.gltf.json', 7697650], ['mammoth.gltf.json', 1835147], ['lans2.gltf.json', 1162657],
+  const FILES = [['suncoast.gltf.json', 5944212], ['mammoth.gltf.json', 1835147], ['lans2.gltf.json', 1162657],
     ['sky_1k.hdr.json', 1913503], ['overcast_1k.hdr.json', 1594435]];
   const TOTAL = FILES.reduce((a, f) => a + f[1], 0);
   const got = {};
@@ -49,7 +49,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     r.setPixelRatio(dpr); r.setSize(innerWidth, innerHeight, false);
     cam.aspect = innerWidth / innerHeight;
     cam.fov = cam.aspect < 1 ? 70 : 52; cam.updateProjectionMatrix();
-    if (comp) { comp.setPixelRatio(dpr); comp.setSize(innerWidth, innerHeight); bloomPass.resolution.set(innerWidth / 4, innerHeight / 4); }
+    if (comp) { comp.setPixelRatio(dpr); comp.setSize(innerWidth, innerHeight); bloomPass.resolution.set(innerWidth / 2, innerHeight / 2); }
     if (refl) { const k = S.q === 'low' ? 4 : 3; refl.getRenderTarget().setSize(Math.round(innerWidth * dpr / k), Math.round(innerHeight * dpr / k)); }
   }
 
@@ -62,7 +62,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     r.toneMappingExposure = S.wet ? 0.5 : 0.75;
     for (const m of roadMats) { m.roughness = m.userData.r * (1 - 0.72 * w); m.color.copy(m.userData.c).multiplyScalar(1 - 0.35 * w); }
     refl.visible = S.wet;
-    bloomPass.strength = S.wet ? 0.5 : 0.3;
+    bloomPass.strength = S.wet ? 0.22 : 0.12;
     $('wet').setAttribute('aria-pressed', S.wet); $('wet').textContent = S.wet ? 'Regn: på' : 'Regn';
   }
 
@@ -101,7 +101,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     o.castShadow = o.receiveShadow = true;
     const m = o.material;
     if (m.map) m.map.anisotropy = 4;
-    m.emissiveIntensity *= 0.85;
+    m.emissiveIntensity *= 0.6;
     if (m.emissiveIntensity > 0.5) { o.layers.enable(1); o.castShadow = false; }
     if (/asphalt|concrete|dark_metal|steel/.test(m.name)) { m.userData.r = m.roughness; m.userData.c = m.color.clone(); roadMats.push(m); }
     if (m.name === 'fz_asphalt' && m.normalScale) m.normalScale.setScalar(0.25);
@@ -178,7 +178,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     refl = makeReflector(); scene.add(refl);
     comp = new EffectComposer(r);
     comp.addPass(new RenderPass(scene, cam));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.12, 3);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.05, 3);
     comp.addPass(bloomPass); comp.addPass(new OutputPass());
     size(); setWeather();
     $('load').remove(); $('hud').hidden = false; $('bar').hidden = false;

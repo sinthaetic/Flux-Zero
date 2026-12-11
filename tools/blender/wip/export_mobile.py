@@ -141,6 +141,8 @@ def bake_rocks(rocks):
     out = {}
     for i, ob in enumerate(rocks):
         bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True); bpy.context.view_layer.objects.active = ob
+        # mjuk skuggning: utan den syns varje triangel som en platt fasett i realtid
+        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(55))
         bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
         bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.003)
         bpy.ops.object.mode_set(mode='OBJECT')
