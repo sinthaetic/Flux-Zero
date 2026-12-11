@@ -1,0 +1,206 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+
+{
+  const $ = (id) => document.getElementById(id);
+  const FILES = [['suncoast.gltf.json', 7697650], ['mammoth.gltf.json', 1835147], ['lans2.gltf.json', 1162657],
+    ['sky_1k_rgb.png', 567152], ['sky_1k_exp.png', 13817], ['overcast_1k_rgb.png', 439298], ['overcast_1k_exp.png', 9631]];
+  const TOTAL = FILES.reduce((a, f) => a + f[1], 0);
+  const got = {};
+  const progress = () => {
+    const n = Object.values(got).reduce((a, b) => a + b, 0);
+    $('prog').firstElementChild.style.width = Math.min(100, (n / TOTAL) * 100) + '%';
+    $('note').textContent = `Laddar ${(n / 1e6).toFixed(1)} av ${(TOTAL / 1e6).toFixed(0)} MB`;
+  };
+  async function fetchBuf(name) {
+    const res = await fetch(name);
+    if (!res.ok) throw new Error(name + ' ' + res.status);
+    const reader = res.body.getReader(); const parts = []; got[name] = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got[name] += value.length; progress(); }
+    const out = new Uint8Array(got[name]); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+    return out.buffer;
+  }
+
+  // ---- renderare, scen, kamera
+  const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.75;
+  r.shadowMap.enabled = true; r.info.autoReset = false;
+  document.body.prepend(r.domElement);
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(55, 1, 0.5, 3000);
+  const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
+  sun.position.set(-40, 60, -60); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
+  Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 1, far: 300 });
+  scene.add(sun, sun.target);
+  const BLACK = new THREE.Color(0);
+
+  const S = { wet: false, follow: true, q: 'high', shadows: true, bloom: true, paused: false };
+  const roadMats = []; const ships = []; let skyDry, skyWet, refl, comp, bloomPass;
+
+  function size() {
+    const dpr = Math.min(window.devicePixelRatio || 1, S.q === 'high' ? 2 : S.q === 'mid' ? 1.5 : 1);
+    r.setPixelRatio(dpr); r.setSize(innerWidth, innerHeight, false);
+    cam.aspect = innerWidth / innerHeight;
+    cam.fov = cam.aspect < 1 ? 70 : 52; cam.updateProjectionMatrix();
+    if (comp) { comp.setPixelRatio(dpr); comp.setSize(innerWidth, innerHeight); bloomPass.resolution.set(innerWidth / 4, innerHeight / 4); }
+    if (refl) { const k = S.q === 'low' ? 4 : 3; refl.getRenderTarget().setSize(Math.round(innerWidth * dpr / k), Math.round(innerHeight * dpr / k)); }
+  }
+
+  function setWeather() {
+    const w = S.wet ? 1 : 0;
+    const sky = S.wet ? skyWet : skyDry;
+    scene.background = sky; scene.environment = sky;
+    scene.environmentIntensity = scene.backgroundIntensity = S.wet ? 0.35 : 0.6;
+    sun.intensity = S.wet ? 0.25 : 2.2;
+    r.toneMappingExposure = S.wet ? 0.5 : 0.75;
+    for (const m of roadMats) { m.roughness = m.userData.r * (1 - 0.72 * w); m.color.copy(m.userData.c).multiplyScalar(1 - 0.35 * w); }
+    refl.visible = S.wet;
+    bloomPass.strength = S.wet ? 0.5 : 0.3;
+    $('wet').setAttribute('aria-pressed', S.wet); $('wet').textContent = S.wet ? 'Regn: på' : 'Regn';
+  }
+
+  function makeReflector() {
+    const shader = {
+      uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },
+      vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
+        void main(){ vUv = textureMatrix * vec4(position,1.0); vW = (modelMatrix*vec4(position,1.0)).xyz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `uniform sampler2D tDiffuse; varying vec4 vUv; varying vec3 vW;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+        float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+          return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+        void main(){
+          vec2 p = vW.xz * 0.12; float f = 0.5*n(p) + 0.25*n(p*2.1) + 0.125*n(p*4.3) + 0.0625*n(p*8.7);
+          float puddle = smoothstep(0.5, 0.56, f);
+          float k = 0.18 + 0.82 * puddle;
+          vec4 uv = vUv; uv.xy += (n(vW.xz*vec2(2.0,0.4))-0.5) * 0.005 * uv.w * (1.0 - puddle);
+          vec2 sc = uv.xy / uv.w; vec2 px = vec2(0.004, 0.006);
+          vec3 c = texture2D(tDiffuse, sc).rgb * 0.4 + (texture2D(tDiffuse, sc + px).rgb + texture2D(tDiffuse, sc - px).rgb
+                 + texture2D(tDiffuse, sc + vec2(px.x, -px.y)).rgb + texture2D(tDiffuse, sc - vec2(px.x, -px.y)).rgb) * 0.15;
+          gl_FragColor = vec4(c * k, 1.0);
+        }`,
+    };
+    const rf = new Reflector(new THREE.PlaneGeometry(24, 220), { textureWidth: 256, textureHeight: 256, shader, clipBias: 0.003 });
+    rf.material.blending = THREE.AdditiveBlending; rf.material.transparent = true; rf.material.depthWrite = false;
+    rf.rotation.x = -Math.PI / 2; rf.position.set(0, 0.02, -40);
+    const getRC = rf.getReflectionCamera.bind(rf);
+    rf.getReflectionCamera = (c) => { const rc = getRC(c); rc.layers.set(1); return rc; };
+    const ob = rf.onBeforeRender;
+    rf.onBeforeRender = (a, s, c) => { const bg = scene.background, env = scene.environment; scene.background = BLACK; scene.environment = null; ob.call(rf, a, s, c); scene.background = bg; scene.environment = env; };
+    return rf;
+  }
+
+  function prepMesh(o) {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    const m = o.material;
+    if (m.map) m.map.anisotropy = 4;
+    m.emissiveIntensity *= 0.85;
+    if (m.emissiveIntensity > 0.5) { o.layers.enable(1); o.castShadow = false; }
+    if (/asphalt|concrete|dark_metal|steel/.test(m.name)) { m.userData.r = m.roughness; m.userData.c = m.color.clone(); roadMats.push(m); }
+    if (m.name === 'fz_asphalt' && m.normalScale) m.normalScale.setScalar(0.25);
+  }
+
+  // ---- kameror: följ skeppet bakifrån, eller långsam svepning
+  const t0 = performance.now();
+  function place(time) {
+    const L = 150, speed = 26;                     // bron z 55 → −95, loopar
+    const s = ((time * speed) % L);
+    const z = 50 - s;
+    ships[0].position.set(-5 + Math.sin(time * 0.6) * 2.5, 1.1 + Math.sin(time * 3) * 0.08, z - 22);
+    ships[1].position.set(5 + Math.sin(time * 0.5 + 1) * 2.5, 1.1 + Math.sin(time * 3.4) * 0.08, z - 6);
+    ships[0].rotation.z = -Math.cos(time * 0.6) * 0.12; ships[1].rotation.z = -Math.cos(time * 0.5 + 1) * 0.12;
+    if (S.follow) {
+      const tgt = ships[1].position;
+      cam.position.set(tgt.x * 0.6, 4.2, tgt.z + 13);
+      cam.lookAt(tgt.x * 0.8, 1.6, tgt.z - 10);
+    } else {
+      const a = time * 0.15;
+      cam.position.set(Math.sin(a) * 45, 14 + Math.sin(a * 0.7) * 6, -20 + Math.cos(a) * 60);
+      cam.lookAt(0, 2, -25);
+    }
+  }
+
+  // ---- bildfrekvens: medel över 2 s, lägsta (1 % sämsta), draw calls, trianglar
+  const frames = []; let last = performance.now(), lastShow = 0;
+  function stats(now) {
+    frames.push(now - last); last = now;
+    if (frames.length > 240) frames.shift();
+    if (now - lastShow < 500) return; lastShow = now;
+    const win = frames.slice(-120); const avg = win.reduce((a, b) => a + b, 0) / win.length;
+    const worst = [...win].sort((a, b) => b - a)[Math.floor(win.length * 0.05)] || avg;
+    $('fps').innerHTML = `${Math.round(1000 / avg)} <small>fps</small>`;
+    $('sub').textContent = `sämsta ${Math.round(1000 / worst)} fps · ${r.info.render.calls} anrop · ${Math.round(r.info.render.triangles / 1000)}k tri · ${r.getPixelRatio()}x`;
+  }
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (S.paused) { last = now; return; }
+    place((now - t0) / 1000);
+    r.info.reset();
+    if (S.bloom) comp.render(); else r.render(scene, cam);
+    stats(now);
+  }
+
+  async function start() {
+    const bufs = await Promise.all(FILES.map(([f]) => fetchBuf(f)));
+    // himlar: RGBE uppdelat i två ogenomskinliga PNG (färg + exponent) → flyttalstextur
+    const pixelsOf = async (buf) => { const bm = await createImageBitmap(new Blob([buf], { type: 'image/png' }));
+      const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(bm, 0, 0); return g.getImageData(0, 0, bm.width, bm.height); };
+    const hdr = async (rgbBuf, expBuf) => { const a = await pixelsOf(rgbBuf), e = await pixelsOf(expBuf);
+      const n = a.width * a.height, f = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) { const k = Math.pow(2, e.data[i * 4] - 128) / 256;
+        f[i * 4] = (a.data[i * 4] + 0.5) * k; f[i * 4 + 1] = (a.data[i * 4 + 1] + 0.5) * k; f[i * 4 + 2] = (a.data[i * 4 + 2] + 0.5) * k; f[i * 4 + 3] = 1; }
+      const t = new THREE.DataTexture(f, a.width, a.height, THREE.RGBAFormat, THREE.FloatType);
+      t.colorSpace = THREE.LinearSRGBColorSpace; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = true;
+      t.mapping = THREE.EquirectangularReflectionMapping; t.needsUpdate = true; return t; };
+    skyDry = await hdr(bufs[3], bufs[4]); skyWet = await hdr(bufs[5], bufs[6]);
+    // modeller: glTF-JSON med inbäddad buffert → packas om till GLB i minnet (inga data:-hämtningar)
+    const toGlb = (buf) => { const j = JSON.parse(new TextDecoder().decode(buf)); const uri = j.buffers[0].uri;
+      const bin = Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (ch) => ch.charCodeAt(0)); delete j.buffers[0].uri;
+      let js = new TextEncoder().encode(JSON.stringify(j)); const jp = (4 - (js.length % 4)) % 4, bp = (4 - (bin.length % 4)) % 4;
+      const total = 12 + 8 + js.length + jp + 8 + bin.length + bp; const out = new Uint8Array(total); const dv = new DataView(out.buffer);
+      dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true);
+      dv.setUint32(12, js.length + jp, true); dv.setUint32(16, 0x4e4f534a, true); out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + js.length + jp);
+      let o = 20 + js.length + jp; dv.setUint32(o, bin.length + bp, true); dv.setUint32(o + 4, 0x004e4942, true); out.set(bin, o + 8);
+      return out.buffer; };
+    // texturer laddas som <img> från blob: (fetch av blob: kan vara spärrad)
+    const gl = new GLTFLoader();
+    const parse = (b) => new Promise((ok, no) => { const cib = window.createImageBitmap; window.createImageBitmap = undefined;
+      try { gl.parse(toGlb(b), './', ok, no); } finally { window.createImageBitmap = cib; } });
+    const track = await parse(bufs[0]), mam = await parse(bufs[1]), lans = await parse(bufs[2]);
+    scene.backgroundRotation.y = scene.environmentRotation.y = THREE.MathUtils.degToRad(36);
+    track.scene.traverse(prepMesh); scene.add(track.scene);
+    for (const g of [mam, lans]) { g.scene.traverse(prepMesh); g.scene.rotation.order = 'YXZ'; g.scene.rotation.x = THREE.MathUtils.degToRad(-3); scene.add(g.scene); ships.push(g.scene); }
+    refl = makeReflector(); scene.add(refl);
+    comp = new EffectComposer(r);
+    comp.addPass(new RenderPass(scene, cam));
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.12, 3);
+    comp.addPass(bloomPass); comp.addPass(new OutputPass());
+    size(); setWeather();
+    $('load').remove(); $('hud').hidden = false; $('bar').hidden = false;
+    requestAnimationFrame(loop);
+  }
+
+  // ---- knappar
+  $('wet').addEventListener('click', () => { S.wet = !S.wet; setWeather(); });
+  $('cam').addEventListener('click', () => { S.follow = !S.follow; $('cam').textContent = S.follow ? 'Kamera: följ' : 'Kamera: svep'; });
+  $('q').addEventListener('click', () => {
+    S.q = S.q === 'high' ? 'mid' : S.q === 'mid' ? 'low' : 'high';
+    $('q').textContent = 'Kvalitet: ' + ({ high: 'hög', mid: 'mellan', low: 'låg' })[S.q];
+    sun.shadow.mapSize.setScalar(S.q === 'low' ? 1024 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null;
+    size();
+  });
+  $('sh').addEventListener('click', () => { S.shadows = !S.shadows; r.shadowMap.enabled = S.shadows; sun.castShadow = S.shadows;
+    scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); $('sh').setAttribute('aria-pressed', S.shadows); });
+  $('bl').addEventListener('click', () => { S.bloom = !S.bloom; $('bl').setAttribute('aria-pressed', S.bloom); });
+  $('pause').addEventListener('click', () => { S.paused = !S.paused; $('pause').setAttribute('aria-pressed', S.paused); $('pause').textContent = S.paused ? 'Fortsätt' : 'Paus'; });
+  addEventListener('resize', size);
+  start().catch((e) => { $('note').textContent = 'Kunde inte ladda: ' + e.message; });
+}
