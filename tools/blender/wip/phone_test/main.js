@@ -35,7 +35,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(55, 1, 0.5, 3000);
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
-  sun.position.set(-40, 60, -60); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  sun.position.set(-40, 60, -60); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
   Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 1, far: 300 });
   scene.add(sun, sun.target);
@@ -49,8 +49,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     r.setPixelRatio(dpr); r.setSize(innerWidth, innerHeight, false);
     cam.aspect = innerWidth / innerHeight;
     cam.fov = cam.aspect < 1 ? 70 : 52; cam.updateProjectionMatrix();
-    if (comp) { comp.setPixelRatio(dpr); comp.setSize(innerWidth, innerHeight); bloomPass.resolution.set(innerWidth / 2, innerHeight / 2); }
-    if (refl) { const k = S.q === 'low' ? 4 : 3; refl.getRenderTarget().setSize(Math.round(innerWidth * dpr / k), Math.round(innerHeight * dpr / k)); }
+    if (comp) { comp.setPixelRatio(dpr); comp.setSize(innerWidth, innerHeight);
+      // glöden räknas i full upplösning (standard är halv): tunna neonrör blinkar annars när de rör sig
+      if (S.q !== 'low') bloomPass.setSize(innerWidth * dpr * 2, innerHeight * dpr * 2); }
+    if (refl) { const k = S.q === 'low' ? 1.5 : 1; refl.getRenderTarget().setSize(Math.round(innerWidth * dpr / k), Math.round(innerHeight * dpr / k)); }
   }
 
   function setWeather() {
@@ -86,7 +88,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
           gl_FragColor = vec4(c * k, 1.0);
         }`,
     };
-    const rf = new Reflector(new THREE.PlaneGeometry(24, 220), { textureWidth: 512, textureHeight: 1024, shader, clipBias: 0.003 });
+    const rf = new Reflector(new THREE.PlaneGeometry(24, 220), { textureWidth: 512, textureHeight: 1024, shader, clipBias: 0.003, multisample: 4 });
     rf.material.blending = THREE.AdditiveBlending; rf.material.transparent = true; rf.material.depthWrite = false;
     rf.rotation.x = -Math.PI / 2; rf.position.set(0, 0.02, -40);
     const getRC = rf.getReflectionCamera.bind(rf);
@@ -202,7 +204,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
   $('q').addEventListener('click', () => {
     S.q = S.q === 'high' ? 'mid' : S.q === 'mid' ? 'low' : 'high';
     $('q').textContent = 'Kvalitet: ' + ({ high: 'hög', mid: 'mellan', low: 'låg' })[S.q];
-    sun.shadow.mapSize.setScalar(S.q === 'low' ? 1024 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null;
+    sun.shadow.mapSize.setScalar(S.q === 'high' ? 4096 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null;
     size();
   });
   $('sh').addEventListener('click', () => { S.shadows = !S.shadows; r.shadowMap.enabled = S.shadows; sun.castShadow = S.shadows;
