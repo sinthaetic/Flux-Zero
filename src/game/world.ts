@@ -1355,6 +1355,12 @@ export class World {
     this.sea.frustumCulled = false;
     g.add(this.sea);
 
+    // alla vägar (huvudvägen + sidovägar) – pelare och klippor får inte stå i någon av dem
+    const roads: Track[] = [track, ...track.forks.map((fk) => fk.track)];
+    const rp: number[] = [];
+    const ri: number[] = []; // index i huvudvägen (−1 för sidovägar)
+    for (const rd of roads) for (let i = 0; i < rd.n; i += 2) { rp.push(rd.pos[i * 3], rd.pos[i * 3 + 1], rd.pos[i * 3 + 2]); ri.push(rd === track ? i : -1); }
+
     // pelare under vägen
     const f = makeFrame();
     const col = new THREE.BoxGeometry(3.4, 1, 3.4);
@@ -1366,6 +1372,16 @@ export class World {
       if (Math.cos(roll) < 0.75) continue;
       const h = f.pos.y - seaY - 1.5 - Math.abs(Math.sin(roll)) * (TRACK_WIDTH / 2 + 2);
       if (h < 4) continue;
+      // står pelaren i en annan väg som går under den här (korsning, viadukt)? hoppa över den
+      const top = seaY + h;
+      const clear = (HALF + 3.5) ** 2;
+      let blocked = false;
+      for (let k = 0; k < ri.length && !blocked; k++) {
+        if (ri[k] >= 0 && Math.min(Math.abs(ri[k] - i), track.n - Math.abs(ri[k] - i)) * track.ds < 60) continue;
+        const dx = rp[k * 3] - f.pos.x, dz = rp[k * 3 + 2] - f.pos.z;
+        if (dx * dx + dz * dz < clear && rp[k * 3 + 1] < top + 1) blocked = true;
+      }
+      if (blocked) continue;
       cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
     }
     const pillars = new THREE.InstancedMesh(col, new THREE.MeshLambertMaterial({ color: 0xe6dccb }), cols.length);
@@ -1375,9 +1391,9 @@ export class World {
 
     // klippöar
     const sx: number[] = [], sz: number[] = [];
-    for (let i = 0; i < track.n; i += 4) {
-      sx.push(track.pos[i * 3]);
-      sz.push(track.pos[i * 3 + 2]);
+    for (const rd of roads) for (let i = 0; i < rd.n; i += 4) {
+      sx.push(rd.pos[i * 3]);
+      sz.push(rd.pos[i * 3 + 2]);
     }
     const parts: THREE.BufferGeometry[] = [];
     const rock = pal.rock.map((c) => new THREE.Color(c));
