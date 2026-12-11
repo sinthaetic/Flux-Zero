@@ -194,8 +194,8 @@ def grass_mat():
 
 def sea_mat():
     m, nt, b = principled('sea'); n = nt.nodes; L = nt.links.new
-    b.inputs['Base Color'].default_value = (0.0, 0.32, 0.36, 1)
-    b.inputs['Roughness'].default_value = 0.12
+    b.inputs['Base Color'].default_value = (0.0, 0.16, 0.2, 1)
+    b.inputs['Roughness'].default_value = 0.05
     b.inputs['Metallic'].default_value = 0.0
     tc = n.new('ShaderNodeTexCoord')
     wv = n.new('ShaderNodeTexWave'); wv.wave_type = 'BANDS'; wv.bands_direction = 'X'; wv.inputs['Scale'].default_value = 0.035
@@ -204,7 +204,7 @@ def sea_mat():
     w = n.new('ShaderNodeTexNoise'); w.inputs['Scale'].default_value = 0.9; w.inputs['Detail'].default_value = 10; w.inputs['Roughness'].default_value = 0.6
     L(tc.outputs['Object'], w.inputs['Vector'])
     hs = n.new('ShaderNodeMath'); hs.operation = 'MULTIPLY_ADD'; hs.inputs[1].default_value = 0.35; L(w.outputs['Fac'], hs.inputs[0]); L(wv.outputs['Fac'], hs.inputs[2])
-    bump = n.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.5; bump.inputs['Distance'].default_value = 0.6
+    bump = n.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.8; bump.inputs['Distance'].default_value = 0.8
     L(hs.outputs[0], bump.inputs['Height']); L(bump.outputs['Normal'], b.inputs['Normal'])
     return m
 
@@ -708,6 +708,23 @@ def daylight(prefix, samples=64, res=(1600, 900), views=None):
         print('rendered', k, flush=True)
 
 
+def place_ships():
+    """FZ_SHIPS = fil.blend:x:z:gir, ... Skeppen (sparade från build_mammoth/build_lans2) ställs på vägen."""
+    spec = os.environ.get('FZ_SHIPS')
+    if not spec: return
+    for item in spec.split(','):
+        f, x, z, yaw = item.split(':')
+        with bpy.data.libraries.load(f) as (src, dst):
+            dst.objects = list(src.objects)
+        root = link(bpy.data.objects.new('ship_root', None))
+        for ob in dst.objects:
+            if ob is None: continue
+            bpy.context.scene.collection.objects.link(ob)
+            if ob.parent is None: ob.parent = root
+        root.location = G(float(x), 1.1, float(z))
+        root.rotation_euler = (0, math.radians(-3), math.radians(float(yaw)))
+
+
 VIEWS = {
     'chase': ((3, 6, 58), (0, 2, 0), 28),                 # spelarens vy bakom skeppet
     'overview': ((70, 45, 90), (0, -8, -20), 30),         # snett ovanifrån
@@ -715,11 +732,14 @@ VIEWS = {
     'rail': ((-9, 3.2, -60), (-12.6, 1.2, -75), 35),      # räcket på nära håll
     'portal': ((6, 5, -60), (0, 6, -108), 35),           # tunnelmynningen
     'arch': ((-7, 3.5, 8), (1, 8.5, -15), 30),           # neonportalen och hologramskylten
+    'ships': ((-1.5, 4.6, 40), (0.5, 1.4, 12), 34),        # skeppen bakifrån på bron
+    'ships_front': ((7, 2.4, -5), (-0.5, 1.5, 12), 34),     # skeppen snett framifrån
 }
 
 if __name__ == '__main__':
     argv = sys.argv[1:]
     build()
+    place_ships()
     if len(argv) > 1 and argv[1] == 'quick':
         daylight(argv[0], 16, (800, 450), {k: VIEWS[k] for k in (argv[2:] or ['chase', 'overview'])})
     else:

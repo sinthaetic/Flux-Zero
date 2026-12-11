@@ -21,3 +21,7 @@ Kräver `pip install bpy` (Blender som Python-modul). Kör från den här mappen
 - `FZ_HDRI` – .hdr-fil från Poly Haven, t.ex. kloofendal_48d_partly_cloudy_puresky_4k.hdr
 - `FZ_HDRI_ROT` (grader, 36 för kloofendal), `FZ_HDRI_K` (styrka, 0.7), `FZ_EXP` (exponering, −0.8)
 Båda källorna är CC0. Utan variablerna används procedurella material och genererad himmel.
+
+## Skepp i miljön
+`save_ship.py <modul> <ut.blend>` bygger ett skepp (build_mammoth / build_lans2) och sparar det som .blend.
+`FZ_SHIPS=mammoth.blend:x:z:gir,lans.blend:x:z:gir` ställer in dem på bron i `build_coast_kit.py`.
