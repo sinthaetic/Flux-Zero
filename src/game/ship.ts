@@ -77,7 +77,7 @@ export class Ship {
   inGap = false;
   freeAir = false;
   /** Genväg: flyger rakt över banan i en båge. */
-  flight: { t: number; T: number; sA: number; sB: number; pa: THREE.Vector3; pb: THREE.Vector3; H: number } | null = null;
+  flight: { t: number; T: number; sA: number; sB: number; pa: THREE.Vector3; pb: THREE.Vector3; H: number; x0: number; ra: THREE.Vector3; rb: THREE.Vector3; lim: number; vx: number } | null = null;
   private vy = 0;
   private prevGvy = 0;
   private koFall = false;
@@ -316,21 +316,27 @@ export class Ship {
     const pa = fa.pos.clone().addScaledVector(fa.right, x).addScaledVector(fa.up, HOVER);
     const pb = fb.pos.clone().addScaledVector(fb.right, x).addScaledVector(fb.up, HOVER);
     const dist = pa.distanceTo(pb);
-    this.flight = { t: 0, T: dist / Math.max(this.speed, 140), sA, sB, pa, pb, H: Math.max(14, Math.min(55, dist * 0.14)) };
+    const lim = Math.min(track.halfAt(sA), track.halfAt(sB)) - 1.7;
+    this.flight = { t: 0, T: dist / Math.max(this.speed, 140), sA, sB, pa, pb, H: Math.max(14, Math.min(55, dist * 0.14)), x0: x, ra: fa.right.clone(), rb: fb.right.clone(), lim, vx: 0 };
     this.x = x;
     this.vx = 0;
     this.vxv = 0;
     this.kick = 0;
   }
 
-  private updateFlight(dt: number, track: Track, res: ShipUpdate): ShipUpdate {
+  private updateFlight(dt: number, track: Track, res: ShipUpdate, steerIn: number): ShipUpdate {
     const fl = this.flight!;
     fl.t += dt;
     const u = Math.min(1, fl.t / fl.T);
+    // sidostyrning i luften: lagom kraftig, men landningen hålls alltid inom banan
+    const tvx = steerIn * 20 * Math.min(1, 0.55 * this.traits.airSteer);
+    fl.vx += (tvx - fl.vx) * Math.min(1, dt * 5);
+    this.x = Math.max(-fl.lim, Math.min(fl.lim, this.x + fl.vx * dt));
+    if (Math.abs(this.x) >= fl.lim) fl.vx = 0;
     this.s = fl.sA + (fl.sB - fl.sA) * u;
     this.airH = 4 * fl.H * u * (1 - u) + 2;
     this.speed += (Math.max(this.speed, 150) - this.speed) * Math.min(1, dt);
-    this.steerSm = 0;
+    this.steerSm += (steerIn * 0.5 - this.steerSm) * Math.min(1, dt * 8);
     if (u >= 1) {
       this.flight = null;
       this.airH = 0;
@@ -350,6 +356,7 @@ export class Ship {
     const u = Math.min(1, fl.t / fl.T);
     const up = this.tmp.set(0, 1, 0);
     const pos = this.tmp2.copy(fl.pa).lerp(fl.pb, u);
+    pos.addScaledVector(fl.ra, (this.x - fl.x0) * (1 - u)).addScaledVector(fl.rb, (this.x - fl.x0) * u);
     pos.y += 4 * fl.H * u * (1 - u);
     this.group.position.copy(pos);
     const dir = new THREE.Vector3().subVectors(fl.pb, fl.pa).normalize();
@@ -359,7 +366,7 @@ export class Ship {
     const up2 = new THREE.Vector3().crossVectors(right, dir);
     this.m.makeBasis(right, up2, dir.clone().negate());
     this.group.quaternion.setFromRotationMatrix(this.m);
-    this.group.quaternion.multiply(this.qa.setFromEuler(this.euler.set(0, 0, Math.sin(u * Math.PI * 2) * 0.35, 'YXZ')));
+    this.group.quaternion.multiply(this.qa.setFromEuler(this.euler.set(0, 0, Math.sin(u * Math.PI * 2) * 0.35 - this.steerSm * 0.5, 'YXZ')));
   }
 
   /** Träffad av ett vapen. Returnerar false om skölden tog smällen. */
@@ -449,7 +456,7 @@ export class Ship {
       return res;
     }
     const drive = opts.drive ?? true;
-    if (this.flight) return this.updateFlight(dt, track, res);
+    if (this.flight) return this.updateFlight(dt, track, res, drive ? steerIn : 0);
     const k = track.curvatureAt(this.s);
 
     // boost
@@ -474,7 +481,7 @@ export class Ship {
     if (!drive && !opts.cruise) this.speed = 0;
 
     // sidled
-    if (this.inGap || this.freeAir || this.flight) steerIn *= Math.min(1, (this.freeAir ? 0.4 : 0.2) * this.traits.airSteer); // lite styrning i luften
+    if (this.inGap || this.freeAir || this.flight) steerIn *= Math.min(1, (this.freeAir ? 0.6 : 0.5) * this.traits.airSteer); // lite styrning i luften
     if (this.spinT > 0) steerIn = Math.sin(this.t * 11) * 0.5;
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
     // is: sämre grepp, mer glid och tröghet (bromsen hjälper fortfarande, men mindre)

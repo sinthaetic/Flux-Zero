@@ -76,14 +76,16 @@ export class ChaseCam {
       this.lat += (latT - this.lat) * k(10);
       this.lookLat += (lookLatT - this.lookLat) * k(8);
     }
-    const sBack = ship.s - this.back;
+    // i luften: kameran följer med upp och lite bakåt men blicken stannar nära banan, så skeppet och landningen syns
+    const air = Math.min(ship.airH, 60);
+    const sBack = ship.s - this.back - air * 0.35;
     // sidoväg (öppen bana): strax efter delningen ligger kameran före vägens början, förläng bakåt i stället för att klampa
     const open = track.open && sBack < 0;
     track.frameAt(open ? 0 : sBack, this.f);
     if (open) this.f.pos.addScaledVector(this.f.tan, sBack);
-    this.pos.copy(this.f.pos).addScaledVector(this.f.right, this.lat).addScaledVector(this.f.up, this.height + ship.airH * 0.55);
+    this.pos.copy(this.f.pos).addScaledVector(this.f.right, this.lat).addScaledVector(this.f.up, this.height + air);
     track.frameAt(ship.s + 18, this.f2);
-    this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5 + ship.airH * 0.8);
+    this.look.copy(this.f2.pos).addScaledVector(this.f2.right, this.lookLat).addScaledVector(this.f2.up, -0.5 + air * 0.65);
 
     // intro före start: börja snett ovanför och framför fältet, glid längs sidan bakåt och landa bakom spelaren
     if (intro >= 0) {
@@ -140,8 +142,14 @@ export class ChaseCam {
     if (this.flightK < 0.003) this.flightK = 0;
     if (this.flightK > 0) {
       const p = ship.group.position;
-      this.pos.lerp(this.tmp.copy(p).addScaledVector(this.flightDir, -10).add(new THREE.Vector3(0, 4.5, 0)), this.flightK);
-      this.look.lerp(this.tmp.copy(p).addScaledVector(this.flightDir, 14), this.flightK);
+      // lite högre och längre bak än vid marken; blicken glider mot landningsplatsen under fallet
+      this.pos.lerp(this.tmp.copy(p).addScaledVector(this.flightDir, -12).add(new THREE.Vector3(0, 6.5, 0)), this.flightK);
+      const u = fl ? Math.min(1, fl.t / fl.T) : 1;
+      const toLand = Math.max(0, (u - 0.35) / 0.65);
+      this.tmp.copy(p).addScaledVector(this.flightDir, 14);
+      this.tmp.y -= 2.5;
+      if (fl) this.tmp.lerp(new THREE.Vector3().copy(fl.pb).addScaledVector(fl.rb, ship.x - fl.x0), toLand * toLand * 0.6);
+      this.look.lerp(this.tmp, this.flightK);
     }
     const cam = this.camera;
     cam.position.copy(this.pos);
