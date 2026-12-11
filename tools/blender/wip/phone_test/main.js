@@ -166,6 +166,35 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     $('sub').textContent = `sämsta ${Math.round(1000 / worst)} fps · ${r.info.render.calls} anrop · ${Math.round(r.info.render.triangles / 1000)}k tri · ${r.getPixelRatio()}x`;
   }
 
+  // ---- fånga: 9 bildrutor i rad av ett litet område runt där du trycker, i full upplösning, som ett 3×3-rutnät
+  const CAP = 9, BOX = 140;          // område i CSS-pixlar
+  let cap = null;
+  function grab() {
+    if (!cap || cap.n >= CAP) return;
+    const d = r.getPixelRatio(), w = Math.round(BOX * d);
+    const sx = Math.round(cap.x * d - w / 2), sy = Math.round(cap.y * d - w / 2);
+    const i = cap.n, gx = (i % 3) * (w + 4), gy = Math.floor(i / 3) * (w + 4);
+    cap.g.drawImage(r.domElement, sx, sy, w, w, gx, gy, w, w);
+    cap.g.fillStyle = '#3cf0ff'; cap.g.font = `${Math.round(14 * d)}px system-ui`; cap.g.fillText(String(i + 1), gx + 6 * d, gy + 18 * d);
+    cap.n++;
+    if (cap.n === CAP) {
+      S.paused = true; $('pause').textContent = 'Fortsätt'; $('pause').setAttribute('aria-pressed', 'true');
+      const v = document.createElement('div'); v.id = 'capv';
+      v.innerHTML = '<div>Bildruta 1–9 i följd, samma ställe. Ta en skärmdump och skicka den. Tryck för att stänga.</div>';
+      v.appendChild(cap.c); v.addEventListener('click', () => v.remove()); document.body.appendChild(v);
+      cap = null; $('cap').setAttribute('aria-pressed', 'false');
+    }
+  }
+  let capArm = false;
+  r.domElement.addEventListener('pointerdown', (e) => {
+    if (!capArm) return; capArm = false; $('caphint')?.remove();
+    const d = r.getPixelRatio(), w = Math.round(BOX * d);
+    const c = document.createElement('canvas'); c.width = c.height = w * 3 + 8;
+    const g = c.getContext('2d'); g.fillStyle = '#05070b'; g.fillRect(0, 0, c.width, c.height);
+    if (S.paused) { S.paused = false; $('pause').textContent = 'Paus'; $('pause').setAttribute('aria-pressed', 'false'); }
+    cap = { x: e.clientX, y: e.clientY, n: 0, c, g };
+  });
+
   function loop(now) {
     requestAnimationFrame(loop);
     if (S.paused) { last = prevT = now; return; }
@@ -173,6 +202,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     place(simT);
     r.info.reset();
     if (S.bloom) comp.render(); else r.render(scene, cam);
+    grab();
     stats(now);
   }
 
@@ -227,6 +257,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
   });
   $('sh').addEventListener('click', () => { S.shadows = !S.shadows; r.shadowMap.enabled = S.shadows; sun.castShadow = S.shadows;
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); $('sh').setAttribute('aria-pressed', S.shadows); });
+  $('cap').addEventListener('click', () => {
+    capArm = true; $('cap').setAttribute('aria-pressed', 'true');
+    const h = document.createElement('div'); h.id = 'caphint'; h.textContent = 'Tryck där det flimrar'; document.body.appendChild(h);
+  });
   $('sp').addEventListener('click', () => { S.slow = !S.slow; $('sp').setAttribute('aria-pressed', S.slow); $('sp').textContent = 'Fart: ' + (S.slow ? 'halv' : 'full'); });
   $('bl').addEventListener('click', () => { S.bloom = !S.bloom; $('bl').setAttribute('aria-pressed', S.bloom); });
   $('pause').addEventListener('click', () => { S.paused = !S.paused; $('pause').setAttribute('aria-pressed', S.paused); $('pause').textContent = S.paused ? 'Fortsätt' : 'Paus'; });

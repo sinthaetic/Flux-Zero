@@ -26,6 +26,9 @@ button:focus-visible{outline:2px solid #3cf0ff;outline-offset:2px}
 #prog{width:min(70vw,320px);height:8px;border-radius:4px;background:#14202c;overflow:hidden}
 #prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3cf0ff,#ff2f9a)}
 #note{font-size:13px;color:#9fb6c4}
+#capv{position:fixed;inset:0;z-index:4;background:rgba(3,5,8,.92);display:grid;place-content:center;gap:8px;text-align:center;font-size:13px;color:#9fb6c4}
+#capv canvas{position:static;width:min(92vw,92vh);height:auto;image-rendering:pixelated;border:1px solid rgba(60,240,255,.4)}
+#caphint{position:fixed;z-index:4;left:50%;top:40%;transform:translate(-50%,-50%);background:rgba(4,8,14,.85);border:1px solid #3cf0ff;border-radius:10px;padding:10px 14px;pointer-events:none}
 </style>
 </head>
 <body>
@@ -41,6 +44,7 @@ button:focus-visible{outline:2px solid #3cf0ff;outline-offset:2px}
   <button id="sh" aria-pressed="true">Skuggor</button>
   <button id="bl" aria-pressed="true">Glöd</button>
   <button id="sp" aria-pressed="false">Fart: full</button>
+  <button id="cap" aria-pressed="false">Fånga</button>
 </div>
 <script type="module" src="./main.js"></script>
 </body>
