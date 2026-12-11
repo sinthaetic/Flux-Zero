@@ -6,6 +6,45 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+
+// ---- rörelseoskärpa från kamerans rörelse: varje pixels världsposition (ur djupet) projiceras med förra
+// bildens kamera; skillnaden är hur pixeln rört sig på skärmen, och bilden suddas längs den sträckan.
+// Skeppen åker med kameran och maskas bort så att de förblir skarpa.
+class MotionBlurPass extends Pass {
+  constructor() {
+    super();
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { tColor: { value: null }, tDepth: { value: null }, tMask: { value: null },
+        invVP: { value: new THREE.Matrix4() }, prevVP: { value: new THREE.Matrix4() }, shutter: { value: 0.5 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `uniform sampler2D tColor, tDepth, tMask; uniform mat4 invVP, prevVP; uniform float shutter; varying vec2 vUv;
+        void main(){
+          vec4 base = texture2D(tColor, vUv);
+          if (shutter <= 0.0 || texture2D(tMask, vUv).r > 0.5) { gl_FragColor = base; return; }
+          float d = texture2D(tDepth, vUv).x;
+          vec4 w = invVP * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); w /= w.w;
+          vec4 p = prevVP * w; vec2 prevUv = p.xy / p.w * 0.5 + 0.5;
+          vec2 vel = (vUv - prevUv) * shutter;
+          float L = length(vel); if (L > 0.04) vel *= 0.04 / L;
+          if (L < 0.0008) { gl_FragColor = base; return; }
+          vec4 acc = base; float n = 1.0;
+          for (int i = 1; i < 10; i++) {
+            vec2 q = vUv + vel * (float(i) / 9.0 - 0.5);
+            if (texture2D(tMask, q).r > 0.5) continue;
+            acc += texture2D(tColor, q); n += 1.0;
+          }
+          gl_FragColor = acc / n;
+        }`,
+      depthTest: false, depthWrite: false,
+    });
+    this.quad = new FullScreenQuad(this.mat);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    this.mat.uniforms.tColor.value = readBuffer.texture; this.mat.uniforms.tDepth.value = readBuffer.depthTexture;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+  }
+}
 
 {
   const $ = (id) => document.getElementById(id);
@@ -41,15 +80,17 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
   scene.add(sun, sun.target);
   const BLACK = new THREE.Color(0);
 
-  const S = { wet: false, follow: true, q: 'high', shadows: true, bloom: true, paused: false, slow: false };
-  const roadMats = []; const ships = []; let skyDry, skyWet, refl, comp, bloomPass;
+  const S = { wet: false, follow: true, q: 'high', shadows: true, bloom: true, paused: false, slow: false, blur: true };
+  const roadMats = []; const ships = []; let skyDry, skyWet, refl, comp, bloomPass, blurPass;
+  const maskRT = new THREE.WebGLRenderTarget(16, 16); const WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const prevVP = new THREE.Matrix4(), curVP = new THREE.Matrix4(), prevCamPos = new THREE.Vector3();
 
   function size() {
     const dpr = Math.min(window.devicePixelRatio || 1, S.q === 'high' ? 2 : S.q === 'mid' ? 1.5 : 1);
     r.setPixelRatio(dpr); r.setSize(innerWidth, innerHeight, false);
     cam.aspect = innerWidth / innerHeight;
     cam.fov = cam.aspect < 1 ? 70 : 52; cam.updateProjectionMatrix();
-    if (comp) { comp.setPixelRatio(dpr); comp.setSize(innerWidth, innerHeight);
+    if (comp) { comp.setPixelRatio(dpr); comp.setSize(innerWidth, innerHeight); maskRT.setSize(Math.round(innerWidth * dpr / 2), Math.round(innerHeight * dpr / 2));
       // glöden räknas i full upplösning (standard är halv): tunna neonrör blinkar annars när de rör sig
       if (S.q !== 'low') bloomPass.setSize(innerWidth * dpr * 2, innerHeight * dpr * 2); }
     if (refl) { const k = S.q === 'low' ? 1.5 : 1; refl.getRenderTarget().setSize(Math.round(innerWidth * dpr / k), Math.round(innerHeight * dpr / k)); }
@@ -201,7 +242,20 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     simT += Math.min(0.05, Math.max(0, (now - prevT) / 1000)) * (S.slow ? 0.5 : 1); prevT = now;
     place(simT);
     r.info.reset();
-    if (S.bloom) comp.render(); else r.render(scene, cam);
+    cam.updateMatrixWorld(); curVP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    if (cam.position.distanceTo(prevCamPos) > 10) prevVP.copy(curVP);   // nytt varv / kamerabyte: ingen oskärpa
+    blurPass.enabled = S.blur;
+    if (S.blur) {
+      // mask: bara skeppen, vita på svart
+      const bg = scene.background, env = scene.environment, lay = cam.layers.mask, au = r.shadowMap.autoUpdate;
+      scene.background = BLACK; scene.environment = null; scene.overrideMaterial = WHITE; cam.layers.set(2); r.shadowMap.autoUpdate = false;
+      r.setRenderTarget(maskRT); r.clear(); r.render(scene, cam); r.setRenderTarget(null);
+      scene.background = bg; scene.environment = env; scene.overrideMaterial = null; cam.layers.mask = lay; r.shadowMap.autoUpdate = au;
+      blurPass.mat.uniforms.invVP.value.copy(curVP).invert(); blurPass.mat.uniforms.prevVP.value.copy(prevVP);
+    }
+    bloomPass.enabled = S.bloom;
+    comp.render();
+    prevVP.copy(curVP); prevCamPos.copy(cam.position);
     grab();
     stats(now);
   }
@@ -232,10 +286,13 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     const track = await parse(bufs[0]), mam = await parse(bufs[1]), lans = await parse(bufs[2]);
     scene.backgroundRotation.y = scene.environmentRotation.y = THREE.MathUtils.degToRad(36);
     track.scene.traverse(prepMesh); scene.add(track.scene);
-    for (const g of [mam, lans]) { g.scene.traverse(prepMesh); g.scene.rotation.order = 'YXZ'; g.scene.rotation.x = THREE.MathUtils.degToRad(-3); scene.add(g.scene); ships.push(g.scene); }
+    for (const g of [mam, lans]) { g.scene.traverse(prepMesh); g.scene.rotation.order = 'YXZ'; g.scene.rotation.x = THREE.MathUtils.degToRad(-3); scene.add(g.scene); ships.push(g.scene); g.scene.traverse((o) => o.layers.enable(2)); }
     refl = makeReflector(); scene.add(refl);
-    comp = new EffectComposer(r, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
+    const crt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+    crt.depthTexture = new THREE.DepthTexture(innerWidth, innerHeight); crt.depthTexture.type = THREE.UnsignedIntType;
+    comp = new EffectComposer(r, crt);
     comp.addPass(new RenderPass(scene, cam));
+    blurPass = new MotionBlurPass(); blurPass.mat.uniforms.tMask.value = maskRT.texture; comp.addPass(blurPass);
     bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.05, 3);
     // mjuk tröskel: glöden tonar in mellan 1,5 och 4,5 i stället för att slå på vid exakt 3.
     // Annars blinkar tunna neonrör (delvis täckta pixlar) in och ut från bild till bild.
@@ -261,6 +318,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     capArm = true; $('cap').setAttribute('aria-pressed', 'true');
     const h = document.createElement('div'); h.id = 'caphint'; h.textContent = 'Tryck där det flimrar'; document.body.appendChild(h);
   });
+  $('mb').addEventListener('click', () => { S.blur = !S.blur; $('mb').setAttribute('aria-pressed', S.blur); });
   $('sp').addEventListener('click', () => { S.slow = !S.slow; $('sp').setAttribute('aria-pressed', S.slow); $('sp').textContent = 'Fart: ' + (S.slow ? 'halv' : 'full'); });
   $('bl').addEventListener('click', () => { S.bloom = !S.bloom; $('bl').setAttribute('aria-pressed', S.bloom); });
   $('pause').addEventListener('click', () => { S.paused = !S.paused; $('pause').setAttribute('aria-pressed', S.paused); $('pause').textContent = S.paused ? 'Fortsätt' : 'Paus'; });
