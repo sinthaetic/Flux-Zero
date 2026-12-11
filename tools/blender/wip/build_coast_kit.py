@@ -18,6 +18,45 @@ def principled(name):
     return m, m.node_tree, m.node_tree.nodes['Principled BSDF']
 
 
+def hazard_m(name, a, b_col, band=0.7):
+    m, nt, b = principled(name); n = nt.nodes; L = nt.links.new
+    tc = n.new('ShaderNodeTexCoord')
+    wave = n.new('ShaderNodeTexWave'); wave.wave_type = 'BANDS'; wave.bands_direction = 'DIAGONAL'; wave.wave_profile = 'SAW'
+    wave.inputs['Scale'].default_value = 1.0 / band
+    L(tc.outputs['Object'], wave.inputs['Vector'])
+    st = n.new('ShaderNodeMath'); st.operation = 'GREATER_THAN'; st.inputs[1].default_value = 0.5; L(wave.outputs['Fac'], st.inputs[0])
+    mx = n.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.inputs['A'].default_value = (*a, 1); mx.inputs['B'].default_value = (*b_col, 1)
+    L(st.outputs[0], mx.inputs['Factor'])
+    # smuts och nötning
+    nz = n.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 1.5; nz.inputs['Detail'].default_value = 8; L(tc.outputs['Object'], nz.inputs['Vector'])
+    dm = n.new('ShaderNodeMix'); dm.data_type = 'RGBA'; dm.blend_type = 'MULTIPLY'; dm.inputs['Factor'].default_value = 0.5
+    L(mx.outputs['Result'], dm.inputs['A']); L(nz.outputs['Fac'], dm.inputs['B'])
+    L(dm.outputs['Result'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = 0.6
+    return m
+
+
+def concrete_mat(name, col=(0.6, 0.58, 0.54)):
+    """Betong: mjuk storskalig variation, lodräta rinnspår, mörkare fot. Inga prickar."""
+    m, nt, b = principled(name); n = nt.nodes; L = nt.links.new
+    tc = n.new('ShaderNodeTexCoord')
+    big = n.new('ShaderNodeTexNoise'); big.inputs['Scale'].default_value = 0.15; big.inputs['Detail'].default_value = 5
+    L(tc.outputs['Object'], big.inputs['Vector'])
+    br = n.new('ShaderNodeMapRange'); br.inputs['To Min'].default_value = 0.8; br.inputs['To Max'].default_value = 1.1; L(big.outputs['Fac'], br.inputs['Value'])
+    vm = n.new('ShaderNodeMapping'); vm.inputs['Scale'].default_value = (1.2, 1.2, 0.08); L(tc.outputs['Object'], vm.inputs['Vector'])
+    vs = n.new('ShaderNodeTexNoise'); vs.inputs['Scale'].default_value = 1.5; vs.inputs['Detail'].default_value = 6; L(vm.outputs['Vector'], vs.inputs['Vector'])
+    vr = n.new('ShaderNodeMapRange'); vr.inputs['From Min'].default_value = 0.5; vr.inputs['From Max'].default_value = 0.68
+    vr.inputs['To Min'].default_value = 1.0; vr.inputs['To Max'].default_value = 0.6; L(vs.outputs['Fac'], vr.inputs['Value'])
+    mul = n.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; L(br.outputs['Result'], mul.inputs[0]); L(vr.outputs['Result'], mul.inputs[1])
+    cc = n.new('ShaderNodeMix'); cc.data_type = 'RGBA'; cc.blend_type = 'MULTIPLY'; cc.inputs['Factor'].default_value = 1.0
+    cc.inputs['A'].default_value = (*col, 1)
+    comb = n.new('ShaderNodeCombineColor'); [L(mul.outputs[0], comb.inputs[i]) for i in range(3)]
+    L(comb.outputs[0], cc.inputs['B']); L(cc.outputs['Result'], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = 0.88
+    fine = n.new('ShaderNodeTexNoise'); fine.inputs['Scale'].default_value = 25; fine.inputs['Detail'].default_value = 8; L(tc.outputs['Object'], fine.inputs['Vector'])
+    bump = n.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.15; L(fine.outputs['Fac'], bump.inputs['Height']); L(bump.outputs['Normal'], b.inputs['Normal'])
+    return m
+
+
 def asphalt():
     m, nt, b = principled('asphalt'); n = nt.nodes; L = nt.links.new
     tc = n.new('ShaderNodeTexCoord')
@@ -61,9 +100,7 @@ def paint_line(name, col):
 
 
 def concrete(name, col=(0.62, 0.6, 0.56)):
-    # betong = slitage-materialet med mycket smuts och rinnspår, ingen metall
-    m = worn_paint(name, col, (0.45, 0.44, 0.41), 0.85, 1.0)
-    return m
+    return concrete_mat(name, col)
 
 
 def rock_mat():
@@ -82,9 +119,9 @@ def rock_mat():
     nz = n.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 0.6; nz.inputs['Detail'].default_value = 12
     L(tc.outputs['Object'], nz.inputs['Vector'])
     dk = n.new('ShaderNodeMix'); dk.data_type = 'RGBA'; dk.blend_type = 'MULTIPLY'; dk.inputs['Factor'].default_value = 0.5
-    L(ramp.outputs['Color'], dk.inputs['A']); L(nz.outputs['Color'], dk.inputs['B'])
+    L(ramp.outputs['Color'], dk.inputs['A']); L(nz.outputs['Fac'], dk.inputs['B'])
     # lodräta vittringsstrimmor
-    vm = n.new('ShaderNodeMapping'); vm.inputs['Scale'].default_value = (3, 3, 0.15); L(tc.outputs['Object'], vm.inputs['Vector'])
+    vm = n.new('ShaderNodeMapping'); vm.inputs['Scale'].default_value = (0.35, 0.35, 0.025); L(tc.outputs['Object'], vm.inputs['Vector'])
     vs = n.new('ShaderNodeTexNoise'); vs.inputs['Scale'].default_value = 2.0; vs.inputs['Detail'].default_value = 6; L(vm.outputs['Vector'], vs.inputs['Vector'])
     vr = n.new('ShaderNodeMapRange'); vr.inputs['From Min'].default_value = 0.5; vr.inputs['From Max'].default_value = 0.7
     vr.inputs['To Min'].default_value = 1.0; vr.inputs['To Max'].default_value = 0.55; L(vs.outputs['Fac'], vr.inputs['Value'])
@@ -147,8 +184,8 @@ def displaced_column(name, base_r, top_r, y0, y1, center, mat, seed, rough=0.32,
         for j in range(seg):
             a = j / seg * math.tau
             p = Vector((math.cos(a), y * 0.04, math.sin(a))) * 1.0
-            nv = noise.noise(Vector((math.cos(a) * 1.3, y * 0.06, math.sin(a) * 1.3)) + off)
-            nv2 = noise.noise(Vector((math.cos(a) * 4, y * 0.25, math.sin(a) * 4)) + off) * 0.25
+            nv = noise.noise(Vector((math.cos(a) * 1.3, y * 0.025, math.sin(a) * 1.3)) + off)
+            nv2 = noise.noise(Vector((math.cos(a) * 4, y * 0.07, math.sin(a) * 4)) + off) * 0.25
             nv2 += noise.noise(Vector((math.cos(a) * 7, y * 0.015, math.sin(a) * 7)) + off) * 0.45   # lodräta rännor
             r = r0 * step * (1 + rough * (nv + nv2))
             ring.append(bm.verts.new(G(cx + math.cos(a) * r, y, cz + math.sin(a) * r)))
@@ -203,8 +240,9 @@ def build():
     glass = simple('rail_glass', (0.35, 0.9, 0.95), 0.0, 0.05, transmission=0.85)
     glow = simple('glow_cyan', (0.2, 0.95, 1.0), 0.0, 0.3, (0.2, 0.95, 1.0), 6)
     lamp = simple('lamp', (1.0, 0.9, 0.7), 0.0, 0.3, (1.0, 0.85, 0.6), 20)
-    hazard = stripes('hazard', (0.95, 0.65, 0.0), (0.03, 0.03, 0.035))
-    rock = rock_mat(); grass = grass_mat()
+    hazard = hazard_m('hazard', (0.95, 0.65, 0.0), (0.03, 0.03, 0.035))
+    import rock_v2
+    rock = rock_v2.rock_mat2(); grass = grass_mat()
     trunk = simple('trunk', (0.2, 0.12, 0.07), 0.0, 0.9)
     leaf = simple('leaf', (0.05, 0.16, 0.06), 0.0, 0.85)
 
@@ -236,7 +274,7 @@ def build():
     for s in (-1, 1):
         ex = s * (W / 2 - 0.4)
         box('curb', (0.8, 0.9, L), (ex, 0.45, (Z0 + Z1) / 2), conc, 0.06)
-        B.plane('curb_hazard', L, 0.35, (ex - s * 0.405, 0.45, (Z0 + Z1) / 2), hazard, (math.radians(90), 0, math.radians(90)))
+        box('curb_hazard', (0.02, 0.45, L), (ex - s * 0.41, 0.45, (Z0 + Z1) / 2), hazard, 0.0)
         box('rail_top', (0.35, 0.22, L), (ex, 2.55, (Z0 + Z1) / 2), orange, 0.05)
         box('rail_glow', (0.06, 0.06, L), (ex - s * 0.2, 2.45, (Z0 + Z1) / 2), glow, 0.01)
         z = Z0 - 1
@@ -265,7 +303,7 @@ def build():
     bpy.context.object.data.materials.append(sea_mat())
     # --- klippöar med skikt, gräslock och tallar
     for (cx, cz, br, tr, top, seed) in ((-42, -30, 16, 11, 24, 1), (55, 10, 12, 8, 12, 2), (-75, 40, 22, 15, 34, 3), (80, -90, 20, 13, 30, 4)):
-        displaced_column('stack', br, tr, SEA - 3, SEA + top + 26, (cx, cz), rock, seed, 0.34, 30, 44, 0.05)
+        rock_v2.sea_stack('stack', br, tr, SEA - 3, SEA + top + 26, (cx, cz), rock, seed)
         grass_cap('cap', tr * 1.05, SEA + top + 26, (cx, cz), grass, seed)
         random.seed(seed * 11)
         for k in range(6):
@@ -273,18 +311,38 @@ def build():
             pine((cx + math.cos(a) * rr, SEA + top + 26 + 0.8, cz + math.sin(a) * rr), 5 + random.random() * 6, trunk, leaf)
     # --- klippvägg med tunnelmynning vid vägens slut
     wall_z = Z1 + 2
-    cliff = displaced_column('cliff', 70, 55, SEA - 3, 34, (0, wall_z - 60), rock, 7, 0.14, 24, 56, 0.06)
+    cliff = rock_v2.sea_stack('cliff', 66, 52, SEA - 3, 34, (0, wall_z - 62), rock, 7, layer=6.5, ratio=0.12, rings=110, seg=220)
     bpy.ops.mesh.primitive_cube_add(size=1, location=G(0, -13.5, wall_z + 20)); ct = bpy.context.object
     ct.scale = (W + 6.2, 40, 53)   # Blender: bredd, längd (spelets z), höjd (spelets y)
     ct.hide_render = True; ct.display_type = 'WIRE'
-    bo = cliff.modifiers.new('tunnel', 'BOOLEAN'); bo.operation = 'DIFFERENCE'; bo.solver = 'EXACT'; bo.object = ct
-    hexa('portal', [(-W / 2 - 3, -1, wall_z), (W / 2 + 3, -1, wall_z), (W / 2 + 3, -1, wall_z - 4), (-W / 2 - 3, -1, wall_z - 4),
-                    (-W / 2 - 3, 13, wall_z), (W / 2 + 3, 13, wall_z), (W / 2 + 3, 13, wall_z - 4), (-W / 2 - 3, 13, wall_z - 4)], conc, 0.15)
-    hexa('portal_hole', [(-W / 2 + 0.5, -0.5, wall_z + 0.05), (W / 2 - 0.5, -0.5, wall_z + 0.05), (W / 2 - 0.5, -0.5, wall_z - 30), (-W / 2 + 0.5, -0.5, wall_z - 30),
-                         (-W / 2 + 0.5, 10, wall_z + 0.05), (W / 2 - 0.5, 10, wall_z + 0.05), (W / 2 - 0.5, 10, wall_z - 30), (-W / 2 + 0.5, 10, wall_z - 30)],
-         simple('tunnel_dark', (0.0, 0.0, 0.0), 0.0, 1.0), 0.05)
+    bo = cliff.modifiers.new('tunnel', 'BOOLEAN'); bo.operation = 'DIFFERENCE'; bo.solver = 'FLOAT'; bo.object = ct
+    # tunnelrör genom berget
+    bpy.ops.mesh.primitive_cube_add(size=1, location=G(0, 4.5, wall_z - 40)); ct2 = bpy.context.object
+    ct2.scale = (W + 2.2, 82, 13.5); ct2.hide_render = True; ct2.display_type = 'WIRE'
+    bo2 = cliff.modifiers.new('tube', 'BOOLEAN'); bo2.operation = 'DIFFERENCE'; bo2.solver = 'FLOAT'; bo2.object = ct2
+    TD = 80.0
+    # portal: två ben och en överliggare (ram, inte massiv)
+    for s_ in (-1, 1):
+        box('portal_leg', (3.0, 14, 4), (s_ * (W / 2 + 1.5), 6, wall_z - 2), conc, 0.15)
+    box('portal_top', (W + 6, 3.0, 4), (0, 11.5, wall_z - 2), conc, 0.15)
+    # insidan: väggar, tak, väg, lampor, mörk ände
+    tz = wall_z - 4 - TD / 2
+    for s_ in (-1, 1):
+        box('tunnel_wall', (0.8, 11, TD), (s_ * (W / 2 + 0.4), 5.0, tz), conc, 0.05)
+        box('tunnel_wall_band', (0.05, 1.2, TD), (s_ * (W / 2 - 0.03), 1.4, tz), orange, 0.0)
+        z = wall_z - 6
+        while z > wall_z - 4 - TD + 2:
+            box('tunnel_lamp', (0.25, 0.25, 2.2), (s_ * (W / 2 - 0.6), 9.2, z), lamp, 0.02)
+            z -= 6
+    box('tunnel_ceiling', (W + 1.6, 0.8, TD), (0, 10.9, tz), conc_dark, 0.05)
+    box('tunnel_road', (W, 0.3, TD), (0, -0.15, tz), asph, 0.0)
+    z = wall_z - 6
+    while z > wall_z - 4 - TD + 2:
+        box('dash_t', (0.35, 0.012, 4.0), (0, 0.006, z - 2), yellow, 0.0)
+        z -= 10
+    box('tunnel_end', (W + 2, 12, 0.2), (0, 5, wall_z - 79.0), simple('tunnel_dark', (0.0, 0.0, 0.0), 0.0, 1.0), 0.0)
     box('portal_beam', (W + 6, 1.2, 0.6), (0, 11.5, wall_z + 0.3), orange, 0.08)
-    B.plane('portal_hazard', W + 5, 0.9, (0, 11.5, wall_z + 0.61), hazard, (math.radians(90), 0, 0))
+    box('portal_hazard', (W + 5, 0.9, 0.02), (0, 11.5, wall_z + 0.61), hazard, 0.0)
     for k in range(12):
         box('tunnel_lamp', (1.0, 0.15, 0.4), (-W / 2 + 1.2 + k * (W - 2.4) / 11, 10.2, wall_z + 0.2), lamp, 0.02)
     for ob in bpy.context.scene.objects:
