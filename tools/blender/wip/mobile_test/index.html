@@ -35,7 +35,8 @@ g.scene.traverse(o => {
   const m = o.material;
   if (m.map) m.map.anisotropy = 8;
   if (m.name === 'fz_asphalt' && m.normalScale) m.normalScale.setScalar(0.25);
-  if (m.emissiveIntensity > 1 || m.name.startsWith('fz_neon')) { o.layers.enable(1); o.castShadow = false; }
+  m.emissiveIntensity *= +(P.get('emk') || 0.85);
+  if (m.emissiveIntensity > 0.5 || m.name.startsWith('fz_neon')) { o.layers.enable(1); o.castShadow = false; }
   if (wet && /asphalt|concrete|dark_metal|steel/.test(m.name)) { m.roughness *= (1 - 0.72 * wet); m.color.multiplyScalar(1 - 0.35 * wet); m.envMapIntensity = 1; }
 });
 scene.add(g.scene);
@@ -55,8 +56,10 @@ if (wet && !P.get('noref')) {
         vec2 p = vW.xz * 0.12; float f = 0.5*n(p) + 0.25*n(p*2.1) + 0.125*n(p*4.3) + 0.0625*n(p*8.7);
         float puddle = smoothstep(0.5, 0.56, f);
         float k = wet * (0.18 + 0.82 * puddle);
-        vec4 uv = vUv; uv.xy += (n(vW.xz*vec2(2.0,0.4))-0.5) * 0.012 * uv.w * (1.0 - puddle);
-        vec3 c = texture2DProj(tDiffuse, uv).rgb;
+        vec4 uv = vUv; uv.xy += (n(vW.xz*vec2(2.0,0.4))-0.5) * 0.005 * uv.w * (1.0 - puddle);
+        vec2 sc = uv.xy / uv.w; vec2 px = vec2(0.004, 0.006);
+        vec3 c = texture2D(tDiffuse, sc).rgb * 0.4 + (texture2D(tDiffuse, sc + px).rgb + texture2D(tDiffuse, sc - px).rgb
+               + texture2D(tDiffuse, sc + vec2(px.x, -px.y)).rgb + texture2D(tDiffuse, sc - vec2(px.x, -px.y)).rgb) * 0.15;
         gl_FragColor = vec4(c * k, 1.0);
       }`,
   };
@@ -71,7 +74,7 @@ if (wet && !P.get('noref')) {
 }
 const comp = new EffectComposer(r);
 comp.addPass(new RenderPass(scene, cam));
-comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 4, innerHeight / 4), +(P.get('bloom') || 0.5), +(P.get('rad') || 0.2), +(P.get('thr') || 5)));
+comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 4, innerHeight / 4), +(P.get('bloom') || 0.3), +(P.get('rad') || 0.12), +(P.get('thr') || 3)));
 comp.addPass(new OutputPass());
 const loadMs = performance.now() - t0;
 let frames = 0, start = 0;
