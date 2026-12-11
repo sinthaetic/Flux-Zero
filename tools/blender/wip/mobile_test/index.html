@@ -1,0 +1,85 @@
+<!doctype html><html><head><style>html,body{margin:0;background:#000;overflow:hidden}</style>
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script></head>
+<body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+const P = new URLSearchParams(location.search);
+const wet = +(P.get('wet') || 0);
+const r = new THREE.WebGLRenderer({ antialias: true });
+r.setPixelRatio(+(P.get('dpr') || 1)); r.setSize(innerWidth, innerHeight);
+r.toneMapping = THREE.AgXToneMapping; r.info.autoReset = false; r.toneMappingExposure = +(P.get('exp') || 0.9);
+r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(r.domElement);
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(39.6, innerWidth / innerHeight, 0.5, 3000);
+cam.position.set(3, 6, 58); cam.lookAt(0, 2, 0);
+const t0 = performance.now();
+const hdr = await new RGBELoader().loadAsync(P.get('sky') || 'sky_1k.hdr');
+hdr.mapping = THREE.EquirectangularReflectionMapping;
+scene.background = hdr; scene.environment = hdr; scene.environmentIntensity = 0.7; scene.backgroundIntensity = 0.7;
+scene.backgroundRotation.y = scene.environmentRotation.y = THREE.MathUtils.degToRad(36);
+const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
+sun.position.set(-40, 60, -60); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 1, far: 300 });
+scene.add(sun, sun.target);
+const g = await new GLTFLoader().loadAsync('suncoast.glb');
+g.scene.traverse(o => {
+  if (!o.isMesh) return;
+  o.castShadow = o.receiveShadow = true;
+  const m = o.material;
+  if (m.map) m.map.anisotropy = 8;
+  if (m.name === 'fz_asphalt' && m.normalScale) m.normalScale.setScalar(0.25);
+  if (m.emissiveIntensity > 1 || m.name.startsWith('fz_neon')) { o.layers.enable(1); o.castShadow = false; }
+  if (wet && /asphalt|concrete|dark_metal|steel/.test(m.name)) { m.roughness *= (1 - 0.72 * wet); m.color.multiplyScalar(1 - 0.35 * wet); m.envMapIntensity = 1; }
+});
+scene.add(g.scene);
+if (P.get('sky')) { sun.intensity = 0.25; }
+// Vattenpölar: speglar bara neon (lager 1) i låg upplösning, additivt ovanpå vägen
+const BLACK = new THREE.Color(0);
+if (wet && !P.get('noref')) {
+  const shader = {
+    uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, wet: { value: wet } },
+    vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vW;
+      void main(){ vUv = textureMatrix * vec4(position,1.0); vW = (modelMatrix*vec4(position,1.0)).xyz; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float wet; varying vec4 vUv; varying vec3 vW;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+      float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+        return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+      void main(){
+        vec2 p = vW.xz * 0.12; float f = 0.5*n(p) + 0.25*n(p*2.1) + 0.125*n(p*4.3) + 0.0625*n(p*8.7);
+        float puddle = smoothstep(0.5, 0.56, f);
+        float k = wet * (0.18 + 0.82 * puddle);
+        vec4 uv = vUv; uv.xy += (n(vW.xz*vec2(2.0,0.4))-0.5) * 0.012 * uv.w * (1.0 - puddle);
+        vec3 c = texture2DProj(tDiffuse, uv).rgb;
+        gl_FragColor = vec4(c * k, 1.0);
+      }`,
+  };
+  const refl = new Reflector(new THREE.PlaneGeometry(24, 220), { textureWidth: innerWidth / 3, textureHeight: innerHeight / 3, shader, clipBias: 0.003 });
+  refl.material.blending = THREE.AdditiveBlending; refl.material.transparent = true; refl.material.depthWrite = false;
+  refl.rotation.x = -Math.PI / 2; refl.position.set(0, 0.02, -40);
+  const getRC = refl.getReflectionCamera.bind(refl);
+  refl.getReflectionCamera = (c) => { const rc = getRC(c); rc.layers.set(1); return rc; };
+  const ob = refl.onBeforeRender;
+  refl.onBeforeRender = (r_, s_, c_) => { const bg = scene.background, env = scene.environment; scene.background = BLACK; scene.environment = null; ob.call(refl, r_, s_, c_); scene.background = bg; scene.environment = env; };
+  scene.add(refl);
+}
+const comp = new EffectComposer(r);
+comp.addPass(new RenderPass(scene, cam));
+comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth / 4, innerHeight / 4), +(P.get('bloom') || 0.6), 0.35, +(P.get('thr') || 4)));
+comp.addPass(new OutputPass());
+const loadMs = performance.now() - t0;
+let frames = 0, start = 0;
+function loop(t) {
+  r.info.reset(); comp.render();
+  if (!start) start = t; frames++;
+  if (t - start < 3000) requestAnimationFrame(loop);
+  else window.RESULT = { loadMs: Math.round(loadMs), fps: +(frames * 1000 / (t - start)).toFixed(1), calls: r.info.render.calls, tris: r.info.render.triangles, tex: r.info.memory.textures, geo: r.info.memory.geometries };
+}
+requestAnimationFrame(loop);
+</script></body></html>

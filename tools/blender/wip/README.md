@@ -29,3 +29,9 @@ Båda källorna är CC0. Utan variablerna används procedurella material och gen
 ## Väder
 `FZ_WET=0..1` gör vägen våt (mörkare, blankare, vattenpölar som speglar neon), motsvarar spelets `wet`.
 Regnhimmel: Poly Haven `overcast_soil_puresky_4k.hdr` med `FZ_HDRI_K=0.35 FZ_EXP=-0.6`.
+
+## Mobilexport (test)
+`FZ_TEX=<ambientCG> python3 export_mobile.py suncoast.glb` → ~52k trianglar, 30 objekt/material, ~6 MB.
+`mobile_test/index.html` visar GLB:n i three.js (spelets motor) med HDRI, bloom och – med `?wet=1` –
+neonspegling i vattenpölar (Reflector i 1/3 upplösning som bara ritar neonlagret). Kräver en symlänk
+`three` → node_modules/three, sky_1k.hdr/overcast_1k.hdr från Poly Haven och en lokal webbserver.
