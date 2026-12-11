@@ -203,6 +203,9 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     comp = new EffectComposer(r, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
     comp.addPass(new RenderPass(scene, cam));
     bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.05, 3);
+    // mjuk tröskel: glöden tonar in mellan 1,5 och 4,5 i stället för att slå på vid exakt 3.
+    // Annars blinkar tunna neonrör (delvis täckta pixlar) in och ut från bild till bild.
+    bloomPass.threshold = 1.5; bloomPass.highPassUniforms.smoothWidth.value = 3.0;
     comp.addPass(bloomPass); comp.addPass(new OutputPass());
     size(); setWeather();
     $('load').remove(); $('hud').hidden = false; $('bar').hidden = false;
