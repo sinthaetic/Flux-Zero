@@ -350,6 +350,48 @@ def pbr_inject(m, asset, size=4.0, col_k=0.6, nrm_k=1.0, blend='SOFT_LIGHT'):
     return m
 
 
+WET = float(os.environ.get('FZ_WET', '0'))
+
+
+def wet_up(m, k=1.0, puddles=0.0):
+    """Väta: mörkare färg, blankare yta, och (valfritt) vattenpölar som är spegelblanka och släta.
+    Motsvarar spelets `wet` 0..1 – vägen ska fungera i alla väderlägen."""
+    if k <= 0: return m
+    nt = m.node_tree; n = nt.nodes; L = nt.links.new; b = n['Principled BSDF']
+    tc = n.new('ShaderNodeTexCoord')
+    pm = None
+    if puddles > 0:
+        pn = n.new('ShaderNodeTexNoise'); pn.inputs['Scale'].default_value = 0.12; pn.inputs['Detail'].default_value = 4
+        L(tc.outputs['Object'], pn.inputs['Vector'])
+        pr = n.new('ShaderNodeMapRange'); pr.inputs['From Min'].default_value = 0.62 - 0.1 * puddles; pr.inputs['From Max'].default_value = 0.66 - 0.1 * puddles
+        L(pn.outputs['Fac'], pr.inputs['Value']); pm = pr.outputs['Result']
+    # färg: mörkare där det är vått
+    bc = b.inputs['Base Color']
+    dk = n.new('ShaderNodeMix'); dk.data_type = 'RGBA'; dk.blend_type = 'MULTIPLY'; dk.inputs['Factor'].default_value = 0.55 * k
+    dk.inputs['B'].default_value = (0.45, 0.45, 0.47, 1)
+    if bc.is_linked: L(bc.links[0].from_socket, dk.inputs['A'])
+    else: dk.inputs['A'].default_value = bc.default_value[:]
+    L(dk.outputs['Result'], bc)
+    # råhet: lägre överallt, nästan noll i pölar
+    rin = b.inputs['Roughness']
+    mul = n.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = 1 - 0.7 * k
+    if rin.is_linked: L(rin.links[0].from_socket, mul.inputs[0])
+    else: mul.inputs[0].default_value = rin.default_value
+    out = mul.outputs[0]
+    if pm is not None:
+        mx = n.new('ShaderNodeMix'); mx.data_type = 'FLOAT'; mx.inputs['B'].default_value = 0.02
+        L(pm, mx.inputs['Factor']); L(out, mx.inputs['A']); out = mx.outputs['Result']
+        # pölar är släta: tona ned bump/normalkarta
+        nin = b.inputs['Normal']
+        if nin.is_linked:
+            geo = n.new('ShaderNodeNewGeometry')
+            nm = n.new('ShaderNodeMix'); nm.data_type = 'VECTOR'
+            L(pm, nm.inputs['Factor']); L(nin.links[0].from_socket, nm.inputs['A']); L(geo.outputs['Normal'], nm.inputs['B'])
+            L(nm.outputs['Result'], nin)
+    L(out, rin)
+    return m
+
+
 def ground_y(ob, x, z):
     """Högsta träffpunkt på objektet rakt under (x, z), i spelets y."""
     dg = bpy.context.evaluated_depsgraph_get(); dg.update()
@@ -451,6 +493,10 @@ def build():
     pbr_inject(conc, 'Concrete034', 4.0, 0.5, 0.7)
     pbr_inject(conc_dark, 'Concrete034', 4.0, 0.5, 0.7)
     pbr_inject(dark, 'Metal046B', 2.0, 0.35, 0.6)
+    if WET > 0:
+        wet_up(asph, WET, puddles=WET)
+        for mm in (conc, conc_dark, dark, steel, orange, white, yellow):
+            wet_up(mm, WET * 0.7)
     import rock_v2
     rock = rock_v2.rock_mat2(); grass = grass_mat()
     pbr_inject(rock, 'Rock063', 9.0, 0.55, 1.2, 'OVERLAY')

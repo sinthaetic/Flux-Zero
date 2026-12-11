@@ -25,3 +25,7 @@ Båda källorna är CC0. Utan variablerna används procedurella material och gen
 ## Skepp i miljön
 `save_ship.py <modul> <ut.blend>` bygger ett skepp (build_mammoth / build_lans2) och sparar det som .blend.
 `FZ_SHIPS=mammoth.blend:x:z:gir,lans.blend:x:z:gir` ställer in dem på bron i `build_coast_kit.py`.
+
+## Väder
+`FZ_WET=0..1` gör vägen våt (mörkare, blankare, vattenpölar som speglar neon), motsvarar spelets `wet`.
+Regnhimmel: Poly Haven `overcast_soil_puresky_4k.hdr` med `FZ_HDRI_K=0.35 FZ_EXP=-0.6`.
