@@ -17,7 +17,7 @@ SKIP = ('foam',)          # skumringar: spelet ritar eget vatten/skum
 
 # texturerade material: (ambientCG-mapp, storlek i meter, ton, råhet, metall)
 TEXTURED = {
-    'asphalt': ('Asphalt031', 5.0, (0.3, 0.3, 0.32), 0.7, 0.0),
+    'asphalt': ('Asphalt033', 5.0, (0.45, 0.45, 0.48), 0.7, 0.0),
     'concrete': ('Concrete034', 4.0, (0.85, 0.82, 0.78), 0.85, 0.0),
     'concrete_dark': ('Concrete034', 4.0, (0.45, 0.44, 0.42), 0.85, 0.0),
     'dark_metal': ('Metal046B', 2.0, (0.35, 0.36, 0.4), 0.4, 0.6),
