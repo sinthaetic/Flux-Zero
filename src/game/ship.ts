@@ -498,7 +498,7 @@ export class Ship {
       const side = Math.sign(this.x);
       this.x = side * LIMIT;
       const kickOut = this.kick * side;
-      if (this.invuln <= 0 && kickOut > 5 + this.stats.shield * 0.5) {
+      if (this.invuln <= 0 && this.shieldT <= 0 && kickOut > 5 + this.stats.shield * 0.5) {
         this.kick = 0;
         this.knockOut(side);
         res.knockedOut = true;
@@ -508,7 +508,10 @@ export class Ship {
       if (this.vx * side > 0) { this.vx *= -0.25; this.vxv = 0; }
       if (kickOut > 0) this.kick *= -0.3;
       this.speed *= 1 - Math.min(0.5, dt * 2.8 * this.traits.wallLoss); // skrap
-      if (this.hitCd <= 0) {
+      if (this.hitCd <= 0 && this.shieldT > 0) {
+        this.hitCd = 0.35; // skölden skyddar mot väggsmällen: studsa men ingen fartförlust
+        this.hitFlash = 0.6;
+      } else if (this.hitCd <= 0) {
         this.hitCd = 0.35;
         this.hitFlash = 1;
         this.slowT = 0.9;
