@@ -41,7 +41,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
   scene.add(sun, sun.target);
   const BLACK = new THREE.Color(0);
 
-  const S = { wet: false, follow: true, q: 'high', shadows: true, bloom: true, paused: false };
+  const S = { wet: false, follow: true, q: 'high', shadows: true, bloom: true, paused: false, slow: false };
   const roadMats = []; const ships = []; let skyDry, skyWet, refl, comp, bloomPass;
 
   function size() {
@@ -111,7 +111,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
   }
 
   // ---- kameror: följ skeppet bakifrån, eller långsam svepning
-  const t0 = performance.now();
+  const t0 = performance.now(); let simT = 0, prevT = t0;
   const fade = document.createElement('div'); fade.style.cssText = 'position:fixed;inset:0;background:#000;pointer-events:none;opacity:0;z-index:1';
   document.body.appendChild(fade);
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
@@ -142,20 +142,31 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
   // ---- bildfrekvens: medel över 2 s, lägsta (1 % sämsta), draw calls, trianglar
   const frames = []; let last = performance.now(), lastShow = 0;
+  const ft = $('ft'), fg = ft.getContext('2d');
+  function drawFt(win) {
+    // varje stapel = en bildruta; grön linje = 16,7 ms (60 fps). Jämna staplar = mjukt, taggigt = ryckigt
+    fg.clearRect(0, 0, 240, 44);
+    fg.strokeStyle = 'rgba(80,255,160,.6)'; fg.beginPath(); fg.moveTo(0, 44 - 16.7); fg.lineTo(240, 44 - 16.7); fg.stroke();
+    win.forEach((d, i) => { const off = Math.abs(d - 16.7) > 4; fg.fillStyle = off ? '#ff2f9a' : '#3cf0ff'; fg.fillRect(i * 2, 44 - Math.min(44, d), 1.5, Math.min(44, d)); });
+    const bad = win.filter((d) => Math.abs(d - 16.7) > 4).length;
+    $('ftl').textContent = `ojämna bildrutor: ${bad} av ${win.length}`;
+  }
   function stats(now) {
     frames.push(now - last); last = now;
     if (frames.length > 240) frames.shift();
     if (now - lastShow < 500) return; lastShow = now;
     const win = frames.slice(-120); const avg = win.reduce((a, b) => a + b, 0) / win.length;
     const worst = [...win].sort((a, b) => b - a)[Math.floor(win.length * 0.05)] || avg;
+    drawFt(win);
     $('fps').innerHTML = `${Math.round(1000 / avg)} <small>fps</small>`;
     $('sub').textContent = `sämsta ${Math.round(1000 / worst)} fps · ${r.info.render.calls} anrop · ${Math.round(r.info.render.triangles / 1000)}k tri · ${r.getPixelRatio()}x`;
   }
 
   function loop(now) {
     requestAnimationFrame(loop);
-    if (S.paused) { last = now; return; }
-    place((now - t0) / 1000);
+    if (S.paused) { last = prevT = now; return; }
+    simT += Math.min(0.05, Math.max(0, (now - prevT) / 1000)) * (S.slow ? 0.5 : 1); prevT = now;
+    place(simT);
     r.info.reset();
     if (S.bloom) comp.render(); else r.render(scene, cam);
     stats(now);
@@ -209,6 +220,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
   });
   $('sh').addEventListener('click', () => { S.shadows = !S.shadows; r.shadowMap.enabled = S.shadows; sun.castShadow = S.shadows;
     scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); $('sh').setAttribute('aria-pressed', S.shadows); });
+  $('sp').addEventListener('click', () => { S.slow = !S.slow; $('sp').setAttribute('aria-pressed', S.slow); $('sp').textContent = 'Fart: ' + (S.slow ? 'halv' : 'full'); });
   $('bl').addEventListener('click', () => { S.bloom = !S.bloom; $('bl').setAttribute('aria-pressed', S.bloom); });
   $('pause').addEventListener('click', () => { S.paused = !S.paused; $('pause').setAttribute('aria-pressed', S.paused); $('pause').textContent = S.paused ? 'Fortsätt' : 'Paus'; });
   addEventListener('resize', size);
