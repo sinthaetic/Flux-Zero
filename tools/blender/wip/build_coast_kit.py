@@ -306,6 +306,50 @@ def pine(pos, h, mat_trunk, mat_leaf):
         c = bpy.context.object; c.data.materials.append(mat_leaf); c.rotation_euler[2] = k * 0.7
 
 
+# ---------------------------------------------------------------- CC0-texturer (ambientCG) och HDRI (Poly Haven)
+# Valfritt: FZ_TEX = mapp med uppackade ambientCG-material (2K-JPG), FZ_HDRI = .hdr-fil.
+# Utan dem används bara de procedurella materialen och den genererade himlen.
+import os, glob
+TEX = os.environ.get('FZ_TEX')
+
+
+def _img(nt, path, color=True):
+    im = bpy.data.images.load(path, check_existing=True)
+    if not color: im.colorspace_settings.name = 'Non-Color'
+    t = nt.nodes.new('ShaderNodeTexImage'); t.image = im; t.projection = 'BOX'; t.projection_blend = 0.3
+    return t
+
+
+def pbr_inject(m, asset, size=4.0, col_k=0.6, nrm_k=1.0, blend='SOFT_LIGHT'):
+    """Lägger en riktig textur ovanpå ett procedurellt material: färgdetalj (blandläge) och normalkarta.
+    Box-projektion i objektets koordinater, size = texturens storlek i meter."""
+    if not TEX: return m
+    d = os.path.join(TEX, asset)
+    f = lambda k: (glob.glob(os.path.join(d, f'*_{k}.jpg')) or [None])[0]
+    if not f('Color'): print('saknar textur', asset); return m
+    nt = m.node_tree; n = nt.nodes; L = nt.links.new
+    b = n['Principled BSDF']
+    tc = n.new('ShaderNodeTexCoord'); mp = n.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / size,) * 3
+    L(tc.outputs['Object'], mp.inputs['Vector'])
+    ct = _img(nt, f('Color')); L(mp.outputs['Vector'], ct.inputs['Vector'])
+    mx = n.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.blend_type = blend; mx.inputs['Factor'].default_value = col_k
+    bc = b.inputs['Base Color']
+    if bc.is_linked:
+        L(bc.links[0].from_socket, mx.inputs['A'])
+    else:
+        mx.inputs['A'].default_value = bc.default_value[:]
+    L(ct.outputs['Color'], mx.inputs['B']); L(mx.outputs['Result'], bc)
+    if f('NormalGL') and nrm_k > 0:
+        nt_ = _img(nt, f('NormalGL'), False); L(mp.outputs['Vector'], nt_.inputs['Vector'])
+        nm = n.new('ShaderNodeNormalMap'); nm.inputs['Strength'].default_value = nrm_k; L(nt_.outputs['Color'], nm.inputs['Color'])
+        nin = b.inputs['Normal']
+        if nin.is_linked and nin.links[0].from_node.type == 'BUMP':
+            L(nm.outputs['Normal'], nin.links[0].from_node.inputs['Normal'])
+        else:
+            L(nm.outputs['Normal'], nin)
+    return m
+
+
 def ground_y(ob, x, z):
     """Högsta träffpunkt på objektet rakt under (x, z), i spelets y."""
     dg = bpy.context.evaluated_depsgraph_get(); dg.update()
@@ -403,8 +447,13 @@ def build():
     dark = worn_paint('dark_metal', (0.05, 0.055, 0.065), (0.3, 0.3, 0.32), 0.32, 0.5, scratch=0.5)
     holo = simple('holo', (0.1, 0.5, 0.8), 0.0, 0.05, (0.1, 0.75, 1.0), 3.0, transmission=0.9)
     panel = simple('tech_panel', (0.08, 0.09, 0.1), 0.6, 0.35)
+    pbr_inject(asph, 'Asphalt031', 3.0, 0.55, 0.8)
+    pbr_inject(conc, 'Concrete034', 4.0, 0.5, 0.7)
+    pbr_inject(conc_dark, 'Concrete034', 4.0, 0.5, 0.7)
+    pbr_inject(dark, 'Metal046B', 2.0, 0.35, 0.6)
     import rock_v2
     rock = rock_v2.rock_mat2(); grass = grass_mat()
+    pbr_inject(rock, 'Rock063', 9.0, 0.55, 1.2, 'OVERLAY')
     trunk = simple('trunk', (0.2, 0.12, 0.07), 0.0, 0.9)
     leaves = [simple('leaf%d' % i, c, 0.0, 0.85) for i, c in enumerate(((0.04, 0.14, 0.05), (0.07, 0.2, 0.05), (0.12, 0.24, 0.06)))]
     foam = foam_mat()
@@ -624,21 +673,31 @@ def daylight(prefix, samples=64, res=(1600, 900), views=None):
         pass
     w = bpy.data.worlds.new('w'); w.use_nodes = True; sc.world = w
     nt = w.node_tree; bg = nt.nodes['Background']
-    try:
-        sky = nt.nodes.new('ShaderNodeTexSky')
-        for t in ('NISHITA', 'MULTIPLE_SCATTERING', 'SINGLE_SCATTERING', 'PREETHAM'):
-            try:
-                sky.sky_type = t; break
-            except Exception:
-                continue
-        sky.sun_elevation = math.radians(28); sky.sun_rotation = math.radians(200)
-        try: sky.sun_disc = False
-        except Exception: pass
-        nt.links.new(sky.outputs['Color'], bg.inputs['Color']); bg.inputs['Strength'].default_value = 0.2
-    except Exception as e:
-        print('sky fallback', e); bg.inputs['Color'].default_value = (0.45, 0.65, 0.95, 1)
-    sun = bpy.data.lights.new('sun', 'SUN'); sun.energy = 3.2; sun.angle = math.radians(1.5); sun.color = (1.0, 0.95, 0.86)
-    so = link(bpy.data.objects.new('sun', sun)); so.rotation_euler = (math.radians(60), 0, math.radians(200))
+    hdri = os.environ.get('FZ_HDRI')
+    if hdri:
+        env = nt.nodes.new('ShaderNodeTexEnvironment'); env.image = bpy.data.images.load(hdri)
+        tc = nt.nodes.new('ShaderNodeTexCoord'); mp = nt.nodes.new('ShaderNodeMapping')
+        mp.inputs['Rotation'].default_value = (0, 0, math.radians(float(os.environ.get('FZ_HDRI_ROT', '0'))))
+        nt.links.new(tc.outputs['Generated'], mp.inputs['Vector']); nt.links.new(mp.outputs['Vector'], env.inputs['Vector'])
+        nt.links.new(env.outputs['Color'], bg.inputs['Color']); bg.inputs['Strength'].default_value = float(os.environ.get('FZ_HDRI_K', '1.0'))
+        sc.view_settings.exposure = float(os.environ.get('FZ_EXP', '-0.6'))
+    else:
+      try:
+          sky = nt.nodes.new('ShaderNodeTexSky')
+          for t in ('NISHITA', 'MULTIPLE_SCATTERING', 'SINGLE_SCATTERING', 'PREETHAM'):
+              try:
+                  sky.sky_type = t; break
+              except Exception:
+                  continue
+          sky.sun_elevation = math.radians(28); sky.sun_rotation = math.radians(200)
+          try: sky.sun_disc = False
+          except Exception: pass
+          nt.links.new(sky.outputs['Color'], bg.inputs['Color']); bg.inputs['Strength'].default_value = 0.2
+      except Exception as e:
+          print('sky fallback', e); bg.inputs['Color'].default_value = (0.45, 0.65, 0.95, 1)
+    if not hdri:
+      sun = bpy.data.lights.new('sun', 'SUN'); sun.energy = 3.2; sun.angle = math.radians(1.5); sun.color = (1.0, 0.95, 0.86)
+      so = link(bpy.data.objects.new('sun', sun)); so.rotation_euler = (math.radians(60), 0, math.radians(200))
     cam = bpy.data.cameras.new('c'); cam.clip_end = 3000
     co = link(bpy.data.objects.new('c', cam)); sc.camera = co
     for k, (loc, tgt, lens) in views.items():

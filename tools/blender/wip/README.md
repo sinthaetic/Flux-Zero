@@ -14,3 +14,10 @@ Kräver `pip install bpy` (Blender som Python-modul). Kör från den här mappen
 
     python3 build_lans2.py <utfil-prefix>            # alla vyer
     python3 build_mammoth.py <utfil-prefix> quick    # snabb förhandsvisning
+
+## CC0-assets (laddas inte upp hit)
+`build_coast_kit.py` kan blanda in riktiga texturer och en HDRI-himmel, styrt med miljövariabler:
+- `FZ_TEX` – mapp med uppackade ambientCG-material i 2K-JPG (Asphalt031, Concrete034, Rock063, Metal046B)
+- `FZ_HDRI` – .hdr-fil från Poly Haven, t.ex. kloofendal_48d_partly_cloudy_puresky_4k.hdr
+- `FZ_HDRI_ROT` (grader, 36 för kloofendal), `FZ_HDRI_K` (styrka, 0.7), `FZ_EXP` (exponering, −0.8)
+Båda källorna är CC0. Utan variablerna används procedurella material och genererad himmel.
