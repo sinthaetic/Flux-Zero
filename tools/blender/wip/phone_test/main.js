@@ -100,7 +100,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true;
     const m = o.material;
-    if (m.map) m.map.anisotropy = 4;
+    const an = r.capabilities.getMaxAnisotropy();
+    for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (m[k]) m[k].anisotropy = an;
     m.emissiveIntensity *= 0.6;
     if (m.emissiveIntensity > 0.5) { o.layers.enable(1); o.castShadow = false; }
     if (/asphalt|concrete|dark_metal|steel/.test(m.name)) { m.userData.r = m.roughness; m.userData.c = m.color.clone(); roadMats.push(m); }
@@ -109,17 +110,27 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
   // ---- kameror: följ skeppet bakifrån, eller långsam svepning
   const t0 = performance.now();
+  const fade = document.createElement('div'); fade.style.cssText = 'position:fixed;inset:0;background:#000;pointer-events:none;opacity:0;z-index:1';
+  document.body.appendChild(fade);
+  const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
   function place(time) {
     const L = 150, speed = 26;                     // bron z 55 → −95, loopar
     const s = ((time * speed) % L);
     const z = 50 - s;
+    // svart övertoning runt hoppet till brons början, så det blir ett klipp och inte ett ryck
+    const edge = Math.min(s, L - s) / speed;   // sekunder till/från hoppet
+    fade.style.opacity = S.follow ? Math.max(0, 1 - edge / 0.35).toFixed(3) : 0;
     ships[0].position.set(-5 + Math.sin(time * 0.6) * 2.5, 1.1 + Math.sin(time * 3) * 0.08, z - 22);
     ships[1].position.set(5 + Math.sin(time * 0.5 + 1) * 2.5, 1.1 + Math.sin(time * 3.4) * 0.08, z - 6);
     ships[0].rotation.z = -Math.cos(time * 0.6) * 0.12; ships[1].rotation.z = -Math.cos(time * 0.5 + 1) * 0.12;
     if (S.follow) {
       const tgt = ships[1].position;
-      cam.position.set(tgt.x * 0.6, 4.2, tgt.z + 13);
-      cam.lookAt(tgt.x * 0.8, 1.6, tgt.z - 10);
+      const want = new THREE.Vector3(tgt.x * 0.6, 4.2, tgt.z + 13);
+      const jump = camPos.distanceTo(want) > 20;            // ny varv: hoppa direkt, inte glida
+      if (jump) camPos.copy(want); else camPos.x += (want.x - camPos.x) * 0.08, camPos.y = want.y, camPos.z = want.z;
+      cam.position.copy(camPos);
+      camLook.x += ((tgt.x * 0.8) - camLook.x) * (jump ? 1 : 0.08); camLook.set(camLook.x, 1.6, tgt.z - 10);
+      cam.lookAt(camLook);
     } else {
       const a = time * 0.15;
       cam.position.set(Math.sin(a) * 45, 14 + Math.sin(a * 0.7) * 6, -20 + Math.cos(a) * 60);
@@ -176,7 +187,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     track.scene.traverse(prepMesh); scene.add(track.scene);
     for (const g of [mam, lans]) { g.scene.traverse(prepMesh); g.scene.rotation.order = 'YXZ'; g.scene.rotation.x = THREE.MathUtils.degToRad(-3); scene.add(g.scene); ships.push(g.scene); }
     refl = makeReflector(); scene.add(refl);
-    comp = new EffectComposer(r);
+    comp = new EffectComposer(r, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
     comp.addPass(new RenderPass(scene, cam));
     bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.12, 0.05, 3);
     comp.addPass(bloomPass); comp.addPass(new OutputPass());
