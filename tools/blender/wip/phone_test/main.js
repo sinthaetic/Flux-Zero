@@ -33,7 +33,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
   r.shadowMap.enabled = true; r.info.autoReset = false;
   document.body.prepend(r.domElement);
   const scene = new THREE.Scene();
-  const cam = new THREE.PerspectiveCamera(55, 1, 0.5, 3000);
+  const cam = new THREE.PerspectiveCamera(55, 1, 1.0, 3000);
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
   sun.position.set(-40, 60, -60); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
@@ -102,6 +102,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true;
     const m = o.material;
+    // ytor som ligger tätt på andra (vägmålning, galler, boostplattor): dra fram dem i djupled, annars z-fighting (randigt flimmer)
+    if (/line_|grate|hazard|neon_|glow_|tech_panel/.test(m.name)) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; }
+    // enkelsidigt utom glas och löv: baksidor som ritas genom tunna ytor flimrar också
+    if (!/glass|leaf|holo/.test(m.name)) m.side = THREE.FrontSide;
     const an = r.capabilities.getMaxAnisotropy();
     for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (m[k]) m[k].anisotropy = an;
     m.emissiveIntensity *= 0.6;
