@@ -306,6 +306,81 @@ def pine(pos, h, mat_trunk, mat_leaf):
         c = bpy.context.object; c.data.materials.append(mat_leaf); c.rotation_euler[2] = k * 0.7
 
 
+def ground_y(ob, x, z):
+    """Högsta träffpunkt på objektet rakt under (x, z), i spelets y."""
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update()
+    hit, loc, nor, idx, hob, _m = bpy.context.scene.ray_cast(dg, Vector(G(x, 200, z)), Vector((0, 0, -1)))
+    while hit and hob.name != ob.name:
+        hit, loc, nor, idx, hob, _m = bpy.context.scene.ray_cast(dg, loc + Vector((0, 0, -0.05)), Vector((0, 0, -1)))
+    return loc.z if hit else ob['top']
+
+
+def mast(x, y0, z, h, dark, neon, tip, w=1.6):
+    """Fackverksmast: fyra hörnben som smalnar av, tvärslåar, neonringar och blinkande topp."""
+    n = int(h / 3)
+    for i in range(n):
+        ya, yb = y0 + i * h / n, y0 + (i + 1) * h / n
+        wa, wb = w * (1 - 0.6 * i / n), w * (1 - 0.6 * (i + 1) / n)
+        for (sx, sz) in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            hexa('mast_leg', [(x + sx * wa / 2 - 0.06, ya, z + sz * wa / 2 - 0.06), (x + sx * wa / 2 + 0.06, ya, z + sz * wa / 2 - 0.06),
+                              (x + sx * wa / 2 + 0.06, ya, z + sz * wa / 2 + 0.06), (x + sx * wa / 2 - 0.06, ya, z + sz * wa / 2 + 0.06),
+                              (x + sx * wb / 2 - 0.06, yb, z + sz * wb / 2 - 0.06), (x + sx * wb / 2 + 0.06, yb, z + sz * wb / 2 - 0.06),
+                              (x + sx * wb / 2 + 0.06, yb, z + sz * wb / 2 + 0.06), (x + sx * wb / 2 - 0.06, yb, z + sz * wb / 2 + 0.06)], dark, 0.0)
+        box('mast_bar', (wb, 0.08, 0.08), (x, yb, z - wb / 2), dark, 0.0)
+        box('mast_bar', (wb, 0.08, 0.08), (x, yb, z + wb / 2), dark, 0.0)
+        box('mast_bar', (0.08, 0.08, wb), (x - wb / 2, yb, z), dark, 0.0)
+        box('mast_bar', (0.08, 0.08, wb), (x + wb / 2, yb, z), dark, 0.0)
+        if i % 3 == 2:
+            box('mast_neon', (wb + 0.2, 0.12, wb + 0.2), (x, yb + 0.15, z), neon, 0.0)
+    cyl('mast_spike', 0.06, 4.0, (x, y0 + h + 2.0, z), dark, 6, axis='y', bevel=0.0)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.3, segments=12, ring_count=8, location=G(x, y0 + h + 4.1, z))
+    bpy.context.object.data.materials.append(tip)
+    return (x, y0 + h * 0.85, z)
+
+
+def tech_background(stacks, dark, mag, cyan, amber, panel):
+    """Futuristiska strukturer i omgivningen: sändarmast och reläbyggnad på klipporna,
+    kraftmaster med glödande kablar mellan öarna och en svävande station över havet."""
+    s1, s2, s3, s4 = stacks
+    # sändarmast på den stora ön bakom (−75, 40), lite vid sidan av toppen
+    x, z = s3['cx'] + 6, s3['cz'] - 4
+    gy = ground_y(s3, x, z)
+    box('relay_base', (5, 2.2, 5), (x, gy + 0.6, z), dark, 0.1)
+    box('relay_neon', (5.1, 0.15, 5.1), (x, gy + 1.5, z), cyan, 0.0)
+    a3 = mast(x, gy + 1.7, z, 34, dark, mag, mag)
+    for sd in (-1, 1):
+        box('dish_arm', (0.15, 0.15, 2.0), (x + sd * 1.0, gy + 26, z + 1.0), dark, 0.0)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=1.2, segments=16, ring_count=8, location=G(x + sd * 1.0, gy + 26, z + 2.2))
+        d = bpy.context.object; d.scale = (1, 0.3, 1); d.data.materials.append(panel)
+    # kraftmaster på två öar, kablar med glöd spänns över vattnet
+    ends = []
+    for st, (ox, oz) in ((s1, (-6, 4)), (s3, (-2, -14))):
+        x, z = st['cx'] + ox, st['cz'] + oz
+        gy = ground_y(st, x, z)
+        ends.append(mast(x, gy - 0.5, z, 18, dark, cyan, amber, w=1.4))
+    p, q = Vector(ends[0]), Vector(ends[1])
+    for off in (-0.6, 0.6):
+        pts = []
+        for i in range(9):
+            t = i / 8
+            v = p.lerp(q, t); pts.append((v.x + off, v.y - 22 * 4 * t * (1 - t), v.z))
+        B.hose('cable', pts, 0.07, cyan)
+    # svävande station långt ut över havet
+    sx, sy, sz = -70, 74, -340
+    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=22, depth=3.5, location=G(sx, sy, sz))
+    disc = bpy.context.object; disc.data.materials.append(dark)
+    bpy.ops.mesh.primitive_cone_add(vertices=48, radius1=20, radius2=4, depth=10, location=G(sx, sy - 6.7, sz))
+    bpy.context.object.rotation_euler = (math.radians(180), 0, 0); bpy.context.object.data.materials.append(dark)
+    bpy.ops.mesh.primitive_torus_add(major_radius=22.2, minor_radius=0.35, major_segments=96, minor_segments=8, location=G(sx, sy + 0.2, sz))
+    bpy.context.object.data.materials.append(cyan)
+    bpy.ops.mesh.primitive_torus_add(major_radius=14, minor_radius=0.3, major_segments=64, minor_segments=8, location=G(sx, sy - 5, sz))
+    bpy.context.object.data.materials.append(mag)
+    for k in range(3):
+        box('station_tower', (4 - k, 7 + k * 5, 4 - k), (sx - 6 + k * 6, sy + 1.75 + (7 + k * 5) / 2, sz + 3 - k * 3), dark, 0.1)
+        box('station_win', (4.05 - k, 0.25, 4.05 - k), (sx - 6 + k * 6, sy + 4 + k * 4, sz + 3 - k * 3), amber, 0.0)
+    cyl('station_beam', 0.6, 40, (sx, sy - 31, sz), simple('lift_beam', (0.2, 0.9, 1.0), 0.0, 0.2, (0.2, 0.9, 1.0), 4, transmission=0.9), 16, axis='y', bevel=0.0)
+
+
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     B.CUTTERS = bpy.data.collections.new('COL_Booleans'); bpy.context.scene.collection.children.link(B.CUTTERS)
@@ -321,6 +396,13 @@ def build():
     glow = simple('glow_cyan', (0.2, 0.95, 1.0), 0.0, 0.3, (0.2, 0.95, 1.0), 6)
     lamp = simple('lamp', (1.0, 0.9, 0.7), 0.0, 0.3, (1.0, 0.85, 0.6), 20)
     hazard = hazard_m('hazard', (0.95, 0.65, 0.0), (0.03, 0.03, 0.035))
+    # neon: grundtonen i FLUX ZERO, även i dagsljus
+    mag = simple('neon_mag', (1.0, 0.1, 0.6), 0.0, 0.3, (1.0, 0.08, 0.55), 9)
+    cyan = simple('neon_cyan', (0.2, 0.95, 1.0), 0.0, 0.3, (0.15, 0.9, 1.0), 9)
+    amber = simple('neon_amber', (1.0, 0.55, 0.05), 0.0, 0.3, (1.0, 0.45, 0.04), 8)
+    dark = worn_paint('dark_metal', (0.05, 0.055, 0.065), (0.3, 0.3, 0.32), 0.32, 0.5, scratch=0.5)
+    holo = simple('holo', (0.1, 0.5, 0.8), 0.0, 0.05, (0.1, 0.75, 1.0), 3.0, transmission=0.9)
+    panel = simple('tech_panel', (0.08, 0.09, 0.1), 0.6, 0.35)
     import rock_v2
     rock = rock_v2.rock_mat2(); grass = grass_mat()
     trunk = simple('trunk', (0.2, 0.12, 0.07), 0.0, 0.9)
@@ -343,6 +425,9 @@ def build():
     # undersida: två lådbalkar
     for s in (-1, 1):
         box('girder', (3.2, 2.4, L), (s * 6.5, -DECK - 1.2, (Z0 + Z1) / 2), conc_dark, 0.08)
+        box('girder_neon', (0.1, 0.1, L), (s * 6.5 + s * 1.62, -DECK - 2.3, (Z0 + Z1) / 2), cyan, 0.0)
+    for s in (-1, 1):
+        box('deck_neon', (0.12, 0.12, L), (s * (W / 2 - 0.25), -DECK + 0.05, (Z0 + Z1) / 2), mag, 0.0)
     zb = Z0 - 3.75
     while zb > Z1:
         box('crossbeam', (10, 1.4, 0.6), (0, -DECK - 0.7, zb), conc_dark, 0.04)
@@ -356,6 +441,19 @@ def build():
         z -= 10
     for s in (-1, 1):
         box('edge_line', (0.4, 0.012, L), (s * (W / 2 - 1.6), 0.006, (Z0 + Z1) / 2), white, 0.0)
+        box('edge_neon', (0.12, 0.02, L), (s * (W / 2 - 1.1), 0.01, (Z0 + Z1) / 2), cyan, 0.0)
+    # boostplattor: mörk platta med glödande pilar (framåt = −z)
+    for (bx, bz) in ((-6.5, 20.0), (6.5, -55.0)):
+        box('boost_plate', (5.0, 0.04, 9.0), (bx, 0.02, bz), dark, 0.01)
+        for s in (-1, 1):
+            box('boost_rim', (0.12, 0.05, 9.0), (bx + s * 2.45, 0.03, bz), mag, 0.0)
+        for q in range(3):
+            cz = bz + 2.6 - q * 2.6
+            for s in (-1, 1):
+                # arm från ytterkant (bakåt) till spetsen (framåt), 0.5 bred i z
+                p0 = (bx + s * 1.9, cz + 1.0); p1 = (bx, cz - 0.6)
+                qd = [(p0[0], p0[1]), (p1[0], p1[1]), (p1[0], p1[1] + 0.55), (p0[0], p0[1] + 0.55)]
+                hexa('boost_chev', [(x, 0.03, z) for x, z in qd] + [(x, 0.06, z) for x, z in qd], mag, 0.0)
     # --- räcken: betongkant med varningsrand, stolpar, glas, orange överliggare, glödlist
     for s in (-1, 1):
         ex = s * (W / 2 - 0.4)
@@ -376,11 +474,16 @@ def build():
     while z > Z1 + 6:
         s = 1 if k % 2 == 0 else -1
         px = s * (W / 2 - 0.4)
-        cyl('lamp_pole', 0.16, 9.5, (px, 0.9 + 4.75, z), steel, 10, axis='y', bevel=0.01)
-        box('lamp_base', (0.6, 0.4, 0.6), (px, 1.1, z), steel, 0.03)
-        box('lamp_arm', (3.0, 0.16, 0.16), (px - s * 1.4, 10.3, z), steel, 0.02)
-        box('lamp_head', (1.2, 0.25, 0.5), (px - s * 2.8, 10.2, z), steel, 0.03)
-        box('lamp_light', (1.0, 0.03, 0.36), (px - s * 2.8, 10.06, z), lamp, 0.005)
+        # ljuspylon: smal sexkantig mast, glödringar, böjd arm med lång ljuslist
+        cyl('pylon', 0.22, 10.5, (px, 0.9 + 5.25, z), dark, 6, axis='y', bevel=0.02)
+        box('pylon_base', (0.8, 0.6, 0.8), (px, 1.2, z), dark, 0.05)
+        for yy in (3.0, 3.35, 7.5):
+            cyl('pylon_ring', 0.3, 0.12, (px, yy, z), mag if yy < 7 else cyan, 6, axis='y', bevel=0.0)
+        box('pylon_strip', (0.05, 8.5, 0.08), (px - s * 0.2, 6.0, z), cyan, 0.0)
+        box('pylon_arm', (4.2, 0.3, 0.3), (px - s * 2.0, 11.2, z), dark, 0.04)
+        box('pylon_arm2', (0.25, 1.2, 0.25), (px - s * 0.15, 10.7, z), dark, 0.03)
+        box('pylon_light', (3.8, 0.04, 0.14), (px - s * 2.1, 11.03, z), cyan, 0.0)
+        box('pylon_tip', (0.2, 0.2, 0.2), (px - s * 4.1, 11.2, z), mag, 0.0)
         k += 1; z -= 30
     z = Z0 - 5
     while z > Z1 + 2:
@@ -389,23 +492,34 @@ def build():
             for q in range(5):
                 box('drain_bar', (0.42, 0.035, 0.04), (s * (W / 2 - 1.05), 0.02, z - 0.4 + q * 0.2), steel, 0.0)
         z -= 12
-    # skyltportal över vägen med pilar
+    # neonportal över vägen: mörk ram med neonkanter och en svävande hologramskylt
     gz = -15.0
-    for s in (-1, 1):
-        box('gantry_leg', (0.5, 9.0, 0.5), (s * (W / 2 + 0.6), 4.5 + 0.9, gz), steel, 0.03)
-    for yy in (8.6, 9.8):
-        box('gantry_truss', (W + 1.6, 0.25, 0.25), (0, yy + 0.9, gz), steel, 0.02)
-    for q in range(14):
-        box('gantry_diag', (0.12, 1.3, 0.12), (-W / 2 + 0.5 + q * (W - 1) / 13, 10.1, gz), steel, 0.01)
-    box('sign_board', (9, 2.2, 0.2), (3.5, 8.4, gz + 0.3), simple('sign', (0.02, 0.05, 0.08), 0.2, 0.4), 0.04)
-    arrow = simple('sign_glow', (1.0, 0.55, 0.05), 0.0, 0.4, (1.0, 0.5, 0.05), 8)
+    for sd in (-1, 1):
+        lx = sd * (W / 2 + 0.9)
+        box('arch_leg', (1.0, 11.0, 1.2), (lx, 5.5 + 0.9, gz), dark, 0.08)
+        box('arch_leg_neon', (0.08, 10.0, 0.08), (lx - sd * 0.52, 6.2, gz + 0.62), mag, 0.0)
+        box('arch_leg_neon', (0.08, 10.0, 0.08), (lx - sd * 0.52, 6.2, gz - 0.62), mag, 0.0)
+        box('arch_foot', (1.8, 0.8, 2.0), (lx, 1.3, gz), dark, 0.08)
+    box('arch_top', (W + 3.0, 1.0, 1.2), (0, 12.4, gz), dark, 0.08)
+    box('arch_top_neon', (W + 0.8, 0.08, 0.08), (0, 11.88, gz + 0.62), cyan, 0.0)
+    box('arch_top_neon', (W + 0.8, 0.08, 0.08), (0, 11.88, gz - 0.62), cyan, 0.0)
+    for q in range(9):
+        box('arch_light', (1.2, 0.05, 0.5), (-W / 2 + 2 + q * (W - 4) / 8, 11.88, gz), cyan, 0.0)
+    # hologram: tunn glasplatta med glödram, pilar och text, hänger i två strålar
+    hz = gz + 0.1
+    box('holo_panel', (10.0, 2.6, 0.04), (0, 8.6, hz), holo, 0.0)
+    for (w_, h_, x_, y_) in ((10.2, 0.08, 0, 9.94), (10.2, 0.08, 0, 7.26), (0.08, 2.7, -5.06, 8.6), (0.08, 2.7, 5.06, 8.6)):
+        box('holo_frame', (w_, h_, 0.06), (x_, y_, hz), cyan, 0.0)
+    for sd in (-1, 1):
+        box('holo_beam', (0.04, 1.9, 0.04), (sd * 4.0, 10.9, hz), cyan, 0.0)
     for q in range(3):
-        ax = 0.8 + q * 1.6
-        hexa('chevron', [(ax, 7.6, gz + 0.43), (ax + 0.35, 7.6, gz + 0.43), (ax + 1.05, 8.4, gz + 0.43), (ax + 0.7, 8.4, gz + 0.43),
-                         (ax, 7.6, gz + 0.44), (ax + 0.35, 7.6, gz + 0.44), (ax + 1.05, 8.4, gz + 0.44), (ax + 0.7, 8.4, gz + 0.44)], arrow, 0.0)
-        hexa('chevron', [(ax + 0.7, 8.4, gz + 0.43), (ax + 1.05, 8.4, gz + 0.43), (ax + 0.35, 9.2, gz + 0.43), (ax, 9.2, gz + 0.43),
-                         (ax + 0.7, 8.4, gz + 0.44), (ax + 1.05, 8.4, gz + 0.44), (ax + 0.35, 9.2, gz + 0.44), (ax, 9.2, gz + 0.44)], arrow, 0.0)
-    tx = B.text('TUNNEL', (5.9, 8.4, gz + 0.45), (math.radians(90), 0, math.radians(180)), 0.8, simple('sign_w', (0.9, 0.9, 0.88), 0.0, 0.4, (0.9, 0.9, 0.88), 1.5))
+        ax = -4.4 + q * 1.3; zz = hz + 0.04
+        hexa('chevron', [(ax, 7.8, zz), (ax + 0.3, 7.8, zz), (ax + 0.9, 8.6, zz), (ax + 0.6, 8.6, zz),
+                         (ax, 7.8, zz + 0.01), (ax + 0.3, 7.8, zz + 0.01), (ax + 0.9, 8.6, zz + 0.01), (ax + 0.6, 8.6, zz + 0.01)], amber, 0.0)
+        hexa('chevron', [(ax + 0.6, 8.6, zz), (ax + 0.9, 8.6, zz), (ax + 0.3, 9.4, zz), (ax, 9.4, zz),
+                         (ax + 0.6, 8.6, zz + 0.01), (ax + 0.9, 8.6, zz + 0.01), (ax + 0.3, 9.4, zz + 0.01), (ax, 9.4, zz + 0.01)], amber, 0.0)
+    B.text('SECTOR 7', (1.6, 8.95, hz + 0.05), (math.radians(90), 0, 0), 0.85, cyan)
+    B.text('TUNNEL  300 M', (1.6, 8.0, hz + 0.05), (math.radians(90), 0, 0), 0.5, mag)
     # --- pelare: avsmalnande betong med topplatta och lager
     for zp in (30.0, -40.0):
         h = -DECK - 2.4 - SEA
@@ -427,14 +541,28 @@ def build():
         cyl('drain_pipe', 0.18, h - 2, (2.1, SEA + h / 2 + 1, zp + 1.4), rust, 10, axis='y', bevel=0.01)
         for s in (-1, 1):
             box('cap_plate', (1.6, 0.9, 0.06), (s * 4.5, -DECK - 2.4 - 0.8, zp + 2.13), steel, 0.01)
+            box('bearing_glow', (1.25, 0.08, 1.25), (s * 6.5, -DECK - 2.4 + 0.05, zp), mag, 0.0)
+        box('cap_neon', (17.1, 0.1, 0.1), (0, -DECK - 2.4 - 1.55, zp + 2.12), cyan, 0.0)
+        for yk in (SEA + 9.0, SEA + 9.6):
+            tt = (yk - SEA) / h
+            bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=3.2 * (1 - 0.22 * tt) + 0.06, depth=0.18, location=G(0, yk, zp))
+            rg = bpy.context.object; rg.scale = (1.0, 0.6, 1.0); rg.data.materials.append(cyan if yk < SEA + 9.3 else mag)
+        yk = SEA + 16.0; tt = (yk - SEA) / h; fz = 3.2 * 0.6 * (1 - 0.22 * tt)
+        box('pillar_panel', (2.2, 3.2, 0.15), (-0.6, yk, zp + fz + 0.02), panel, 0.03)
+        for q in range(4):
+            box('panel_led', (0.25, 0.08, 0.04), (-1.3 + q * 0.4, yk + 1.2, zp + fz + 0.11), cyan if q % 2 else amber, 0.0)
+        box('panel_slot', (1.6, 0.06, 0.04), (-0.6, yk - 0.4, zp + fz + 0.11), mag, 0.0)
     # --- hav
     bpy.ops.mesh.primitive_plane_add(size=1200, location=G(0, SEA, -200))
     bpy.context.object.data.materials.append(sea_mat())
     # --- klippöar med skikt, gräslock och tallar
+    stacks = []
     for (cx, cz, br, tr, top, seed) in ((-42, -30, 16, 11, 24, 1), (55, 10, 12, 8, 12, 2), (-75, 40, 22, 15, 34, 3), (80, -90, 20, 13, 30, 4)):
         st = rock_v2.sea_stack('stack', br, tr, SEA - 3, SEA + top + 26, (cx, cz), rock, seed)
         rock_v2.plant_top(st, int(tr * 0.6), trunk, leaves, seed * 11, tr)
         foam_ring('foam', (cx, cz), br * 0.75, br * 1.55, SEA + 0.05, foam)
+        stacks.append(st)
+    tech_background(stacks, dark, mag, cyan, amber, panel)
     # --- klippvägg med tunnelmynning vid vägens slut
     wall_z = Z1 + 2
     cliff = rock_v2.sea_stack('cliff', 66, 52, SEA - 3, 34, (0, wall_z - 62), rock, 7, layer=6.5, ratio=0.12, rings=110, seg=220)
@@ -457,10 +585,12 @@ def build():
     for s_ in (-1, 1):
         box('tunnel_wall', (0.8, 11, TD), (s_ * (W / 2 + 0.4), 5.0, tz), conc, 0.05)
         box('tunnel_wall_band', (0.05, 1.2, TD), (s_ * (W / 2 - 0.03), 1.4, tz), orange, 0.0)
+        box('tunnel_band_c', (0.06, 0.15, TD), (s_ * (W / 2 - 0.04), 2.3, tz), cyan, 0.0)
+        box('tunnel_band_top', (0.3, 0.12, TD), (s_ * (W / 2 - 0.6), 10.45, tz), cyan, 0.0)
         z = wall_z - 6
         while z > wall_z - 4 - TD + 2:
-            box('tunnel_lamp', (0.25, 0.25, 2.2), (s_ * (W / 2 - 0.6), 9.2, z), lamp, 0.02)
-            z -= 6
+            box('tunnel_rib', (0.06, 8.0, 0.25), (s_ * (W / 2 - 0.04), 6.4, z), mag, 0.0)
+            z -= 8
     box('tunnel_ceiling', (W + 1.6, 0.8, TD), (0, 10.9, tz), conc_dark, 0.05)
     box('tunnel_road', (W, 0.3, TD), (0, -0.15, tz), asph, 0.0)
     z = wall_z - 6
@@ -470,8 +600,14 @@ def build():
     box('tunnel_end', (W + 2, 12, 0.2), (0, 5, wall_z - 79.0), simple('tunnel_dark', (0.0, 0.0, 0.0), 0.0, 1.0), 0.0)
     box('portal_beam', (W + 6, 1.2, 0.6), (0, 11.5, wall_z + 0.3), orange, 0.08)
     box('portal_hazard', (W + 5, 0.9, 0.02), (0, 11.5, wall_z + 0.61), hazard, 0.0)
+    # neonram runt mynningen
+    for s_ in (-1, 1):
+        box('portal_neon', (0.15, 10.6, 0.15), (s_ * (W / 2 + 0.05), 5.3, wall_z + 0.05), mag, 0.0)
+        box('portal_neon2', (0.1, 13.0, 0.1), (s_ * (W / 2 + 3.05), 6.5, wall_z + 0.05), cyan, 0.0)
+    box('portal_neon', (W + 0.3, 0.15, 0.15), (0, 10.55, wall_z + 0.05), mag, 0.0)
+    box('portal_neon2', (W + 6, 0.1, 0.1), (0, 12.15, wall_z + 0.65), cyan, 0.0)
     for k in range(12):
-        box('tunnel_lamp', (1.0, 0.15, 0.4), (-W / 2 + 1.2 + k * (W - 2.4) / 11, 10.2, wall_z + 0.2), lamp, 0.02)
+        box('tunnel_lamp', (1.0, 0.15, 0.4), (-W / 2 + 1.2 + k * (W - 2.4) / 11, 10.2, wall_z + 0.2), cyan, 0.02)
     for ob in bpy.context.scene.objects:
         if ob.type == 'MESH':
             d = ob.dimensions
@@ -519,12 +655,13 @@ VIEWS = {
     'pillar': ((-26, -14, 10), (0, -16, -10), 28),        # under bron, pelare och havet
     'rail': ((-9, 3.2, -60), (-12.6, 1.2, -75), 35),      # räcket på nära håll
     'portal': ((6, 5, -60), (0, 6, -108), 35),           # tunnelmynningen
+    'arch': ((-7, 3.5, 8), (1, 8.5, -15), 30),           # neonportalen och hologramskylten
 }
 
 if __name__ == '__main__':
     argv = sys.argv[1:]
     build()
     if len(argv) > 1 and argv[1] == 'quick':
-        daylight(argv[0], 16, (800, 450), {k: VIEWS[k] for k in ('chase', 'overview')})
+        daylight(argv[0], 16, (800, 450), {k: VIEWS[k] for k in (argv[2:] or ['chase', 'overview'])})
     else:
         daylight(argv[0], 64, views=VIEWS)
