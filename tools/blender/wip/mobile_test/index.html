@@ -18,7 +18,9 @@ r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(r.domElement);
 const scene = new THREE.Scene();
 const cam = new THREE.PerspectiveCamera(39.6, innerWidth / innerHeight, 0.5, 3000);
-cam.position.set(3, 6, 58); cam.lookAt(0, 2, 0);
+const CAMS = { chase: [[3, 6, 58], [0, 2, 0], 39.6], ships: [[-1.5, 4.6, 40], [0.5, 1.4, 12], 33.4], front: [[7, 2.4, -5], [-0.5, 1.5, 12], 33.4] };
+const cv = CAMS[P.get('cam') || 'chase']; cam.fov = cv[2]; cam.updateProjectionMatrix();
+cam.position.set(...cv[0]); cam.lookAt(...cv[1]);
 const t0 = performance.now();
 const hdr = await new RGBELoader().loadAsync(P.get('sky') || 'sky_1k.hdr');
 hdr.mapping = THREE.EquirectangularReflectionMapping;
@@ -40,6 +42,16 @@ g.scene.traverse(o => {
   if (wet && /asphalt|concrete|dark_metal|steel/.test(m.name)) { m.roughness *= (1 - 0.72 * wet); m.color.multiplyScalar(1 - 0.35 * wet); m.envMapIntensity = 1; }
 });
 scene.add(g.scene);
+// skeppen: MAMMOTH och LANS på bron (svävhöjd 1.1, lätt nosning nedåt)
+for (const [f, x, z, yaw] of [['mammoth.glb', -5, 20, 0], ['lans2.glb', 5, 8, 4]]) {
+  if (P.get('noships')) break;
+  const s = (await new GLTFLoader().loadAsync(f)).scene;
+  s.position.set(x, 1.1, z); s.rotation.set(THREE.MathUtils.degToRad(-3), THREE.MathUtils.degToRad(yaw), 0, 'YXZ');
+  s.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; const m = o.material;
+    m.emissiveIntensity *= +(P.get('emk') || 0.85); if (m.emissiveIntensity > 0.5) { o.layers.enable(1); o.castShadow = false; }
+    if (m.map) m.map.anisotropy = 8; });
+  scene.add(s);
+}
 if (P.get('sky')) { sun.intensity = 0.25; }
 // Vattenpölar: speglar bara neon (lager 1) i låg upplösning, additivt ovanpå vägen
 const BLACK = new THREE.Color(0);

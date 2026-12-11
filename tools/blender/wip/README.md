@@ -35,3 +35,8 @@ Regnhimmel: Poly Haven `overcast_soil_puresky_4k.hdr` med `FZ_HDRI_K=0.35 FZ_EXP
 `mobile_test/index.html` visar GLB:n i three.js (spelets motor) med HDRI, bloom och – med `?wet=1` –
 neonspegling i vattenpölar (Reflector i 1/3 upplösning som bara ritar neonlagret). Kräver en symlänk
 `three` → node_modules/three, sky_1k.hdr/overcast_1k.hdr från Poly Haven och en lokal webbserver.
+
+## Skepp till mobil
+`python3 export_ship_mobile.py ship.blend ut.glb 1024` bakar skrovet till ett atlas (färg med AO, ORM: råhet/metall)
+och behåller glöd/glas som egna material. MAMMOTH ≈ 21k trianglar / 1,4 MB, LANS ≈ 9k / 0,9 MB.
+Klipporna i `export_mobile.py` får nu inbakad AO.

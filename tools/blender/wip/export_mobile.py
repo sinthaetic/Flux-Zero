@@ -149,6 +149,14 @@ def bake_rocks(rocks):
         node = mat.node_tree.nodes.new('ShaderNodeTexImage'); node.image = im
         mat.node_tree.nodes.active = node
         bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, margin=4, use_clear=True)
+        # skuggning i skrevor och under överhäng (AO) bakas in i färgen
+        ao = bpy.data.images.new(f'rock_ao_{i}', BAKE, BAKE); node.image = ao
+        sc.cycles.samples = 24
+        bpy.ops.object.bake(type='AO', margin=4, use_clear=True)
+        sc.cycles.samples = 1
+        c = np.array(im.pixels[:], dtype=np.float32).reshape(-1, 4); a = np.array(ao.pixels[:], dtype=np.float32).reshape(-1, 4)[:, :1]
+        c[:, :3] *= 0.3 + 0.7 * a
+        im.pixels = c.ravel()
         path = os.path.join(os.path.dirname(os.path.abspath(OUT)), f'rock_{i}.jpg')
         im.filepath_raw = path; im.file_format = 'JPEG'; im.save()
         mat.node_tree.nodes.remove(node)
