@@ -80,7 +80,7 @@ class MotionBlurPass extends Pass {
   scene.add(sun, sun.target);
   const BLACK = new THREE.Color(0);
 
-  const S = { wet: false, follow: true, q: 'high', shadows: true, bloom: true, paused: false, slow: false, blur: true };
+  const S = { wet: false, follow: true, q: 'high', shadows: true, bloom: true, paused: false, slow: false, blur: true, empty: false };
   const roadMats = []; const ships = []; let skyDry, skyWet, refl, comp, bloomPass, blurPass;
   const maskRT = new THREE.WebGLRenderTarget(16, 16); const WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const prevVP = new THREE.Matrix4(), curVP = new THREE.Matrix4(), prevCamPos = new THREE.Vector3();
@@ -241,6 +241,7 @@ class MotionBlurPass extends Pass {
     if (S.paused) { last = prevT = now; return; }
     simT += Math.min(0.05, Math.max(0, (now - prevT) / 1000)) * (S.slow ? 0.5 : 1); prevT = now;
     place(simT);
+    if (S.empty) { r.setRenderTarget(null); r.setClearColor(0x102030); r.clear(); stats(now); $('sub').textContent = 'tomt test: ingenting ritas'; return; }   // tomt test: rita ingenting
     r.info.reset();
     cam.updateMatrixWorld(); curVP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     if (cam.position.distanceTo(prevCamPos) > 10) prevVP.copy(curVP);   // nytt varv / kamerabyte: ingen oskärpa
@@ -318,6 +319,7 @@ class MotionBlurPass extends Pass {
     capArm = true; $('cap').setAttribute('aria-pressed', 'true');
     const h = document.createElement('div'); h.id = 'caphint'; h.textContent = 'Tryck där det flimrar'; document.body.appendChild(h);
   });
+  $('em').addEventListener('click', () => { S.empty = !S.empty; $('em').setAttribute('aria-pressed', S.empty); });
   $('mb').addEventListener('click', () => { S.blur = !S.blur; $('mb').setAttribute('aria-pressed', S.blur); });
   $('sp').addEventListener('click', () => { S.slow = !S.slow; $('sp').setAttribute('aria-pressed', S.slow); $('sp').textContent = 'Fart: ' + (S.slow ? 'halv' : 'full'); });
   $('bl').addEventListener('click', () => { S.bloom = !S.bloom; $('bl').setAttribute('aria-pressed', S.bloom); });
