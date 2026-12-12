@@ -1,3 +1,284 @@
+diff --git a/src/game/game.ts b/src/game/game.ts
+index 411ad68..168dc08 100644
+--- a/src/game/game.ts
++++ b/src/game/game.ts
+@@ -18,6 +18,7 @@ import { Weather, type WeatherMode } from './weather';
+ import { load, save } from '../storage';
+ import { Streaks } from './fx';
+ import { Post } from './post';
++import { PREVIEW, loadPreviewSky, neonEdges, type PreviewSky } from './preview';
+ 
+ export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
+ export type Quality = 'auto' | 'high' | 'low';
+@@ -91,6 +92,11 @@ export class Game {
+   weather!: Weather;
+   private ambient: Ambient | null = null;
+   private fogTmp = new THREE.Color();
++  /** Grundvärden för dimma/ljus (från temat, eller förhandsversionens himmel). */
++  private base = { fog: new THREE.Color(), near: 100, far: 1000, hemiI: 1, sunI: 1, bgI: 1 };
++  private pvSky: PreviewSky | null = null;
++  private pvOn = false;
++  private pvDir = new THREE.Vector3();
+   private underK = 0;
+   private underCol = new THREE.Color(0x06607a);
+   private gloomCol = new THREE.Color(0x2c3442);
+@@ -166,6 +172,21 @@ export class Game {
+     this.weather.mode = load<WeatherMode>('weather', 'auto');
+     this.scene.add(this.weather.spray);
+     this.applyTheme();
++    if (PREVIEW) {
++      this.renderer.shadowMap.enabled = true;
++      this.renderer.shadowMap.type = THREE.PCFShadowMap;
++      const sc = this.sunLight.shadow;
++      sc.mapSize.set(2048, 2048);
++      sc.camera.left = -38; sc.camera.right = 38; sc.camera.top = 38; sc.camera.bottom = -38;
++      sc.camera.near = 1; sc.camera.far = 420;
++      sc.bias = -0.0004;
++      sc.normalBias = 0.06;
++      this.scene.add(this.sunLight.target);
++      loadPreviewSky(this.renderer).then((s) => {
++        this.pvSky = s;
++        this.applyPreview();
++      });
++    }
+ 
+     this.scene.add(this.ship.group);
+     this.scene.add(this.ship.underglow);
+@@ -197,6 +218,11 @@ export class Game {
+     this.sunLight.intensity = th.sunI;
+     this.sunLight.position.set(...th.sunPos);
+     this.post.setDay(!isNight(this.track.def.theme));
++    this.base.fog.setHex(th.fog);
++    this.base.near = th.near;
++    this.base.far = th.far;
++    this.base.hemiI = th.hemiI;
++    this.base.sunI = th.sunI;
+     {
+       const th2 = this.track.def.theme;
+       const dayLike = th2 === 'day' || th2 === 'dusk';
+@@ -213,6 +239,51 @@ export class Game {
+     if (this.ambient) this.scene.remove(this.ambient.group);
+     this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
+     this.scene.add(this.ambient.group);
++    this.applyPreview();
++  }
++
++  /** Förhandsversion: riktig himmel, sol med skuggor, dis och neon på Sun Coast. */
++  private applyPreview(): void {
++    const sky = this.pvSky;
++    this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
++    this.sunLight.castShadow = this.pvOn;
++    if (!this.pvOn || !sky) return;
++    const K = 0.95;
++    this.base.bgI = K;
++    this.scene.background = sky.bg;
++    this.scene.backgroundIntensity = K;
++    this.base.fog.copy(sky.horizon).multiplyScalar(K * 1.05);
++    this.base.near = 30;
++    this.base.far = 1450;
++    const fog = this.scene.fog as THREE.Fog;
++    fog.color.copy(this.base.fog);
++    fog.near = this.base.near;
++    fog.far = this.base.far;
++    this.hemi.color.copy(sky.horizon).multiplyScalar(1.3);
++    this.hemi.groundColor.setHex(0x6a5a48);
++    this.base.hemiI = this.hemi.intensity = 0.85;
++    this.sunLight.color.setHex(0xffe0b8);
++    this.base.sunI = this.sunLight.intensity = 3.4;
++    this.pvDir.copy(sky.sunDir);
++    this.post.sunDir = sky.sunDir.clone();
++    this.post.sunStrength = 0.8;
++    this.post.setSunColor(0xffe6c0);
++    setShipEnv(sky.env);
++    this.world.setEnv(sky.env);
++    this.world.previewLook(sky.horizon, sky.sunDir);
++    if (!this.world.group.userData.neon) {
++      this.world.group.userData.neon = true;
++      for (const t of [this.track, ...this.track.forks.map((fk) => fk.track)]) this.world.group.add(neonEdges(t, [0x19e6ff, 0xff2bd6]));
++    }
++    for (const sh of this.allShips()) sh.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
++  }
++
++  /** Skuggkameran följer spelarens skepp. */
++  private previewFollow(): void {
++    if (!this.pvOn) return;
++    const p = this.ship.group.position;
++    this.sunLight.target.position.copy(p);
++    this.sunLight.position.copy(p).addScaledVector(this.pvDir, 200);
+   }
+ 
+   private makeItems(): void {
+@@ -351,6 +422,7 @@ export class Game {
+     else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
+     cam.updateProjectionMatrix();
+     this.world.update(dt, cam.position);
++    this.previewFollow();
+     this.post.render(this.scene, cam, 0);
+     this.onFrame(dt);
+   }
+@@ -784,6 +856,7 @@ export class Game {
+     this.world.update(dt, this.cam.camera.position);
+     this.updateWeather(dt);
+     this.ambient?.update(dt);
++    this.previewFollow();
+     this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
+     this.post.render(this.scene, this.cam.camera, this.ship.boostK);
+     this.onFrame(dt);
+@@ -797,23 +870,23 @@ export class Game {
+     const ships = this.allShips();
+     for (const sh of ships) sh.wet = w.wet;
+     w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
+-    const th = THEMES[this.track.def.theme];
+-    const v = w.visible;
++        const v = w.visible;
+     const fog = this.scene.fog as THREE.Fog;
+-    this.fogTmp.setHex(th.fog).lerp(this.gloomCol, v * (isNight(this.track.def.theme) ? 0.45 : 0.6));
++    this.fogTmp.copy(this.base.fog).lerp(this.gloomCol, v * (isNight(this.track.def.theme) ? 0.45 : 0.6));
+     // under vattenytan: tät turkos dimma
+     const wy = this.world.waterY;
+     const uw = wy === null ? 0 : Math.min(1, Math.max(0, (wy - this.cam.camera.position.y) / 3 + 0.5));
+     this.underK += (uw - this.underK) * Math.min(1, dt * 8);
+     if (this.underK > 0.001) this.fogTmp.lerp(this.underCol, this.underK);
+     fog.color.copy(this.fogTmp);
+-    fog.near = th.near * (1 - 0.45 * v) * (1 - 0.95 * this.underK);
+-    fog.far = th.far * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
++    fog.near = this.base.near * (1 - 0.45 * v) * (1 - 0.95 * this.underK);
++    fog.far = this.base.far * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
+     this.post.underwater = this.underK;
+-    (this.scene.background as THREE.Color).copy(this.fogTmp);
++    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
++    else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
+     this.renderer.setClearColor(this.fogTmp);
+-    this.hemi.intensity = th.hemiI * (1 - 0.3 * v) + w.flash * 2.2;
+-    this.sunLight.intensity = th.sunI * (1 - 0.55 * v);
++    this.hemi.intensity = this.base.hemiI * (1 - 0.3 * v) + w.flash * 2.2;
++    this.sunLight.intensity = this.base.sunI * (1 - 0.55 * v);
+     this.world.setWet(w.wet);
+     this.world.setOvercast(v);
+     this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
+diff --git a/src/game/preview.ts b/src/game/preview.ts
+new file mode 100644
+index 0000000..44ea431
+--- /dev/null
++++ b/src/game/preview.ts
+@@ -0,0 +1,117 @@
++import * as THREE from 'three';
++import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
++import type { Track } from './track';
++
++/** Förhandsversion (Blender-skepp + nytt ljus på Sun Coast). Påverkar inte vanliga bygget. */
++export const PREVIEW = !!import.meta.env.VITE_SHIP_PREVIEW;
++
++export interface PreviewSky {
++  bg: THREE.DataTexture;
++  env: THREE.Texture;
++  sunDir: THREE.Vector3;
++  horizon: THREE.Color;
++}
++
++let skyP: Promise<PreviewSky | null> | null = null;
++
++/** Riktig molnhimmel (Poly Haven, CC0) som bakgrund och reflektionsmiljö. Solens topp klipps så bloom inte exploderar. */
++export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSky | null> {
++  if (skyP) return skyP;
++  skyP = (async () => {
++    try {
++      const res = await fetch(`${import.meta.env.BASE_URL}models/sky_1k.hdr.json`);
++      const b64 = ((await res.json()) as { hdr: string }).hdr;
++      const bin = atob(b64);
++      const buf = new Uint8Array(bin.length);
++      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
++      const loader = new HDRLoader().setDataType(THREE.FloatType);
++      const d = loader.parse(buf.buffer);
++      const w = d.width!, h = d.height!;
++      const px = d.data as Float32Array;
++      // hitta solen (ljusaste pixeln) och klipp den
++      let best = 0, bi = 0;
++      for (let i = 0; i < w * h; i++) {
++        const l = px[i * 4] * 0.2126 + px[i * 4 + 1] * 0.7152 + px[i * 4 + 2] * 0.0722;
++        if (l > best) { best = l; bi = i; }
++      }
++      const CAP = 6;
++      for (let i = 0; i < w * h * 4; i += 4) {
++        const m = Math.max(px[i], px[i + 1], px[i + 2]);
++        if (m > CAP) { const k = CAP / m; px[i] *= k; px[i + 1] *= k; px[i + 2] *= k; }
++      }
++      // rad 0 i datan = bildens överkant
++      const x = bi % w, y = Math.floor(bi / w);
++      const u = x / w, v = y / h;
++      const el = (0.5 - v) * Math.PI;
++      const az = (u - 0.5) * Math.PI * 2;
++      // three.js ekvirektangulär: u = atan2(d.z, d.x)/2π + 0.5
++      const sunDir = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize();
++      // horisontfärg (medel av ett band strax ovanför horisonten) → disets färg
++      const horizon = new THREE.Color(0, 0, 0);
++      let cnt = 0;
++      for (let yy = Math.floor(h * 0.47); yy < Math.floor(h * 0.5); yy++) {
++        for (let xx = 0; xx < w; xx += 2) {
++          const i = (yy * w + xx) * 4;
++          horizon.r += px[i]; horizon.g += px[i + 1]; horizon.b += px[i + 2];
++          cnt++;
++        }
++      }
++      horizon.multiplyScalar(1 / cnt);
++      const bg = new THREE.DataTexture(px, w, h, THREE.RGBAFormat, THREE.FloatType);
++      bg.colorSpace = THREE.LinearSRGBColorSpace;
++      bg.mapping = THREE.EquirectangularReflectionMapping;
++      bg.minFilter = THREE.LinearFilter;
++      bg.magFilter = THREE.LinearFilter;
++      bg.generateMipmaps = false;
++      bg.flipY = true;
++      bg.needsUpdate = true;
++      const pm = new THREE.PMREMGenerator(renderer);
++      const env = pm.fromEquirectangular(bg).texture;
++      pm.dispose();
++      return { bg, env, sunDir, horizon };
++    } catch (e) {
++      console.warn('preview sky', e);
++      return null;
++    }
++  })();
++  return skyP;
++}
++
++/** Neonlister längs vägkanterna (cyberpunkprägel även i dagsljus). */
++export function neonEdges(track: Track, colors: [number, number]): THREE.Group {
++  const g = new THREE.Group();
++  const W = 0.5;
++  for (const [side, col] of [[-1, colors[0]], [1, colors[1]]] as const) {
++    const pos: number[] = [];
++    const idx: number[] = [];
++    const n = track.n;
++    const SEG = track.open ? n - 1 : n;
++    const inGap = (i: number) => track.gaps.some((gp) => i * track.ds >= gp.s0 && i * track.ds < gp.s1);
++    const inHole = (i: number) => track.holes.some((hl) => hl.side === side && i * track.ds >= hl.s0 && i * track.ds < hl.s1);
++    for (let i = 0; i <= SEG; i++) {
++      const k = i % n;
++      const p = k * 3;
++      const hw = track.half[k] - 0.7;
++      const ux = track.up[p], uy = track.up[p + 1], uz = track.up[p + 2];
++      const rx = track.right[p], ry = track.right[p + 1], rz = track.right[p + 2];
++      for (const o of [hw - W / 2, hw + W / 2]) {
++        const s = side * o;
++        pos.push(track.pos[p] + rx * s + ux * 0.08, track.pos[p + 1] + ry * s + uy * 0.08, track.pos[p + 2] + rz * s + uz * 0.08);
++      }
++      if (i < SEG && !inGap(i) && !inHole(i)) {
++        const a = i * 2;
++        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
++      }
++    }
++    const geo = new THREE.BufferGeometry();
++    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
++    geo.setIndex(idx);
++    const m = new THREE.Mesh(
++      geo,
++      new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(2.6), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: false }),
++    );
++    m.frustumCulled = false;
++    g.add(m);
++  }
++  return g;
++}
 diff --git a/src/game/shipmodels.ts b/src/game/shipmodels.ts
 index d7f260d..62a5c8e 100644
 --- a/src/game/shipmodels.ts
@@ -124,6 +405,46 @@ index d7f260d..62a5c8e 100644
    const group = new THREE.Group();
    // Slå ihop alla delar per material → några få ritanrop per skepp (viktigt med 8 skepp på mobil)
    const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+diff --git a/src/game/world.ts b/src/game/world.ts
+index 21e262f..aa6e72b 100644
+--- a/src/game/world.ts
++++ b/src/game/world.ts
+@@ -558,6 +558,35 @@ export class World {
+     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
+   }
+ 
++  /** Förhandsversion: dölj den målade himlen (HDR-himlen tar över), disa bergen mot horisonten och slå på skuggor. */
++  previewLook(horizon: THREE.Color, _sun: THREE.Vector3): void {
++    if (this.group.userData.pvLook) return;
++    this.group.userData.pvLook = true;
++    if (this.sky) this.sky.visible = false;
++    for (const o of this.skyFollow) {
++      if ((o as THREE.Sprite).isSprite) { o.visible = false; continue; }
++      const m = o as THREE.Mesh;
++      const c = m.geometry?.getAttribute('color') as THREE.BufferAttribute | undefined;
++      if (c) {
++        for (let i = 0; i < c.count; i++) {
++          c.setXYZ(i, c.getX(i) * 0.45 + horizon.r * 0.55, c.getY(i) * 0.45 + horizon.g * 0.55, c.getZ(i) * 0.45 + horizon.b * 0.55);
++        }
++        c.needsUpdate = true;
++      }
++    }
++    this.group.traverse((o) => {
++      const m = o as THREE.Mesh;
++      if (!m.isMesh || this.skyFollow.includes(m)) return;
++      const mat = m.material as THREE.Material;
++      if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) m.receiveShadow = true;
++      if ((m as THREE.InstancedMesh).isInstancedMesh && (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) m.castShadow = true;
++      // klippor: lite dämpade i det starkare solljuset
++      if ((mat as THREE.MeshLambertMaterial).isMeshLambertMaterial && (mat as THREE.MeshLambertMaterial).vertexColors) (mat as THREE.MeshLambertMaterial).color.setScalar(0.74);
++    });
++    // havet: djupare blått som passar himlen
++    if (this.sea) (this.sea.material as THREE.MeshBasicMaterial).color.setRGB(0.62, 0.74, 0.82);
++  }
++
+   /** Miljöreflektioner för vägen och barriärerna. */
+   setEnv(tex: THREE.Texture): void {
+     for (const m of this.pbr) {
 diff --git a/src/strings.ts b/src/strings.ts
 index 813a976..8cc71ba 100644
 --- a/src/strings.ts
