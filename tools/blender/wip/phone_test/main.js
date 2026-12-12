@@ -74,13 +74,13 @@ class MotionBlurPass extends Pass {
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(55, 1, 1.0, 3000);
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
-  sun.position.set(-40, 60, -60); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+  sun.position.set(-40, 60, -60); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
   Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 1, far: 300 });
   scene.add(sun, sun.target);
   const BLACK = new THREE.Color(0);
 
-  const S = { wet: false, follow: true, q: 'high', shadows: true, bloom: true, paused: false, slow: false, blur: true, empty: false };
+  const S = { wet: false, follow: true, q: 'high', shadows: true, bloom: true, paused: false, slow: false, blur: false, empty: false };
   const roadMats = []; const ships = []; let skyDry, skyWet, refl, comp, bloomPass, blurPass;
   const maskRT = new THREE.WebGLRenderTarget(16, 16); const WHITE = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const prevVP = new THREE.Matrix4(), curVP = new THREE.Matrix4(), prevCamPos = new THREE.Vector3();
@@ -92,7 +92,7 @@ class MotionBlurPass extends Pass {
     cam.fov = cam.aspect < 1 ? 70 : 52; cam.updateProjectionMatrix();
     if (comp) { comp.setPixelRatio(dpr); comp.setSize(innerWidth, innerHeight); maskRT.setSize(Math.round(innerWidth * dpr / 2), Math.round(innerHeight * dpr / 2));
       // glöden räknas i full upplösning (standard är halv): tunna neonrör blinkar annars när de rör sig
-      if (S.q !== 'low') bloomPass.setSize(innerWidth * dpr * 2, innerHeight * dpr * 2); }
+ }
     if (refl) { const k = S.q === 'low' ? 1.5 : 1; refl.getRenderTarget().setSize(Math.round(innerWidth * dpr / k), Math.round(innerHeight * dpr / k)); }
   }
 
@@ -310,7 +310,7 @@ class MotionBlurPass extends Pass {
   $('q').addEventListener('click', () => {
     S.q = S.q === 'high' ? 'mid' : S.q === 'mid' ? 'low' : 'high';
     $('q').textContent = 'Kvalitet: ' + ({ high: 'hög', mid: 'mellan', low: 'låg' })[S.q];
-    sun.shadow.mapSize.setScalar(S.q === 'high' ? 4096 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null;
+    sun.shadow.mapSize.setScalar(S.q === 'low' ? 1024 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null;
     size();
   });
   $('sh').addEventListener('click', () => { S.shadows = !S.shadows; r.shadowMap.enabled = S.shadows; sun.castShadow = S.shadows;
