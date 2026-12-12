@@ -1,0 +1,148 @@
+diff --git a/src/game/shipmodels.ts b/src/game/shipmodels.ts
+index d7f260d..62a5c8e 100644
+--- a/src/game/shipmodels.ts
++++ b/src/game/shipmodels.ts
+@@ -319,7 +319,55 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
+ /** Modeller byggda i Blender (tools/blender) som ersätter de kodade skeppen när de laddats. */
+ const GLB_IDS: ShipId[] = []; // Blender-modeller avstängda tills en design godkänts
+ const glbScenes = new Map<string, THREE.Object3D>();
++/** FÖRHANDSVERSION: Blender-skepp med bakade texturer (färg+AO, råhet, metall) som visas som de är. */
++const BAKED: Partial<Record<ShipId, string>> = import.meta.env.VITE_SHIP_PREVIEW ? { vektor: 'lans2', mammoth: 'mammoth' } : {};
++const baked = new Map<string, THREE.Object3D>();
++/** glTF-JSON med inbäddad buffert → GLB i minnet (artefaktvärden serverar inte .glb, och data:-hämtningar kan vara spärrade). */
++function jsonToGlb(text: string): ArrayBuffer {
++  const j = JSON.parse(text);
++  const uri: string = j.buffers[0].uri;
++  const bin = Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (ch) => ch.charCodeAt(0));
++  delete j.buffers[0].uri;
++  const js = new TextEncoder().encode(JSON.stringify(j));
++  const jp = (4 - (js.length % 4)) % 4;
++  const bp = (4 - (bin.length % 4)) % 4;
++  const total = 12 + 8 + js.length + jp + 8 + bin.length + bp;
++  const out = new Uint8Array(total);
++  const dv = new DataView(out.buffer);
++  dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, total, true);
++  dv.setUint32(12, js.length + jp, true); dv.setUint32(16, 0x4e4f534a, true);
++  out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + js.length + jp);
++  const o = 20 + js.length + jp;
++  dv.setUint32(o, bin.length + bp, true); dv.setUint32(o + 4, 0x004e4942, true); out.set(bin, o + 8);
++  return out.buffer;
++}
++async function loadBaked(base: string): Promise<boolean> {
++  const loader = new GLTFLoader();
++  let any = false;
++  for (const [id, file] of Object.entries(BAKED)) {
++    try {
++      const text = await (await fetch(`${base}models/${file}.gltf.json`)).text();
++      // texturer via <img> (ImageBitmap från blob: kan vara spärrat i inbäddade sidor)
++      const w = window as unknown as { createImageBitmap?: unknown };
++      const cib = w.createImageBitmap;
++      w.createImageBitmap = undefined;
++      let gltf: { scene: THREE.Object3D };
++      try {
++        gltf = await new Promise((ok, no) => loader.parse(jsonToGlb(text), base, ok as never, no));
++      } finally {
++        w.createImageBitmap = cib;
++      }
++      baked.set(id, gltf.scene);
++      any = true;
++    } catch (e) {
++      console.warn('förhandsskepp kunde inte laddas', id, e);
++    }
++  }
++  return any;
++}
++
+ export async function loadShipGlbs(base: string): Promise<boolean> {
++  if (Object.keys(BAKED).length) return loadBaked(base);
+   const loader = new GLTFLoader();
+   let any = false;
+   await Promise.all(
+@@ -465,7 +513,65 @@ function detailMaps(d: ShipDef): { orm: THREE.CanvasTexture; bump: THREE.CanvasT
+   return res;
+ }
+ 
++let refBuild = false;
++/** Blender-skeppet skalas och placeras så att det tar samma plats som det kodade (samma hitbox-känsla). */
++function fromBaked(d: ShipDef): ShipModel {
++  refBuild = true;
++  const ref = buildShipModel(d);
++  refBuild = false;
++  const rb = new THREE.Box3().setFromObject(ref.group);
++  const s = baked.get(d.id)!.clone(true);
++  s.updateMatrixWorld(true);
++  const b = new THREE.Box3().setFromObject(s);
++  const rs = rb.getSize(new THREE.Vector3());
++  const bs = b.getSize(new THREE.Vector3());
++  const k = (rs.z / bs.z) * 1.05;
++  s.scale.setScalar(k);
++  const bc = b.getCenter(new THREE.Vector3());
++  const rc = rb.getCenter(new THREE.Vector3());
++  s.position.set(rc.x - bc.x * k, rb.min.y - b.min.y * k, rc.z - bc.z * k);
++  s.updateMatrixWorld(true);
++  // motorlågor: lysande ytor längst bak, en per sida
++  const tb = new THREE.Box3().setFromObject(s);
++  const rear = tb.max.z - (tb.max.z - tb.min.z) * 0.18;
++  const side = [new THREE.Vector3(), new THREE.Vector3()];
++  const cnt = [0, 0];
++  const v = new THREE.Vector3();
++  s.traverse((o) => {
++    const m = o as THREE.Mesh;
++    if (!m.isMesh) return;
++    const mat = m.material as THREE.MeshStandardMaterial;
++    m.castShadow = true;
++    m.receiveShadow = true;
++    if (mat.isMeshStandardMaterial && !mat.userData.fzBaked) {
++      // spelets ljussättning är starkare än Blender-studion: lite mörkare färg och svagare miljöreflex
++      mat.userData.fzBaked = true;
++      if (!mat.emissive || mat.emissive.getHex() === 0) mat.color.multiplyScalar(0.72);
++      mat.envMapIntensity = 0.6;
++    }
++    if (mat.isMeshStandardMaterial) {
++      stdMats.add(mat);
++      if (shipEnv) mat.envMap = shipEnv;
++    }
++    if (!mat.emissive || mat.emissive.getHex() === 0) return;
++    const pos = m.geometry.attributes.position;
++    for (let i = 0; i < pos.count; i += 3) {
++      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
++      if (v.z < rear) continue;
++      const k2 = v.x < 0 ? 0 : 1;
++      side[k2].add(v);
++      cnt[k2]++;
++    }
++  });
++  const engines = cnt.every((c) => c > 0) ? side.map((p, i) => p.divideScalar(cnt[i]).setZ(tb.max.z - 0.05)) : ref.engines;
++  ref.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
++  const wrap = new THREE.Group();
++  wrap.add(s);
++  return { group: wrap, engines };
++}
++
+ export function buildShipModel(d: ShipDef): ShipModel {
++  if (!refBuild && baked.has(d.id)) return fromBaked(d);
+   const group = new THREE.Group();
+   // Slå ihop alla delar per material → några få ritanrop per skepp (viktigt med 8 skepp på mobil)
+   const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+diff --git a/src/strings.ts b/src/strings.ts
+index 813a976..8cc71ba 100644
+--- a/src/strings.ts
++++ b/src/strings.ts
+@@ -175,7 +175,7 @@ const sv = {
+   gyroDenied: 'Lutningsstyrning nekades – använder knappar istället.',
+   gyroMissing: 'Ingen lutningssensor hittades – använder knappar istället.',
+   ship: 'Skepp',
+-  shipVektor: 'Vektor',
++  shipVektor: 'Lans',
+   shipKestrel: 'Kestrel',
+   shipBastion: 'Bastion',
+   shipShard: 'Shard',
+@@ -411,7 +411,7 @@ const en: Dictionary = {
+   weatherOff: 'Dry',
+   weatherRain: 'Rain',
+   ship: 'Ship',
+-  shipVektor: 'Vektor',
++  shipVektor: 'Lans',
+   shipKestrel: 'Kestrel',
+   shipBastion: 'Bastion',
+   shipShard: 'Shard',
