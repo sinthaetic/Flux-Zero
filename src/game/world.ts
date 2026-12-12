@@ -542,6 +542,10 @@ export class World {
   private roadBase = { rough: 0.85, env: 0.5 };
   private skyBase = new THREE.Color(0xffffff);
 
+  get roadMaterials(): THREE.MeshStandardMaterial[] {
+    return this.roadMats;
+  }
+
   /** Blöt väg: blankare, mer reflektion och mörkare asfalt. */
   setWet(w: number): void {
     for (const m of this.roadMats) {

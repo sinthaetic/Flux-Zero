@@ -32,22 +32,28 @@ void main() {
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float aberr; uniform float vignette;
-uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
+uniform float mblur; uniform vec4 drops[20]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
   vec2 uv = vUv;
   float rim = 0.0;
-  // regndroppar på linsen: varje droppe fungerar som en liten omvänd lins
-  for (int i = 0; i < 12; i++) {
+  float spec = 0.0;
+  float inDrop = 0.0;
+  // regndroppar på linsen: varje droppe fungerar som en liten omvänd lins, med mörk kant och blänk
+  for (int i = 0; i < 20; i++) {
     vec4 dr = drops[i];
     if (dr.w <= 0.0) continue;
     vec2 p = (vUv - dr.xy) * vec2(aspect, 1.0);
+    // lite droppformad: bredare nertill
+    p.x *= 1.0 + 0.25 * clamp(-p.y / dr.z, 0.0, 1.0);
     float r = length(p) / dr.z;
     if (r < 1.0) {
       float lens = (1.0 - r * r) * dr.w;
-      uv -= p / vec2(aspect, 1.0) * lens * 0.85;
-      rim += smoothstep(0.7, 1.0, r) * (1.0 - r) * 2.0 * dr.w;
+      uv -= p / vec2(aspect, 1.0) * lens * 1.5;
+      rim += smoothstep(0.75, 1.0, r) * smoothstep(1.0, 0.94, r) * 2.0 * dr.w;
+      spec += smoothstep(0.16, 0.0, length(p / dr.z - vec2(-0.3, 0.38))) * dr.w;
+      inDrop = max(inDrop, dr.w * smoothstep(1.0, 0.85, r));
     }
   }
   vec2 dd = uv - 0.5;
@@ -82,7 +88,9 @@ void main() {
     float fall = 1.0 - smoothstep(0.0, 1.1, length((uv - sunU.xy) * vec2(aspect, 1.0)));
     col += sunCol * acc * 0.36 * sunU.z * (0.35 + fall);
   }
-  col += rim * vec3(0.10, 0.14, 0.2);
+  col *= 1.0 - rim * 0.1;
+  col = mix(col, col * 1.06 + 0.012, inDrop * 0.5);
+  col += spec * vec3(0.16, 0.18, 0.22);
   // regnmulet: lite avmättad och mörkare, blixt lyser upp allt
   float l = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, vec3(l), gloom * 0.35) * (1.0 - gloom * 0.12);
@@ -164,7 +172,7 @@ export class Post {
       strength: { value: 0.85 },
       aberr: { value: 0.002 },
       vignette: { value: 0.55 },
-      drops: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
+      drops: { value: Array.from({ length: 20 }, () => new THREE.Vector4()) },
       aspect: { value: 1.6 },
       flash: { value: 0 },
       gloom: { value: 0 },
