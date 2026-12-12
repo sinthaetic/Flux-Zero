@@ -1,0 +1,117 @@
+import * as THREE from 'three';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+import type { Track } from './track';
+
+/** Förhandsversion (Blender-skepp + nytt ljus på Sun Coast). Påverkar inte vanliga bygget. */
+export const PREVIEW = !!import.meta.env.VITE_SHIP_PREVIEW;
+
+export interface PreviewSky {
+  bg: THREE.DataTexture;
+  env: THREE.Texture;
+  sunDir: THREE.Vector3;
+  horizon: THREE.Color;
+}
+
+let skyP: Promise<PreviewSky | null> | null = null;
+
+/** Riktig molnhimmel (Poly Haven, CC0) som bakgrund och reflektionsmiljö. Solens topp klipps så bloom inte exploderar. */
+export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSky | null> {
+  if (skyP) return skyP;
+  skyP = (async () => {
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL}models/sky_1k.hdr.json`);
+      const b64 = ((await res.json()) as { hdr: string }).hdr;
+      const bin = atob(b64);
+      const buf = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      const loader = new HDRLoader().setDataType(THREE.FloatType);
+      const d = loader.parse(buf.buffer);
+      const w = d.width!, h = d.height!;
+      const px = d.data as Float32Array;
+      // hitta solen (ljusaste pixeln) och klipp den
+      let best = 0, bi = 0;
+      for (let i = 0; i < w * h; i++) {
+        const l = px[i * 4] * 0.2126 + px[i * 4 + 1] * 0.7152 + px[i * 4 + 2] * 0.0722;
+        if (l > best) { best = l; bi = i; }
+      }
+      const CAP = 6;
+      for (let i = 0; i < w * h * 4; i += 4) {
+        const m = Math.max(px[i], px[i + 1], px[i + 2]);
+        if (m > CAP) { const k = CAP / m; px[i] *= k; px[i + 1] *= k; px[i + 2] *= k; }
+      }
+      // rad 0 i datan = bildens överkant
+      const x = bi % w, y = Math.floor(bi / w);
+      const u = x / w, v = y / h;
+      const el = (0.5 - v) * Math.PI;
+      const az = (u - 0.5) * Math.PI * 2;
+      // three.js ekvirektangulär: u = atan2(d.z, d.x)/2π + 0.5
+      const sunDir = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize();
+      // horisontfärg (medel av ett band strax ovanför horisonten) → disets färg
+      const horizon = new THREE.Color(0, 0, 0);
+      let cnt = 0;
+      for (let yy = Math.floor(h * 0.47); yy < Math.floor(h * 0.5); yy++) {
+        for (let xx = 0; xx < w; xx += 2) {
+          const i = (yy * w + xx) * 4;
+          horizon.r += px[i]; horizon.g += px[i + 1]; horizon.b += px[i + 2];
+          cnt++;
+        }
+      }
+      horizon.multiplyScalar(1 / cnt);
+      const bg = new THREE.DataTexture(px, w, h, THREE.RGBAFormat, THREE.FloatType);
+      bg.colorSpace = THREE.LinearSRGBColorSpace;
+      bg.mapping = THREE.EquirectangularReflectionMapping;
+      bg.minFilter = THREE.LinearFilter;
+      bg.magFilter = THREE.LinearFilter;
+      bg.generateMipmaps = false;
+      bg.flipY = true;
+      bg.needsUpdate = true;
+      const pm = new THREE.PMREMGenerator(renderer);
+      const env = pm.fromEquirectangular(bg).texture;
+      pm.dispose();
+      return { bg, env, sunDir, horizon };
+    } catch (e) {
+      console.warn('preview sky', e);
+      return null;
+    }
+  })();
+  return skyP;
+}
+
+/** Neonlister längs vägkanterna (cyberpunkprägel även i dagsljus). */
+export function neonEdges(track: Track, colors: [number, number]): THREE.Group {
+  const g = new THREE.Group();
+  const W = 0.5;
+  for (const [side, col] of [[-1, colors[0]], [1, colors[1]]] as const) {
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const n = track.n;
+    const SEG = track.open ? n - 1 : n;
+    const inGap = (i: number) => track.gaps.some((gp) => i * track.ds >= gp.s0 && i * track.ds < gp.s1);
+    const inHole = (i: number) => track.holes.some((hl) => hl.side === side && i * track.ds >= hl.s0 && i * track.ds < hl.s1);
+    for (let i = 0; i <= SEG; i++) {
+      const k = i % n;
+      const p = k * 3;
+      const hw = track.half[k] - 0.7;
+      const ux = track.up[p], uy = track.up[p + 1], uz = track.up[p + 2];
+      const rx = track.right[p], ry = track.right[p + 1], rz = track.right[p + 2];
+      for (const o of [hw - W / 2, hw + W / 2]) {
+        const s = side * o;
+        pos.push(track.pos[p] + rx * s + ux * 0.08, track.pos[p + 1] + ry * s + uy * 0.08, track.pos[p + 2] + rz * s + uz * 0.08);
+      }
+      if (i < SEG && !inGap(i) && !inHole(i)) {
+        const a = i * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    const m = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(2.6), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: false }),
+    );
+    m.frustumCulled = false;
+    g.add(m);
+  }
+  return g;
+}

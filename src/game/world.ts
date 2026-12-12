@@ -558,6 +558,35 @@ export class World {
     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
   }
 
+  /** Förhandsversion: dölj den målade himlen (HDR-himlen tar över), disa bergen mot horisonten och slå på skuggor. */
+  previewLook(horizon: THREE.Color, _sun: THREE.Vector3): void {
+    if (this.group.userData.pvLook) return;
+    this.group.userData.pvLook = true;
+    if (this.sky) this.sky.visible = false;
+    for (const o of this.skyFollow) {
+      if ((o as THREE.Sprite).isSprite) { o.visible = false; continue; }
+      const m = o as THREE.Mesh;
+      const c = m.geometry?.getAttribute('color') as THREE.BufferAttribute | undefined;
+      if (c) {
+        for (let i = 0; i < c.count; i++) {
+          c.setXYZ(i, c.getX(i) * 0.45 + horizon.r * 0.55, c.getY(i) * 0.45 + horizon.g * 0.55, c.getZ(i) * 0.45 + horizon.b * 0.55);
+        }
+        c.needsUpdate = true;
+      }
+    }
+    this.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || this.skyFollow.includes(m)) return;
+      const mat = m.material as THREE.Material;
+      if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) m.receiveShadow = true;
+      if ((m as THREE.InstancedMesh).isInstancedMesh && (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial) m.castShadow = true;
+      // klippor: lite dämpade i det starkare solljuset
+      if ((mat as THREE.MeshLambertMaterial).isMeshLambertMaterial && (mat as THREE.MeshLambertMaterial).vertexColors) (mat as THREE.MeshLambertMaterial).color.setScalar(0.74);
+    });
+    // havet: djupare blått som passar himlen
+    if (this.sea) (this.sea.material as THREE.MeshBasicMaterial).color.setRGB(0.62, 0.74, 0.82);
+  }
+
   /** Miljöreflektioner för vägen och barriärerna. */
   setEnv(tex: THREE.Texture): void {
     for (const m of this.pbr) {

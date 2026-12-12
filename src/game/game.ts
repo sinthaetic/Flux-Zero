@@ -18,6 +18,7 @@ import { Weather, type WeatherMode } from './weather';
 import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
+import { PREVIEW, loadPreviewSky, neonEdges, type PreviewSky } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -91,6 +92,11 @@ export class Game {
   weather!: Weather;
   private ambient: Ambient | null = null;
   private fogTmp = new THREE.Color();
+  /** Grundvärden för dimma/ljus (från temat, eller förhandsversionens himmel). */
+  private base = { fog: new THREE.Color(), near: 100, far: 1000, hemiI: 1, sunI: 1, bgI: 1 };
+  private pvSky: PreviewSky | null = null;
+  private pvOn = false;
+  private pvDir = new THREE.Vector3();
   private underK = 0;
   private underCol = new THREE.Color(0x06607a);
   private gloomCol = new THREE.Color(0x2c3442);
@@ -166,6 +172,21 @@ export class Game {
     this.weather.mode = load<WeatherMode>('weather', 'auto');
     this.scene.add(this.weather.spray);
     this.applyTheme();
+    if (PREVIEW) {
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      const sc = this.sunLight.shadow;
+      sc.mapSize.set(2048, 2048);
+      sc.camera.left = -38; sc.camera.right = 38; sc.camera.top = 38; sc.camera.bottom = -38;
+      sc.camera.near = 1; sc.camera.far = 420;
+      sc.bias = -0.0004;
+      sc.normalBias = 0.06;
+      this.scene.add(this.sunLight.target);
+      loadPreviewSky(this.renderer).then((s) => {
+        this.pvSky = s;
+        this.applyPreview();
+      });
+    }
 
     this.scene.add(this.ship.group);
     this.scene.add(this.ship.underglow);
@@ -197,6 +218,11 @@ export class Game {
     this.sunLight.intensity = th.sunI;
     this.sunLight.position.set(...th.sunPos);
     this.post.setDay(!isNight(this.track.def.theme));
+    this.base.fog.setHex(th.fog);
+    this.base.near = th.near;
+    this.base.far = th.far;
+    this.base.hemiI = th.hemiI;
+    this.base.sunI = th.sunI;
     {
       const th2 = this.track.def.theme;
       const dayLike = th2 === 'day' || th2 === 'dusk';
@@ -213,6 +239,51 @@ export class Game {
     if (this.ambient) this.scene.remove(this.ambient.group);
     this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
     this.scene.add(this.ambient.group);
+    this.applyPreview();
+  }
+
+  /** Förhandsversion: riktig himmel, sol med skuggor, dis och neon på Sun Coast. */
+  private applyPreview(): void {
+    const sky = this.pvSky;
+    this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
+    this.sunLight.castShadow = this.pvOn;
+    if (!this.pvOn || !sky) return;
+    const K = 0.95;
+    this.base.bgI = K;
+    this.scene.background = sky.bg;
+    this.scene.backgroundIntensity = K;
+    this.base.fog.copy(sky.horizon).multiplyScalar(K * 1.05);
+    this.base.near = 30;
+    this.base.far = 1450;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(this.base.fog);
+    fog.near = this.base.near;
+    fog.far = this.base.far;
+    this.hemi.color.copy(sky.horizon).multiplyScalar(1.3);
+    this.hemi.groundColor.setHex(0x6a5a48);
+    this.base.hemiI = this.hemi.intensity = 0.85;
+    this.sunLight.color.setHex(0xffe0b8);
+    this.base.sunI = this.sunLight.intensity = 3.4;
+    this.pvDir.copy(sky.sunDir);
+    this.post.sunDir = sky.sunDir.clone();
+    this.post.sunStrength = 0.8;
+    this.post.setSunColor(0xffe6c0);
+    setShipEnv(sky.env);
+    this.world.setEnv(sky.env);
+    this.world.previewLook(sky.horizon, sky.sunDir);
+    if (!this.world.group.userData.neon) {
+      this.world.group.userData.neon = true;
+      for (const t of [this.track, ...this.track.forks.map((fk) => fk.track)]) this.world.group.add(neonEdges(t, [0x19e6ff, 0xff2bd6]));
+    }
+    for (const sh of this.allShips()) sh.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+  }
+
+  /** Skuggkameran följer spelarens skepp. */
+  private previewFollow(): void {
+    if (!this.pvOn) return;
+    const p = this.ship.group.position;
+    this.sunLight.target.position.copy(p);
+    this.sunLight.position.copy(p).addScaledVector(this.pvDir, 200);
   }
 
   private makeItems(): void {
@@ -351,6 +422,7 @@ export class Game {
     else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
     cam.updateProjectionMatrix();
     this.world.update(dt, cam.position);
+    this.previewFollow();
     this.post.render(this.scene, cam, 0);
     this.onFrame(dt);
   }
@@ -784,6 +856,7 @@ export class Game {
     this.world.update(dt, this.cam.camera.position);
     this.updateWeather(dt);
     this.ambient?.update(dt);
+    this.previewFollow();
     this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
     this.post.render(this.scene, this.cam.camera, this.ship.boostK);
     this.onFrame(dt);
@@ -797,23 +870,23 @@ export class Game {
     const ships = this.allShips();
     for (const sh of ships) sh.wet = w.wet;
     w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
-    const th = THEMES[this.track.def.theme];
-    const v = w.visible;
+        const v = w.visible;
     const fog = this.scene.fog as THREE.Fog;
-    this.fogTmp.setHex(th.fog).lerp(this.gloomCol, v * (isNight(this.track.def.theme) ? 0.45 : 0.6));
+    this.fogTmp.copy(this.base.fog).lerp(this.gloomCol, v * (isNight(this.track.def.theme) ? 0.45 : 0.6));
     // under vattenytan: tät turkos dimma
     const wy = this.world.waterY;
     const uw = wy === null ? 0 : Math.min(1, Math.max(0, (wy - this.cam.camera.position.y) / 3 + 0.5));
     this.underK += (uw - this.underK) * Math.min(1, dt * 8);
     if (this.underK > 0.001) this.fogTmp.lerp(this.underCol, this.underK);
     fog.color.copy(this.fogTmp);
-    fog.near = th.near * (1 - 0.45 * v) * (1 - 0.95 * this.underK);
-    fog.far = th.far * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
+    fog.near = this.base.near * (1 - 0.45 * v) * (1 - 0.95 * this.underK);
+    fog.far = this.base.far * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
     this.post.underwater = this.underK;
-    (this.scene.background as THREE.Color).copy(this.fogTmp);
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
+    else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
     this.renderer.setClearColor(this.fogTmp);
-    this.hemi.intensity = th.hemiI * (1 - 0.3 * v) + w.flash * 2.2;
-    this.sunLight.intensity = th.sunI * (1 - 0.55 * v);
+    this.hemi.intensity = this.base.hemiI * (1 - 0.3 * v) + w.flash * 2.2;
+    this.sunLight.intensity = this.base.sunI * (1 - 0.55 * v);
     this.world.setWet(w.wet);
     this.world.setOvercast(v);
     this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
