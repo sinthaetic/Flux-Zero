@@ -888,10 +888,20 @@ index 0000000..d9ebb72
 +  }
 +}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..51967bb 100644
+index 411ad68..3d6dfe1 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
-@@ -18,9 +18,11 @@ import { Weather, type WeatherMode } from './weather';
+@@ -8,7 +8,8 @@ const BARRIERS_ON = false;
+ const INTRO_S = 3.6;
+ import { isTV } from '../env';
+ import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostLap } from './ghost';
+-import { SHIPS, setShipEnv, type ShipDef } from './shipmodels';
++import { SHIPS, setShipEnv, currentShipEnv, type ShipDef } from './shipmodels';
++import { ShipStudio } from './studio';
+ import { buildEnv } from './envmap';
+ import { AiDriver, type Difficulty } from './ai';
+ import { ItemSystem, type ItemId } from './items';
+@@ -18,9 +19,11 @@ import { Weather, type WeatherMode } from './weather';
  import { load, save } from '../storage';
  import { Streaks } from './fx';
  import { Post } from './post';
@@ -904,7 +914,7 @@ index 411ad68..51967bb 100644
  
  export interface GameEvents {
    countdown(n: number): void;
-@@ -40,7 +42,7 @@ export interface GameEvents {
+@@ -40,7 +43,7 @@ export interface GameEvents {
    route(side: boolean, fork: Fork): void;
    fell(): void;
    hitWall(): void;
@@ -913,7 +923,7 @@ index 411ad68..51967bb 100644
  }
  
  export interface Controls {
-@@ -91,6 +93,22 @@ export class Game {
+@@ -91,6 +94,22 @@ export class Game {
    weather!: Weather;
    private ambient: Ambient | null = null;
    private fogTmp = new THREE.Color();
@@ -936,7 +946,7 @@ index 411ad68..51967bb 100644
    private underK = 0;
    private underCol = new THREE.Color(0x06607a);
    private gloomCol = new THREE.Color(0x2c3442);
-@@ -139,6 +157,9 @@ export class Game {
+@@ -139,6 +158,9 @@ export class Game {
    private accDt = 0;
    private skipFrame = false;
    private fastFor = 0;
@@ -946,7 +956,7 @@ index 411ad68..51967bb 100644
    private quality: Quality = 'auto';
  
    constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
-@@ -160,12 +181,38 @@ export class Game {
+@@ -160,12 +182,38 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -985,7 +995,7 @@ index 411ad68..51967bb 100644
  
      this.scene.add(this.ship.group);
      this.scene.add(this.ship.underglow);
-@@ -197,6 +244,11 @@ export class Game {
+@@ -197,6 +245,11 @@ export class Game {
      this.sunLight.intensity = th.sunI;
      this.sunLight.position.set(...th.sunPos);
      this.post.setDay(!isNight(this.track.def.theme));
@@ -997,7 +1007,7 @@ index 411ad68..51967bb 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -211,14 +263,118 @@ export class Game {
+@@ -211,14 +264,118 @@ export class Game {
      this.world.setEnv(this.env);
      this.weather.begin(this.track.def.theme, true);
      if (this.ambient) this.scene.remove(this.ambient.group);
@@ -1117,7 +1127,7 @@ index 411ad68..51967bb 100644
      this.items.events = {
        pickup: (s, id) => s === this.ship && this.events.itemGot?.(id),
        used: (s, id) => s === this.ship && this.events.itemUsed?.(id),
-@@ -253,6 +409,7 @@ export class Game {
+@@ -253,6 +410,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -1125,7 +1135,7 @@ index 411ad68..51967bb 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -262,12 +419,13 @@ export class Game {
+@@ -262,12 +420,13 @@ export class Game {
    setQuality(q: Quality): void {
      this.quality = q;
      // Max flyt: lättare värld (färre byggnader och sökljus) – byggs om direkt i menyn, annars vid nästa banbyte
@@ -1140,7 +1150,7 @@ index 411ad68..51967bb 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -275,8 +433,41 @@ export class Game {
+@@ -275,8 +434,41 @@ export class Game {
      this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
      // TV: börja på ca 480p och höj bara om det finns marginal (hellre mjukt än hackigt)
      if (isTV) this.pixelRatio = Math.min(this.pixelRatioCap, 480 / Math.max(360, window.innerHeight));
@@ -1182,7 +1192,7 @@ index 411ad68..51967bb 100644
  
    resize(): void {
      const w = window.innerWidth;
-@@ -285,6 +476,7 @@ export class Game {
+@@ -285,6 +477,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -1190,7 +1200,66 @@ index 411ad68..51967bb 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -351,6 +543,8 @@ export class Game {
+@@ -311,11 +504,16 @@ export class Game {
+     }
+     this.cam.camera.clearViewOffset();
+     this.ship.group.scale.setScalar(1);
++    // fartstrecken uppdateras inte i skeppsvalet: göm dem, annars fryser de fast runt skeppet
++    if (on) this.streaks.mesh.visible = false;
+     if (on) {
+       this.showT = 0;
+       this.ship.reset(this.track.length * 0.02, 0);
+       this.popShip();
+-    } else this.toMenu();
++    } else {
++      this.leaveStudio();
++      this.toMenu();
++    }
+   }
+ 
+   /** Liten "pop" när ett skepp byts i showcase. */
+@@ -325,9 +523,40 @@ export class Game {
+   }
+   private popT = 1;
+ 
++  private studio: ShipStudio | null = null;
++  private studioPrevEnv: THREE.Texture | null = null;
++  private studioDrops = Array.from({ length: 32 }, () => new THREE.Vector4());
++  /** FÖRHANDSVERSION: skeppsvalet i en egen filmisk studio i stället för på banan. */
++  private tickStudio(dt: number): void {
++    if (!this.studio) this.studio = new ShipStudio(this.renderer);
++    const st = this.studio;
++    if (currentShipEnv() !== st.env) {
++      this.studioPrevEnv = currentShipEnv();
++      setShipEnv(st.env);
++    }
++    const e = 1 - Math.pow(1 - this.popT, 3);
++    st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight);
++    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK;
++    this.post.bloomK = 0.45;
++    this.post.sunDir = null;
++    this.post.underwater = 0;
++    this.post.motionBlur = 0;
++    this.post.setWeather(this.studioDrops, st.camera.aspect, 0, 0);
++    this.post.render(st.scene, st.camera, 0);
++    this.post.sunDir = sun;
++    this.post.underwater = under;
++    this.post.motionBlur = mb;
++    this.post.bloomK = bk;
++    this.onFrame(dt);
++  }
++  private leaveStudio(): void {
++    if (this.studio && currentShipEnv() === this.studio.env && this.studioPrevEnv) setShipEnv(this.studioPrevEnv);
++  }
++
+   private tickShowcase(dt: number): void {
+     this.showT += dt;
+     this.popT = Math.min(1, this.popT + dt / 0.45);
++    if (PREVIEW) return this.tickStudio(dt);
+     const ship = this.ship;
+     ship.update(dt, this.track, 0, false, this.world.pads, { cruise: 0 });
+     const e = 1 - Math.pow(1 - this.popT, 3);
+@@ -351,6 +580,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -1199,7 +1268,7 @@ index 411ad68..51967bb 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -478,7 +672,7 @@ export class Game {
+@@ -478,7 +709,7 @@ export class Game {
  
    // ---- huvudloop ----
    private tick(dt: number): void {
@@ -1208,7 +1277,7 @@ index 411ad68..51967bb 100644
      if (this.showcase) {
        this.tickShowcase(dt);
        return;
-@@ -489,6 +683,10 @@ export class Game {
+@@ -489,6 +720,10 @@ export class Game {
        this.render(0);
        return;
      }
@@ -1219,7 +1288,7 @@ index 411ad68..51967bb 100644
  
      if (this.state === 'countdown' && this.introT > 0) {
        // intro: kameran svepar över startfältet innan nedräkningen
-@@ -517,7 +715,7 @@ export class Game {
+@@ -517,7 +752,7 @@ export class Game {
          this.events.hitWall?.();
        }
        if (r.padHit || r.boostStarted) {
@@ -1228,7 +1297,7 @@ index 411ad68..51967bb 100644
          this.weather.splash(2);
        }
        if (r.knockedOut) {
-@@ -784,6 +982,8 @@ export class Game {
+@@ -784,6 +1019,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -1237,7 +1306,7 @@ index 411ad68..51967bb 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,26 +997,26 @@ export class Game {
+@@ -797,26 +1034,26 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -1273,7 +1342,7 @@ index 411ad68..51967bb 100644
    }
  
    setWeatherMode(m: WeatherMode): void {
-@@ -830,7 +1030,10 @@ export class Game {
+@@ -830,7 +1067,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -1285,7 +1354,7 @@ index 411ad68..51967bb 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +1042,23 @@ export class Game {
+@@ -839,15 +1079,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -1314,7 +1383,7 @@ index 411ad68..51967bb 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +1066,7 @@ export class Game {
+@@ -855,6 +1103,7 @@ export class Game {
      }
    }
  
@@ -2133,7 +2202,7 @@ index 0dc5de0..072cdba 100644
  
      // ljuspöl
 diff --git a/src/game/shipmodels.ts b/src/game/shipmodels.ts
-index d7f260d..06ffcce 100644
+index d7f260d..8a92243 100644
 --- a/src/game/shipmodels.ts
 +++ b/src/game/shipmodels.ts
 @@ -319,7 +319,55 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
@@ -2192,7 +2261,17 @@ index d7f260d..06ffcce 100644
    const loader = new GLTFLoader();
    let any = false;
    await Promise.all(
-@@ -465,7 +513,69 @@ function detailMaps(d: ShipDef): { orm: THREE.CanvasTexture; bump: THREE.CanvasT
+@@ -371,6 +419,9 @@ function fromGlb(d: ShipDef, mats: Record<string, THREE.Material>): ShipModel {
+ const stdMats = new Set<THREE.MeshStandardMaterial>();
+ let shipEnv: THREE.Texture | null = null;
+ /** Miljöreflektioner för alla skeppsmaterial (byts vid banbyte). */
++export function currentShipEnv(): THREE.Texture | null {
++  return shipEnv;
++}
+ export function setShipEnv(tex: THREE.Texture): void {
+   shipEnv = tex;
+   for (const m of stdMats) {
+@@ -465,7 +516,69 @@ function detailMaps(d: ShipDef): { orm: THREE.CanvasTexture; bump: THREE.CanvasT
    return res;
  }
  
@@ -2262,6 +2341,207 @@ index d7f260d..06ffcce 100644
    const group = new THREE.Group();
    // Slå ihop alla delar per material → några få ritanrop per skepp (viktigt med 8 skepp på mobil)
    const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+diff --git a/src/game/studio.ts b/src/game/studio.ts
+new file mode 100644
+index 0000000..5fb4772
+--- /dev/null
++++ b/src/game/studio.ts
+@@ -0,0 +1,195 @@
++import * as THREE from 'three';
++import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
++import { buildShipModel, type ShipDef } from './shipmodels';
++
++/**
++ * FÖRHANDSVERSION: filmisk skeppsstudio för skeppsvalet. Skeppet svävar över ett blankt, mörkt golv
++ * (spegling + kontaktskugga), snurrar sakta och belyses som i en produktfilm: varm nyckel, kall fyllnad,
++ * två kantljus i skeppets egna färger och en mjuk topp. En glödande ring i golvet tar skeppets glödfärg.
++ */
++export class ShipStudio {
++  readonly scene = new THREE.Scene();
++  readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
++  readonly env: THREE.Texture;
++  private holder = new THREE.Group();
++  private mirror = new THREE.Group();
++  private model: THREE.Group | null = null;
++  private mirrorModel: THREE.Object3D | null = null;
++  private defId = '';
++  private radius = 4.5;
++  private t = 0;
++  private rimA: THREE.DirectionalLight;
++  private rimB: THREE.DirectionalLight;
++  private floorMat: THREE.ShaderMaterial;
++  private backMat: THREE.ShaderMaterial;
++  private motes: THREE.Points;
++  private moteMat: THREE.PointsMaterial;
++  private glowCol = new THREE.Color();
++  private accCol = new THREE.Color();
++
++  constructor(renderer: THREE.WebGLRenderer) {
++    const pm = new THREE.PMREMGenerator(renderer);
++    this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
++    pm.dispose();
++    const sc = this.scene;
++    sc.background = new THREE.Color(0x020306);
++
++    // bakgrund: kupol med mörk gradient och svag horisontglöd i skeppets färg
++    this.backMat = new THREE.ShaderMaterial({
++      side: THREE.BackSide,
++      depthWrite: false,
++      uniforms: { glow: { value: new THREE.Color(0x19e6ff) }, t: { value: 0 } },
++      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
++      fragmentShader: `uniform vec3 glow; uniform float t; varying vec3 vP;
++        void main(){
++          float h = vP.y;
++          vec3 top = vec3(0.004,0.006,0.014), hor = vec3(0.02,0.024,0.04);
++          vec3 c = mix(hor, top, smoothstep(0.0, 0.6, h));
++          c = mix(c, vec3(0.002,0.0025,0.004), smoothstep(0.0, -0.25, h));
++          c += glow * 0.07 * exp(-abs(h - 0.02) * 14.0);
++          // svaga, långsamma ljusstrimmor bakom skeppet (som strålkastare i rök)
++          float a = atan(vP.x, vP.z);
++          float beams = pow(max(0.0, sin(a * 3.0 + t * 0.15)), 18.0) * smoothstep(0.55, 0.05, h) * smoothstep(-0.05, 0.1, h);
++          c += glow * beams * 0.05;
++          gl_FragColor = vec4(c, 1.0);
++        }`,
++    });
++    const back = new THREE.Mesh(new THREE.SphereGeometry(80, 48, 24), this.backMat);
++    sc.add(back);
++
++    // golv: mörkt och blankt; halvgenomskinligt så att den speglade kopian under syns som reflex
++    this.floorMat = new THREE.ShaderMaterial({
++      transparent: true,
++      depthWrite: false,
++      uniforms: { glow: { value: new THREE.Color(0x19e6ff) }, t: { value: 0 } },
++      vertexShader: 'varying vec2 vU; void main(){ vU = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
++      fragmentShader: `uniform vec3 glow; uniform float t; varying vec2 vU;
++        void main(){
++          float r = length(vU);
++          float refl = 0.2 * smoothstep(7.0, 1.5, r);            // spegling syns nära skeppet
++          vec3 c = vec3(0.006,0.007,0.011);
++          float ring = exp(-pow((r - 4.6) * 7.0, 2.0));          // glödande ring
++          float ring2 = exp(-pow((r - 4.95) * 22.0, 2.0)) * 0.5;
++          float puls = 0.75 + 0.25 * sin(t * 1.4 - r * 0.6);
++          c += glow * (ring * 0.55 + ring2 * 0.7) * puls;
++          // fint rutnät som tonar ut
++          vec2 g = abs(fract(vU * 0.5) - 0.5);
++          float grid = smoothstep(0.49, 0.5, max(g.x, g.y)) * smoothstep(9.0, 4.0, r) * 0.12;
++          c += glow * grid * 0.25;
++          float a = mix(1.0 - refl, 1.0, smoothstep(10.0, 16.0, r)) * smoothstep(38.0, 20.0, r);
++          gl_FragColor = vec4(c, a);
++        }`,
++    });
++    const floor = new THREE.Mesh(new THREE.CircleGeometry(40, 96), this.floorMat);
++    floor.rotation.x = -Math.PI / 2;
++    floor.renderOrder = 2;
++    sc.add(floor);
++    // kontaktskugga
++    const sh = document.createElement('canvas');
++    sh.width = sh.height = 128;
++    const g = sh.getContext('2d')!;
++    const grd = g.createRadialGradient(64, 64, 4, 64, 64, 64);
++    grd.addColorStop(0, 'rgba(0,0,0,0.85)');
++    grd.addColorStop(1, 'rgba(0,0,0,0)');
++    g.fillStyle = grd;
++    g.fillRect(0, 0, 128, 128);
++    const shadow = new THREE.Mesh(
++      new THREE.PlaneGeometry(9, 11),
++      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sh), transparent: true, depthWrite: false }),
++    );
++    shadow.rotation.x = -Math.PI / 2;
++    shadow.position.y = 0.01;
++    shadow.renderOrder = 3;
++    sc.add(shadow);
++
++    // ljus: nyckel, fyllnad, två färgade kantljus, topp
++    const key = new THREE.DirectionalLight(0xfff1e0, 2.8);
++    key.position.set(6, 7, 5);
++    const fill = new THREE.DirectionalLight(0x9fb8ff, 0.45);
++    fill.position.set(-7, 3, 4);
++    this.rimA = new THREE.DirectionalLight(0xff2bd6, 4);
++    this.rimA.position.set(-6, 3, -8);
++    this.rimB = new THREE.DirectionalLight(0x19e6ff, 4);
++    this.rimB.position.set(7, 2.5, -7);
++    const top = new THREE.DirectionalLight(0xffffff, 0.8);
++    top.position.set(0, 10, 0);
++    const hemi = new THREE.HemisphereLight(0x6070a0, 0x050608, 0.35);
++    // spegelvärlden får samma ljus (speglat i y) så att reflexen ser rätt ut
++    for (const l of [key, fill, this.rimA, this.rimB, top]) sc.add(l);
++    sc.add(hemi);
++
++    this.mirror.scale.y = -1;
++    sc.add(this.holder, this.mirror);
++
++    // svävande dammkorn i ljuset
++    const N = 160;
++    const pos = new Float32Array(N * 3);
++    for (let i = 0; i < N; i++) {
++      const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 12;
++      pos.set([Math.cos(a) * r, 0.3 + Math.random() * 6, Math.sin(a) * r], i * 3);
++    }
++    const mg = new THREE.BufferGeometry();
++    mg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
++    this.moteMat = new THREE.PointsMaterial({ size: 0.035, color: 0x88ccff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
++    this.motes = new THREE.Points(mg, this.moteMat);
++    sc.add(this.motes);
++  }
++
++  private setShip(def: ShipDef): void {
++    if (this.defId === def.id) return;
++    this.defId = def.id;
++    if (this.model) this.holder.remove(this.model);
++    if (this.mirrorModel) this.mirror.remove(this.mirrorModel);
++    const m = buildShipModel(def);
++    this.model = m.group;
++    this.holder.add(m.group);
++    this.mirrorModel = m.group.clone(true);
++    this.mirror.add(this.mirrorModel);
++    // centrera och lyft skeppet
++    const b = new THREE.Box3().setFromObject(m.group);
++    const c = b.getCenter(new THREE.Vector3());
++    m.group.position.set(-c.x, -b.min.y, -c.z);
++    this.radius = b.getBoundingSphere(new THREE.Sphere()).radius;
++    this.mirrorModel.position.copy(m.group.position);
++    this.glowCol.set(def.glow);
++    this.accCol.set(def.accent);
++    this.rimA.color.copy(this.accCol);
++    this.rimB.color.copy(this.glowCol);
++    (this.floorMat.uniforms.glow.value as THREE.Color).copy(this.glowCol);
++    (this.backMat.uniforms.glow.value as THREE.Color).copy(this.accCol);
++    this.moteMat.color.copy(this.glowCol).lerp(new THREE.Color(0xffffff), 0.5);
++  }
++
++  /** pop: 0–1 när ett nytt skepp väljs (kort skalning). */
++  update(dt: number, def: ShipDef, pop: number, w: number, h: number): void {
++    this.setShip(def);
++    this.t += dt;
++    const t = this.t;
++    const yaw = 0.6 + t * 0.32; // långsam vridning
++    const hover = 0.55 + Math.sin(t * 1.3) * 0.06;
++    const s = 0.55 + 0.45 * pop;
++    for (const grp of [this.holder, this.mirror]) {
++      grp.rotation.set(Math.sin(t * 0.9) * 0.025, yaw, Math.sin(t * 1.1) * 0.03);
++      grp.position.y = grp === this.holder ? hover : -hover;
++      grp.scale.set(s, grp === this.holder ? s : -s, s);
++    }
++    this.floorMat.uniforms.t.value = t;
++    this.backMat.uniforms.t.value = t;
++    this.motes.rotation.y = t * 0.03;
++    // kameran: låg vinkel, andas sakta in och ut
++    const cam = this.camera;
++    // avstånd så att skeppet får plats i den fria ytan bredvid/ovanför menypanelen
++    const wide = w / h > 1.1;
++    const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
++    const fit = wide ? Math.min(tv * 0.9, tv * (w / h) * 0.45) : Math.min(tv * 0.6, tv * (w / h));
++    const R = (this.radius * 0.78) / fit + Math.sin(t * 0.21) * 0.6;
++    const ca = 0.35 + Math.sin(t * 0.13) * 0.12;
++    cam.position.set(Math.sin(ca) * R, 4.2 + Math.sin(t * 0.17) * 0.35, Math.cos(ca) * R);
++    cam.lookAt(0, 0.9, 0);
++    cam.aspect = w / h;
++    // skeppet hamnar bredvid/ovanför menypanelen
++    if (wide) cam.setViewOffset(w, h, -w * 0.22, 0, w, h);
++    else cam.setViewOffset(w, h, 0, h * 0.22, w, h);
++    cam.updateProjectionMatrix();
++  }
++}
 diff --git a/src/game/weather.ts b/src/game/weather.ts
 index bb59204..105ca96 100644
 --- a/src/game/weather.ts
