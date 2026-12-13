@@ -263,8 +263,11 @@ export class Game {
     const sky = this.pvSky;
     this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
     this.sunLight.castShadow = this.pvOn;
-    if (PREVIEW && this.pvCity && (this.track.def.id === 'neon' || this.track.def.id === 'cyber')) {
+    const th = this.track.def.theme;
+    if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
       this.pvFacade ??= facadeMaterial();
+      this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
+      this.pvFacade.roughness = th === 'ice' ? 0.22 : 0.34;
       this.pvFacade.envMap = this.env ?? null;
       this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');
     }

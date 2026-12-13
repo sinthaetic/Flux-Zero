@@ -198,10 +198,14 @@ export class CityLife {
 
     // --- dis mellan husen: tunna, glödande lager under banan ---
     const ht = hazeTexture();
-    const hz = theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0x1a6aff] : [0xff2bd6, 0x5a3cff, 0x19b6ff];
+    const hz = theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0x1a6aff]
+      : theme === 'water' ? [0x2affd0, 0x19b6ff, 0x0a5a7a]
+      : theme === 'ice' ? [0xbfe8ff, 0x7ad8ff, 0x9ab8ff]
+      : theme === 'mecha' ? [0xff6a1a, 0xff3a2a, 0x7ad0ff]
+      : [0xff2bd6, 0x5a3cff, 0x19b6ff];
     const layers = [
       { y: ty - 110, c: hz[0], o: 0.16 },
-      { y: ty - 170, c: hz[1], o: theme === 'cyber' ? 0.14 : 0.22 },
+      { y: ty - 170, c: hz[1], o: theme === 'cyber' || theme === 'mecha' ? 0.14 : theme === 'ice' ? 0.12 : 0.22 },
       { y: ty - 230, c: hz[2], o: 0.18 },
     ];
     for (const L of layers) {
