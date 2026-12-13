@@ -725,7 +725,7 @@ index 0000000..d9ebb72
 +  }
 +}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..7545c1b 100644
+index 411ad68..1d99f23 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -18,6 +18,8 @@ import { Weather, type WeatherMode } from './weather';
@@ -815,7 +815,7 @@ index 411ad68..7545c1b 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -213,6 +259,95 @@ export class Game {
+@@ -213,6 +259,103 @@ export class Game {
      if (this.ambient) this.scene.remove(this.ambient.group);
      this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
      this.scene.add(this.ambient.group);
@@ -829,6 +829,14 @@ index 411ad68..7545c1b 100644
 +    this.sunLight.castShadow = this.pvOn;
 +    const th = this.track.def.theme;
 +    this.world.setPillarKit(this.pvPillars);
++    if (PREVIEW) {
++      const RC: Record<string, [number, number, number]> = {
++        day: [0x19e6ff, 0xff2bd6, 0x2c2f38], dusk: [0xff3a6a, 0xffb020, 0x2a2328], water: [0x2affd0, 0xff2bd6, 0x10262c],
++        ice: [0x19e6ff, 0xff5ae0, 0x5d6e82], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
++      };
++      const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
++      this.world.previewRoad([rc[0], rc[1]], rc[2]);
++    }
 +    if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
 +      this.pvFacade ??= facadeMaterial();
 +      this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
@@ -911,7 +919,7 @@ index 411ad68..7545c1b 100644
    }
  
    private makeItems(): void {
-@@ -253,6 +388,7 @@ export class Game {
+@@ -253,6 +396,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -919,7 +927,7 @@ index 411ad68..7545c1b 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -268,6 +404,7 @@ export class Game {
+@@ -268,6 +412,7 @@ export class Game {
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
      }
      this.post.enabled = q !== 'low';
@@ -927,7 +935,7 @@ index 411ad68..7545c1b 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -285,6 +422,7 @@ export class Game {
+@@ -285,6 +430,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -935,7 +943,7 @@ index 411ad68..7545c1b 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -351,6 +489,8 @@ export class Game {
+@@ -351,6 +497,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -944,7 +952,7 @@ index 411ad68..7545c1b 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -784,6 +924,8 @@ export class Game {
+@@ -784,6 +932,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -953,7 +961,7 @@ index 411ad68..7545c1b 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,23 +939,23 @@ export class Game {
+@@ -797,23 +947,23 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -985,7 +993,7 @@ index 411ad68..7545c1b 100644
      this.world.setWet(w.wet);
      this.world.setOvercast(v);
      this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
-@@ -830,7 +972,10 @@ export class Game {
+@@ -830,7 +980,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -997,7 +1005,7 @@ index 411ad68..7545c1b 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +984,23 @@ export class Game {
+@@ -839,15 +992,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -1026,7 +1034,7 @@ index 411ad68..7545c1b 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +1008,7 @@ export class Game {
+@@ -855,6 +1016,7 @@ export class Game {
      }
    }
  
@@ -2039,7 +2047,7 @@ index bb59204..5f5af63 100644
      // blixtens ljus: två-tre snabba blinkningar
      this.flash = Math.max(0, this.flash - dt * 3.2);
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 21e262f..30e9a34 100644
+index 21e262f..0739da3 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -1,6 +1,8 @@
@@ -2178,10 +2186,70 @@ index 21e262f..30e9a34 100644
  
    /** Blöt väg: blankare, mer reflektion och mörkare asfalt. */
    setWet(w: number): void {
-@@ -558,6 +680,243 @@ export class World {
+@@ -558,6 +680,303 @@ export class World {
      m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
    }
  
++  /** Förhandsversion: futuristisk vägbana – kompositplattor med fogar, neonkanter, LED-stift och pilmarkering i mitten. */
++  previewRoad(cols: [number, number], base: number): void {
++    for (const m of this.roadMats) {
++      if (m.userData.pvRoad) continue;
++      m.userData.pvRoad = true;
++      m.map = null;
++      m.emissiveMap = null;
++      m.emissive.setHex(0x000000);
++      const prev = m.onBeforeCompile;
++      const U = {
++        pvRoadA: { value: new THREE.Color(cols[0]) },
++        pvRoadB: { value: new THREE.Color(cols[1]) },
++        pvRoadBase: { value: new THREE.Color(base) },
++        pvT: emberTime,
++      };
++      m.onBeforeCompile = (sh, r) => {
++        prev.call(m, sh, r);
++        Object.assign(sh.uniforms, U);
++        sh.vertexShader = sh.vertexShader
++          .replace('#include <common>', '#include <common>\nvarying vec2 vRoadUv;')
++          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvRoadUv = uv;');
++        sh.fragmentShader = sh.fragmentShader
++          .replace('#include <common>', `#include <common>
++varying vec2 vRoadUv;
++uniform vec3 pvRoadA, pvRoadB, pvRoadBase;
++uniform float pvT;
++float rH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
++// mjuk linje med kantutjämning: avstånd d, halv bredd w
++float rLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
++          .replace('#include <map_fragment>', `#include <map_fragment>
++float rx = (vRoadUv.x - 0.5) * ${TRACK_WIDTH.toFixed(1)};
++float ry = vRoadUv.y * ${TRACK_WIDTH.toFixed(1)};
++float ax = abs(rx);
++// plattor: två längsgående halvor, tvärfogar var 8:e meter, egen nyans per platta
++vec2 pid = vec2(step(0.0, rx), floor(ry / 8.0));
++float tint = 0.9 + 0.2 * rH(pid);
++float seam = max(rLine(abs(fract(ry / 8.0 + 0.5) - 0.5) * 8.0, 0.035), rLine(ax, 0.03) * step(1.6, 99.0));
++// tunna ytter-/inre kantlinjer och LED-stift mellan körfälten
++float edgeL = rLine(abs(rx + 12.25), 0.22), edgeR = rLine(abs(rx - 12.25), 0.22);
++float innerL = rLine(abs(rx + 11.55), 0.05) * step(0.35, fract(ry / 3.0));
++float innerR = rLine(abs(rx - 11.55), 0.05) * step(0.35, fract(ry / 3.0));
++vec2 sq = vec2(abs(ax - 6.4), abs(fract(ry / 4.0 + 0.5) - 0.5) * 4.0);
++float stud = rLine(length(sq), 0.11);
++// mitten: två tunna skenor + pilar som pekar framåt och vandrar långsamt
++float rails = rLine(abs(ax - 0.95), 0.045);
++float ch = fract((ry + ax * 0.9 - pvT * 3.0) / 7.0);
++float chev = rLine(abs(ch - 0.04) * 7.0, 0.16) * (1.0 - smoothstep(0.7, 0.85, ax));
++float aaFar = 1.0 - smoothstep(0.12, 0.6, fwidth(ry));
++diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.55 * seam);
++vec3 roadGlow = pvRoadA * (edgeL * 2.2 + innerL * 1.2) + pvRoadB * (edgeR * 2.2 + innerR * 1.2)
++  + vec3(0.85, 0.95, 1.0) * (rails * 0.9 + stud * 2.6 * aaFar)
++  + mix(pvRoadA, pvRoadB, 0.5) * chev * 1.6 * aaFar;
++diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR + rails + chev, 0.0, 1.0) * 0.6);`)
++          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;');
++      };
++      m.customProgramCacheKey = () => 'roadmirror_pvroad';
++      m.needsUpdate = true;
++    }
++  }
++
 +  /** Förhandsversion: Blender-roboten (hård yta) på robotarnas platser i Titanverket. */
 +  previewMecha(kit: Map<string, THREE.Mesh[]>, env: THREE.Texture | null): void {
 +    if (this.group.userData.pvMecha || !this.mechMats.length) return;
@@ -2422,7 +2490,7 @@ index 21e262f..30e9a34 100644
    /** Miljöreflektioner för vägen och barriärerna. */
    setEnv(tex: THREE.Texture): void {
      for (const m of this.pbr) {
-@@ -1383,8 +1742,11 @@ export class World {
+@@ -1383,8 +1802,11 @@ export class World {
        }
        if (blocked) continue;
        cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
@@ -2434,7 +2502,7 @@ index 21e262f..30e9a34 100644
      cols.forEach((m, i) => pillars.setMatrixAt(i, m));
      pillars.frustumCulled = false;
      g.add(pillars);
-@@ -1396,6 +1758,8 @@ export class World {
+@@ -1396,6 +1818,8 @@ export class World {
        sz.push(rd.pos[i * 3 + 2]);
      }
      const parts: THREE.BufferGeometry[] = [];
@@ -2443,7 +2511,7 @@ index 21e262f..30e9a34 100644
      const rock = pal.rock.map((c) => new THREE.Color(c));
      const green = new THREE.Color(pal.cap);
      const count = quality === 'high' ? 110 : 60;
-@@ -1417,6 +1781,7 @@ export class World {
+@@ -1417,6 +1841,7 @@ export class World {
        const h = 30 + r() * 150;
        const c = rock[Math.floor(r() * rock.length)];
        const baseY = seaY - 6;
@@ -2451,7 +2519,7 @@ index 21e262f..30e9a34 100644
        // deterministisk skakning av hörnen (samma position → samma förskjutning så ytan hänger ihop)
        const jit = (vx: number, vy: number, vz: number, k: number) => {
          const n = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + x * 0.013 + z * 0.017) * 43758.5453;
-@@ -1437,7 +1802,7 @@ export class World {
+@@ -1437,7 +1862,7 @@ export class World {
            }
          }
          g2.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -2460,7 +2528,7 @@ index 21e262f..30e9a34 100644
        };
        // klippkropp: avsmalnande, skrovlig, med mörkare bas och ljusare topp
        const body = new THREE.CylinderGeometry(rad * (0.55 + r() * 0.2), rad, h, 8, 3, true).toNonIndexed();
-@@ -1514,7 +1879,9 @@ export class World {
+@@ -1514,7 +1939,9 @@ export class World {
        foam.translate(x, seaY + 0.25, z);
        const fp = foam.getAttribute('position');
        for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
@@ -2470,7 +2538,7 @@ index 21e262f..30e9a34 100644
        placed++;
      }
      if (parts.length) {
-@@ -1523,6 +1890,13 @@ export class World {
+@@ -1523,6 +1950,13 @@ export class World {
        const rocks = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
        rocks.frustumCulled = false;
        g.add(rocks);
@@ -2484,7 +2552,7 @@ index 21e262f..30e9a34 100644
      }
  
      // sol, berg och moln fäst vid himlen (följer kameran)
-@@ -1546,6 +1920,7 @@ export class World {
+@@ -1546,6 +1980,7 @@ export class World {
      }
      const mt = new THREE.Mesh(mergeGeometries(hills)!, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
      mt.frustumCulled = false;
@@ -2492,7 +2560,7 @@ index 21e262f..30e9a34 100644
      this.skyFollow.push(mt);
      const cloudMat = new THREE.SpriteMaterial({ map: beaconTexture(), color: pal.cloud, opacity: 0.8, depthWrite: false, fog: false, transparent: true });
      for (let i = 0; i < 26; i++) {
-@@ -1762,6 +2137,7 @@ export class World {
+@@ -1762,6 +2197,7 @@ export class World {
          }
        }
        mech(m);
@@ -2500,7 +2568,7 @@ index 21e262f..30e9a34 100644
        return true;
      };
  
-@@ -1807,9 +2183,11 @@ export class World {
+@@ -1807,9 +2243,11 @@ export class World {
        const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.38, emissive: 0x39414f, emissiveIntensity: 1, envMapIntensity: 1.4 }));
        mesh.frustumCulled = false;
        g.add(mesh);
@@ -2512,7 +2580,7 @@ index 21e262f..30e9a34 100644
      }
      // kugghjul i mitten av varje loop (snurrar sakta)
      for (const lp of track.loops) {
-@@ -1887,6 +2265,7 @@ export class World {
+@@ -1887,6 +2325,7 @@ export class World {
      const body = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, H, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x07161a }));
      body.position.set(cx, bottom + H / 2, cz);
      g.add(body);
@@ -2520,7 +2588,7 @@ index 21e262f..30e9a34 100644
      const rAt = (y: number) => rBot + (rTop - rBot) * ((y - bottom) / H);
      const teal = new THREE.MeshBasicMaterial({ color: 0x2affd0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
      const amber = new THREE.MeshBasicMaterial({ color: 0xff7a1a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-@@ -2085,6 +2464,7 @@ export class World {
+@@ -2085,6 +2524,7 @@ export class World {
        }
        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
        parts.push(geo);
@@ -2528,7 +2596,7 @@ index 21e262f..30e9a34 100644
        if (h > 330) beacons.push(x, base + h + 2, z);
        placed++;
      }
-@@ -2092,6 +2472,7 @@ export class World {
+@@ -2092,6 +2532,7 @@ export class World {
      parts.forEach((p) => p.dispose());
      const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ map: windowTexture(), vertexColors: true }));
      mesh.frustumCulled = false;
@@ -2536,7 +2604,7 @@ index 21e262f..30e9a34 100644
      this.beacons = new THREE.Points(
        new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(beacons, 3)),
        new THREE.PointsMaterial({ color: 0xff3b5c, size: 7, sizeAttenuation: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, map: beaconTexture() }),
-@@ -2133,6 +2514,8 @@ export class World {
+@@ -2133,6 +2574,8 @@ export class World {
      if (this.finishBeam) this.finishBeam.opacity = 0.4 + 0.25 * Math.sin(this.t * 3);
      if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
      for (const gr of this.gears) gr.o.rotation.z += dt * gr.w;
@@ -2652,7 +2720,7 @@ index e88e03e..b101d09 100644
 +  document.body.append(panel, btn);
 +}
 diff --git a/src/strings.ts b/src/strings.ts
-index 813a976..8cc71ba 100644
+index 813a976..c178608 100644
 --- a/src/strings.ts
 +++ b/src/strings.ts
 @@ -175,7 +175,7 @@ const sv = {
@@ -2664,6 +2732,31 @@ index 813a976..8cc71ba 100644
    shipKestrel: 'Kestrel',
    shipBastion: 'Bastion',
    shipShard: 'Shard',
+@@ -244,17 +244,17 @@ const sv = {
+   scorePulse: 'PULS TRÄFF!',
+   respawn: 'Tillbaka i loppet',
+   track: 'Bana',
+-  trackNeon: 'Neonstaden',
+-  trackSun: 'Solkusten',
+-  trackMecha: 'Titanverket',
++  trackNeon: 'Neon City',
++  trackSun: 'Sun Coast',
++  trackMecha: 'Titan Works',
+   trackMechaSub: 'Mecha · loopar, spiraler & korkskruvar',
+-  trackAbyss: 'Djuphavet',
++  trackAbyss: 'The Deep',
+   trackAbyssSub: 'Under ytan · dyk, spiraler & två vägval',
+-  trackCryo: 'Kryobanan',
++  trackCryo: 'Cryo Circuit',
+   trackCryoSub: 'Snö & is · glaciärtunnel, korkskruv & vägval',
+-  trackCyber: 'Kromspiran',
++  trackCyber: 'Chrome Spire',
+   trackCyberSub: 'Natt · regn, spiral & två vägval',
+-  trackDusk: 'Glödklyftan',
++  trackDusk: 'Ember Canyon',
+   trackDuskSub: 'Skymning · ravin, genväg & tunnel',
+   trackNeonSub: 'Natt · hopp, hål & kikaner',
+   trackSunSub: 'Dag · tunnel, hopp & hårnålar',
 @@ -411,7 +411,7 @@ const en: Dictionary = {
    weatherOff: 'Dry',
    weatherRain: 'Rain',
@@ -2673,3 +2766,52 @@ index 813a976..8cc71ba 100644
    shipKestrel: 'Kestrel',
    shipBastion: 'Bastion',
    shipShard: 'Shard',
+diff --git a/src/ui/ui.ts b/src/ui/ui.ts
+index 1d77c54..f2111af 100644
+--- a/src/ui/ui.ts
++++ b/src/ui/ui.ts
+@@ -421,6 +421,7 @@ export class UI {
+        </div>`,
+     );
+     this.wire(s);
++    this.wireNameForm(s);
+     const btns = [...s.querySelectorAll<HTMLButtonElement>('footer .btn')];
+     btns.forEach((b) => (b.disabled = true));
+     window.setTimeout(() => btns.forEach((b) => (b.disabled = false)), 1500);
+@@ -718,19 +719,24 @@ export class UI {
+       );
+       s.addEventListener('fz-saved', () => (saved = true));
+     }
++    this.wireNameForm(s);
++  }
++
++  /** Initialformuläret i resultatrutorna: sparar utan att sidan laddas om. */
++  private wireNameForm(s: HTMLElement): void {
+     const form = s.querySelector<HTMLFormElement>('form');
+-    if (form) {
+-      const input = form.querySelector('input')!;
+-      input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-Z0-9ÅÄÖ]/g, '').slice(0, 3)));
+-      form.addEventListener('submit', (e) => {
+-        e.preventDefault();
+-        const name = input.value.padEnd(3, 'A').slice(0, 3);
+-        this.a.saveScore(name);
+-        form.classList.add('hidden');
+-        s.querySelector('[data-f=saved]')!.classList.remove('hidden');
+-        s.dispatchEvent(new Event('fz-saved'));
+-      });
+-    }
++    if (!form) return;
++    const input = form.querySelector('input')!;
++    input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-Z0-9ÅÄÖ]/g, '').slice(0, 3)));
++    form.addEventListener('submit', (e) => {
++      e.preventDefault();
++      input.blur();
++      const name = input.value.padEnd(3, 'A').slice(0, 3);
++      this.a.saveScore(name);
++      form.classList.add('hidden');
++      s.querySelector('[data-f=saved]')?.classList.remove('hidden');
++      s.dispatchEvent(new Event('fz-saved'));
++    });
+   }
+ 
+   private wire(root: HTMLElement): void {
