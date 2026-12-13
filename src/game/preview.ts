@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import type { Track } from './track';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { jsonToGlb } from './shipmodels';
 
 /** Förhandsversion (Blender-skepp + nytt ljus på Sun Coast). Påverkar inte vanliga bygget. */
 export const PREVIEW = !!import.meta.env.VITE_SHIP_PREVIEW;
@@ -13,13 +15,56 @@ export interface PreviewSky {
 }
 
 let skyP: Promise<PreviewSky | null> | null = null;
+/** Kvällshimmel (Poly Haven, CC0): låg, varm sol och spridda moln. */
+const SKY_FILE = 'evening_1k.hdr.json';
+
+/** Klippformationer byggda i Blender: tre havsstaplar och en udde (bakade texturer). Namn → delmeshar (en per material). */
+export type PreviewRocks = Map<string, THREE.Mesh[]>;
+let rocksP: Promise<PreviewRocks | null> | null = null;
+export function loadPreviewRocks(): Promise<PreviewRocks | null> {
+  if (rocksP) return rocksP;
+  rocksP = (async () => {
+    try {
+      const base = import.meta.env.BASE_URL;
+      const text = await (await fetch(`${base}models/rocks.gltf.json`)).text();
+      const w = window as unknown as { createImageBitmap?: unknown };
+      const cib = w.createImageBitmap;
+      w.createImageBitmap = undefined;
+      let gltf: { scene: THREE.Object3D };
+      try {
+        gltf = await new Promise((ok, no) => new GLTFLoader().parse(jsonToGlb(text), base, ok as never, no));
+      } finally {
+        w.createImageBitmap = cib;
+      }
+      gltf.scene.updateMatrixWorld(true);
+      const res: PreviewRocks = new Map();
+      for (const obj of gltf.scene.children) {
+        const meshes: THREE.Mesh[] = [];
+        obj.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          m.geometry.applyMatrix4(m.matrixWorld);
+          m.geometry.computeBoundingBox();
+          (m.material as THREE.MeshStandardMaterial).envMapIntensity = 0.5;
+          meshes.push(m);
+        });
+        if (meshes.length) res.set(obj.name, meshes);
+      }
+      return res;
+    } catch (e) {
+      console.warn('preview rocks', e);
+      return null;
+    }
+  })();
+  return rocksP;
+}
 
 /** Riktig molnhimmel (Poly Haven, CC0) som bakgrund och reflektionsmiljö. Solens topp klipps så bloom inte exploderar. */
 export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSky | null> {
   if (skyP) return skyP;
   skyP = (async () => {
     try {
-      const res = await fetch(`${import.meta.env.BASE_URL}models/sky_1k.hdr.json`);
+      const res = await fetch(`${import.meta.env.BASE_URL}models/${SKY_FILE}`);
       const b64 = ((await res.json()) as { hdr: string }).hdr;
       const bin = atob(b64);
       const buf = new Uint8Array(bin.length);
@@ -34,7 +79,7 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
         const l = px[i * 4] * 0.2126 + px[i * 4 + 1] * 0.7152 + px[i * 4 + 2] * 0.0722;
         if (l > best) { best = l; bi = i; }
       }
-      const CAP = 6;
+      const CAP = 2.2;
       for (let i = 0; i < w * h * 4; i += 4) {
         const m = Math.max(px[i], px[i + 1], px[i + 2]);
         if (m > CAP) { const k = CAP / m; px[i] *= k; px[i + 1] *= k; px[i + 2] *= k; }

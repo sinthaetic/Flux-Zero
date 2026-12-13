@@ -323,7 +323,7 @@ const glbScenes = new Map<string, THREE.Object3D>();
 const BAKED: Partial<Record<ShipId, string>> = import.meta.env.VITE_SHIP_PREVIEW ? { vektor: 'lans2', mammoth: 'mammoth' } : {};
 const baked = new Map<string, THREE.Object3D>();
 /** glTF-JSON med inbäddad buffert → GLB i minnet (artefaktvärden serverar inte .glb, och data:-hämtningar kan vara spärrade). */
-function jsonToGlb(text: string): ArrayBuffer {
+export function jsonToGlb(text: string): ArrayBuffer {
   const j = JSON.parse(text);
   const uri: string = j.buffers[0].uri;
   const bin = Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (ch) => ch.charCodeAt(0));

@@ -541,6 +541,51 @@ export class World {
   private wallTex: Array<[THREE.CanvasTexture, THREE.CanvasTexture]> = [];
   private roadBase = { rough: 0.85, env: 0.5 };
   private skyBase = new THREE.Color(0xffffff);
+  /** Kustbanor: var klipporna står (för att kunna byta till Blender-klippor i förhandsversionen). */
+  private rockSpots: Array<{ x: number; z: number; rad: number; h: number; baseY: number; seaY: number }> = [];
+  private coastRocks: THREE.Mesh | null = null;
+  private pillarsMesh: THREE.InstancedMesh | null = null;
+
+  /** Förhandsversion: byt de kantiga klipporna mot Blender-klippor (instansierade, slumpvis vridna). */
+  previewRocks(rocks: Map<string, THREE.Mesh[]>): void {
+    if (!this.coastRocks || this.group.userData.pvRocks) return;
+    this.group.userData.pvRocks = true;
+    this.coastRocks.visible = false;
+    const stacks = [...rocks.keys()].filter((k) => k.startsWith('stack'));
+    const head = [...rocks.keys()].find((k) => k.startsWith('headland'));
+    const r = rng(9191);
+    const assign = new Map<string, THREE.Matrix4[]>();
+    const q = new THREE.Quaternion();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    for (const sp of this.rockSpots) {
+      const big = head && sp.rad > 105 && sp.h < 120;
+      const key = big ? head! : stacks[Math.floor(r() * stacks.length)];
+      const ms = rocks.get(key)!;
+      const bb = new THREE.Box3();
+      for (const m of ms) bb.union(m.geometry.boundingBox!);
+      const sz = bb.getSize(new THREE.Vector3());
+      const wid = Math.max(sz.x, sz.z);
+      const sxz = (2 * sp.rad * (big ? 1.1 : 0.85)) / wid;
+      // i Blender låg vattenytan ~31,7 m över modellens nederkant; synlig höjd = resten
+      const WL = 31.7;
+      const vis = Math.max(5, sz.y - WL);
+      const sy = Math.min(sxz * 1.6, Math.max(sxz * 0.65, sp.h / vis));
+      q.setFromAxisAngle(yAxis, r() * Math.PI * 2);
+      const y = sp.seaY - WL * sy;
+      const m4 = new THREE.Matrix4().compose(new THREE.Vector3(sp.x, y, sp.z), q, new THREE.Vector3(sxz, sy, sxz));
+      if (!assign.has(key)) assign.set(key, []);
+      assign.get(key)!.push(m4);
+    }
+    for (const [key, mats] of assign) {
+      for (const src of rocks.get(key)!) {
+        const im = new THREE.InstancedMesh(src.geometry, src.material, mats.length);
+        mats.forEach((m4, i) => im.setMatrixAt(i, m4));
+        im.frustumCulled = false;
+        im.receiveShadow = true;
+        this.group.add(im);
+      }
+    }
+  }
 
   get roadMaterials(): THREE.MeshStandardMaterial[] {
     return this.roadMats;
@@ -562,21 +607,38 @@ export class World {
     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
   }
 
+  /** Förhandsversion: neonringar högst upp på pelarna under vägen. */
+  private previewPillarNeon(): void {
+    const p = this.pillarsMesh;
+    if (!p) return;
+    const geo = new THREE.BoxGeometry(3.7, 0.35, 3.7);
+    const cols = [0x19e6ff, 0xff2bd6];
+    for (let c = 0; c < 2; c++) {
+      const idx: number[] = [];
+      for (let i = c; i < p.count; i += 2) idx.push(i);
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(cols[c]).multiplyScalar(2.4), fog: false }), idx.length);
+      const m = new THREE.Matrix4(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+      idx.forEach((i, k) => {
+        p.getMatrixAt(i, m);
+        m.decompose(pos, q, sc);
+        // två ringar: strax under vägen och en bit ner
+        pos.y += sc.y / 2 - 2.2;
+        im.setMatrixAt(k, new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, 1, 1)));
+      });
+      im.frustumCulled = false;
+      this.group.add(im);
+    }
+  }
+
   /** Förhandsversion: dölj den målade himlen (HDR-himlen tar över), disa bergen mot horisonten och slå på skuggor. */
-  previewLook(horizon: THREE.Color, _sun: THREE.Vector3): void {
+  previewLook(_horizon: THREE.Color, _sun: THREE.Vector3): void {
     if (this.group.userData.pvLook) return;
     this.group.userData.pvLook = true;
+    this.previewPillarNeon();
     if (this.sky) this.sky.visible = false;
     for (const o of this.skyFollow) {
-      if ((o as THREE.Sprite).isSprite) { o.visible = false; continue; }
-      const m = o as THREE.Mesh;
-      const c = m.geometry?.getAttribute('color') as THREE.BufferAttribute | undefined;
-      if (c) {
-        for (let i = 0; i < c.count; i++) {
-          c.setXYZ(i, c.getX(i) * 0.45 + horizon.r * 0.55, c.getY(i) * 0.45 + horizon.g * 0.55, c.getZ(i) * 0.45 + horizon.b * 0.55);
-        }
-        c.needsUpdate = true;
-      }
+      // målade berg och moln: HDR-himlen har egen horisont
+      o.visible = false;
     }
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -1418,6 +1480,7 @@ export class World {
       cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
     }
     const pillars = new THREE.InstancedMesh(col, new THREE.MeshLambertMaterial({ color: 0xe6dccb }), cols.length);
+    this.pillarsMesh = pillars;
     cols.forEach((m, i) => pillars.setMatrixAt(i, m));
     pillars.frustumCulled = false;
     g.add(pillars);
@@ -1429,6 +1492,8 @@ export class World {
       sz.push(rd.pos[i * 3 + 2]);
     }
     const parts: THREE.BufferGeometry[] = [];
+    const foamParts: THREE.BufferGeometry[] = [];
+    let sink = parts;
     const rock = pal.rock.map((c) => new THREE.Color(c));
     const green = new THREE.Color(pal.cap);
     const count = quality === 'high' ? 110 : 60;
@@ -1450,6 +1515,7 @@ export class World {
       const h = 30 + r() * 150;
       const c = rock[Math.floor(r() * rock.length)];
       const baseY = seaY - 6;
+      this.rockSpots.push({ x, z, rad, h, baseY, seaY });
       // deterministisk skakning av hörnen (samma position → samma förskjutning så ytan hänger ihop)
       const jit = (vx: number, vy: number, vz: number, k: number) => {
         const n = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + x * 0.013 + z * 0.017) * 43758.5453;
@@ -1470,7 +1536,7 @@ export class World {
           }
         }
         g2.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        parts.push(g2);
+        sink.push(g2);
       };
       // klippkropp: avsmalnande, skrovlig, med mörkare bas och ljusare topp
       const body = new THREE.CylinderGeometry(rad * (0.55 + r() * 0.2), rad, h, 8, 3, true).toNonIndexed();
@@ -1547,7 +1613,9 @@ export class World {
       foam.translate(x, seaY + 0.25, z);
       const fp = foam.getAttribute('position');
       for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
+      sink = foamParts;
       finish(foam, () => new THREE.Color(0xd8f0ee));
+      sink = parts;
       placed++;
     }
     if (parts.length) {
@@ -1556,6 +1624,13 @@ export class World {
       const rocks = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
       rocks.frustumCulled = false;
       g.add(rocks);
+      this.coastRocks = rocks;
+    }
+    if (foamParts.length) {
+      const fm = new THREE.Mesh(mergeGeometries(foamParts)!, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+      foamParts.forEach((p) => p.dispose());
+      fm.frustumCulled = false;
+      g.add(fm);
     }
 
     // sol, berg och moln fäst vid himlen (följer kameran)

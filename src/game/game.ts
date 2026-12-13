@@ -19,7 +19,7 @@ import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, neonEdges, type PreviewSky } from './preview';
+import { PREVIEW, loadPreviewSky, loadPreviewRocks, neonEdges, type PreviewSky, type PreviewRocks } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -96,6 +96,7 @@ export class Game {
   /** Grundvärden för dimma/ljus (från temat, eller förhandsversionens himmel). */
   private base = { fog: new THREE.Color(), near: 100, far: 1000, hemiI: 1, sunI: 1, bgI: 1 };
   private pvSky: PreviewSky | null = null;
+  private pvRocks: PreviewRocks | null = null;
   private mirror = new RoadMirror();
   private mirrorHide: THREE.Object3D[] = [];
   private pvOn = false;
@@ -191,8 +192,9 @@ export class Game {
       sc.normalBias = 0.06;
       this.scene.add(this.sunLight.target);
       (window as unknown as { __g: unknown }).__g = this;
-      loadPreviewSky(this.renderer).then((s) => {
+      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks()]).then(([s, r]) => {
         this.pvSky = s;
+        this.pvRocks = r;
         this.applyPreview();
       });
     }
@@ -257,29 +259,35 @@ export class Game {
     this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
     this.sunLight.castShadow = this.pvOn;
     if (!this.pvOn || !sky) return;
-    const K = 0.95;
+    // kväll: himlen lite mörkare så att neonet bär stämningen
+    const K = 0.55;
     this.base.bgI = K;
     this.scene.background = sky.bg;
     this.scene.backgroundIntensity = K;
-    this.base.fog.copy(sky.horizon).multiplyScalar(K * 1.05);
-    this.base.near = 30;
-    this.base.far = 1450;
+    this.base.fog.copy(sky.horizon).multiplyScalar(K * 0.8);
+    this.base.near = 40;
+    this.base.far = 1300;
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(this.base.fog);
     fog.near = this.base.near;
     fog.far = this.base.far;
-    this.hemi.color.copy(sky.horizon).multiplyScalar(1.3);
-    this.hemi.groundColor.setHex(0x6a5a48);
-    this.base.hemiI = this.hemi.intensity = 0.85;
-    this.sunLight.color.setHex(0xffe0b8);
-    this.base.sunI = this.sunLight.intensity = 3.4;
+    // blåviolett skuggljus, varm låg sol
+    this.hemi.color.setHex(0x8a90c8);
+    this.hemi.groundColor.setHex(0x4a3040);
+    this.base.hemiI = this.hemi.intensity = 0.75;
+    this.sunLight.color.setHex(0xffa860);
+    this.base.sunI = this.sunLight.intensity = 3.2;
+    // ljuset/skuggorna: lite högre än den synliga solen (annars blir skuggorna oändligt långa)
     this.pvDir.copy(sky.sunDir);
+    this.pvDir.y = Math.max(this.pvDir.y, 0.3);
+    this.pvDir.normalize();
     this.post.sunDir = sky.sunDir.clone();
-    this.post.sunStrength = 0.8;
-    this.post.setSunColor(0xffe6c0);
+    this.post.sunStrength = 0.45;
+    this.post.setSunColor(0xffb070);
     setShipEnv(sky.env);
     this.world.setEnv(sky.env);
     this.world.previewLook(sky.horizon, sky.sunDir);
+    if (this.pvRocks) this.world.previewRocks(this.pvRocks);
     if (!this.world.group.userData.neon) {
       this.world.group.userData.neon = true;
       for (const t of [this.track, ...this.track.forks.map((fk) => fk.track)]) this.world.group.add(neonEdges(t, [0x19e6ff, 0xff2bd6]));
@@ -299,7 +307,7 @@ export class Game {
   /** Blank/blöt väg: rita spegelbilden i vägbanans plan där spelaren är. */
   private renderMirror(f: { pos: THREE.Vector3; up: THREE.Vector3 }, cam: THREE.PerspectiveCamera): void {
     const night = isNight(this.track.def.theme);
-    const k = this.quality === 'low' ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : 0));
+    const k = this.quality === 'low' ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : this.pvOn ? 0.22 : 0));
     this.mirror.uniforms.mirrorK.value = k;
     if (k < 0.01) return;
     cam.updateMatrixWorld();
