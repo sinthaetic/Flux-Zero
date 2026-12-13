@@ -680,6 +680,66 @@ export class World {
     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
   }
 
+  /** Förhandsversion: futuristisk vägbana – kompositplattor med fogar, neonkanter, LED-stift och pilmarkering i mitten. */
+  previewRoad(cols: [number, number], base: number): void {
+    for (const m of this.roadMats) {
+      if (m.userData.pvRoad) continue;
+      m.userData.pvRoad = true;
+      m.map = null;
+      m.emissiveMap = null;
+      m.emissive.setHex(0x000000);
+      const prev = m.onBeforeCompile;
+      const U = {
+        pvRoadA: { value: new THREE.Color(cols[0]) },
+        pvRoadB: { value: new THREE.Color(cols[1]) },
+        pvRoadBase: { value: new THREE.Color(base) },
+        pvT: emberTime,
+      };
+      m.onBeforeCompile = (sh, r) => {
+        prev.call(m, sh, r);
+        Object.assign(sh.uniforms, U);
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vRoadUv;')
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvRoadUv = uv;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>
+varying vec2 vRoadUv;
+uniform vec3 pvRoadA, pvRoadB, pvRoadBase;
+uniform float pvT;
+float rH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+// mjuk linje med kantutjämning: avstånd d, halv bredd w
+float rLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
+          .replace('#include <map_fragment>', `#include <map_fragment>
+float rx = (vRoadUv.x - 0.5) * ${TRACK_WIDTH.toFixed(1)};
+float ry = vRoadUv.y * ${TRACK_WIDTH.toFixed(1)};
+float ax = abs(rx);
+// plattor: två längsgående halvor, tvärfogar var 8:e meter, egen nyans per platta
+vec2 pid = vec2(step(0.0, rx), floor(ry / 8.0));
+float tint = 0.9 + 0.2 * rH(pid);
+float seam = max(rLine(abs(fract(ry / 8.0 + 0.5) - 0.5) * 8.0, 0.035), rLine(ax, 0.03) * step(1.6, 99.0));
+// tunna ytter-/inre kantlinjer och LED-stift mellan körfälten
+float edgeL = rLine(abs(rx + 12.25), 0.22), edgeR = rLine(abs(rx - 12.25), 0.22);
+float innerL = rLine(abs(rx + 11.55), 0.05) * step(0.35, fract(ry / 3.0));
+float innerR = rLine(abs(rx - 11.55), 0.05) * step(0.35, fract(ry / 3.0));
+vec2 sq = vec2(abs(ax - 6.4), abs(fract(ry / 4.0 + 0.5) - 0.5) * 4.0);
+float stud = rLine(length(sq), 0.11);
+// mitten: två tunna skenor + pilar som pekar framåt och vandrar långsamt
+float rails = rLine(abs(ax - 0.95), 0.045);
+float ch = fract((ry + ax * 0.9 - pvT * 3.0) / 7.0);
+float chev = rLine(abs(ch - 0.04) * 7.0, 0.16) * (1.0 - smoothstep(0.7, 0.85, ax));
+float aaFar = 1.0 - smoothstep(0.12, 0.6, fwidth(ry));
+diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.55 * seam);
+vec3 roadGlow = pvRoadA * (edgeL * 2.2 + innerL * 1.2) + pvRoadB * (edgeR * 2.2 + innerR * 1.2)
+  + vec3(0.85, 0.95, 1.0) * (rails * 0.9 + stud * 2.6 * aaFar)
+  + mix(pvRoadA, pvRoadB, 0.5) * chev * 1.6 * aaFar;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR + rails + chev, 0.0, 1.0) * 0.6);`)
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;');
+      };
+      m.customProgramCacheKey = () => 'roadmirror_pvroad';
+      m.needsUpdate = true;
+    }
+  }
+
   /** Förhandsversion: Blender-roboten (hård yta) på robotarnas platser i Titanverket. */
   previewMecha(kit: Map<string, THREE.Mesh[]>, env: THREE.Texture | null): void {
     if (this.group.userData.pvMecha || !this.mechMats.length) return;
