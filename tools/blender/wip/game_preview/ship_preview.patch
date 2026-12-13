@@ -52,10 +52,10 @@ index 28d9ce1..50db6f2 100644
      this.killEngine(false);
 diff --git a/src/game/citylife.ts b/src/game/citylife.ts
 new file mode 100644
-index 0000000..27ca990
+index 0000000..f5d15de
 --- /dev/null
 +++ b/src/game/citylife.ts
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,287 @@
 +import * as THREE from 'three';
 +
 +/** Förhandsversion: liv i Neonstaden – flygande trafik, dis mellan husen och holografiska skyltar. */
@@ -256,10 +256,14 @@ index 0000000..27ca990
 +
 +    // --- dis mellan husen: tunna, glödande lager under banan ---
 +    const ht = hazeTexture();
-+    const hz = theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0x1a6aff] : [0xff2bd6, 0x5a3cff, 0x19b6ff];
++    const hz = theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0x1a6aff]
++      : theme === 'water' ? [0x2affd0, 0x19b6ff, 0x0a5a7a]
++      : theme === 'ice' ? [0xbfe8ff, 0x7ad8ff, 0x9ab8ff]
++      : theme === 'mecha' ? [0xff6a1a, 0xff3a2a, 0x7ad0ff]
++      : [0xff2bd6, 0x5a3cff, 0x19b6ff];
 +    const layers = [
 +      { y: ty - 110, c: hz[0], o: 0.16 },
-+      { y: ty - 170, c: hz[1], o: theme === 'cyber' ? 0.14 : 0.22 },
++      { y: ty - 170, c: hz[1], o: theme === 'cyber' || theme === 'mecha' ? 0.14 : theme === 'ice' ? 0.12 : 0.22 },
 +      { y: ty - 230, c: hz[2], o: 0.18 },
 +    ];
 +    for (const L of layers) {
@@ -340,7 +344,7 @@ index 0000000..27ca990
 +  }
 +}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..5c1f9f6 100644
+index 411ad68..05e661c 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -18,6 +18,8 @@ import { Weather, type WeatherMode } from './weather';
@@ -426,7 +430,7 @@ index 411ad68..5c1f9f6 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -213,6 +255,88 @@ export class Game {
+@@ -213,6 +255,91 @@ export class Game {
      if (this.ambient) this.scene.remove(this.ambient.group);
      this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
      this.scene.add(this.ambient.group);
@@ -438,8 +442,11 @@ index 411ad68..5c1f9f6 100644
 +    const sky = this.pvSky;
 +    this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
 +    this.sunLight.castShadow = this.pvOn;
-+    if (PREVIEW && this.pvCity && (this.track.def.id === 'neon' || this.track.def.id === 'cyber')) {
++    const th = this.track.def.theme;
++    if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
 +      this.pvFacade ??= facadeMaterial();
++      this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
++      this.pvFacade.roughness = th === 'ice' ? 0.22 : 0.34;
 +      this.pvFacade.envMap = this.env ?? null;
 +      this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');
 +    }
@@ -515,7 +522,7 @@ index 411ad68..5c1f9f6 100644
    }
  
    private makeItems(): void {
-@@ -253,6 +377,7 @@ export class Game {
+@@ -253,6 +380,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -523,7 +530,7 @@ index 411ad68..5c1f9f6 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -268,6 +393,7 @@ export class Game {
+@@ -268,6 +396,7 @@ export class Game {
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
      }
      this.post.enabled = q !== 'low';
@@ -531,7 +538,7 @@ index 411ad68..5c1f9f6 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -285,6 +411,7 @@ export class Game {
+@@ -285,6 +414,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -539,7 +546,7 @@ index 411ad68..5c1f9f6 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -351,6 +478,8 @@ export class Game {
+@@ -351,6 +481,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -548,7 +555,7 @@ index 411ad68..5c1f9f6 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -784,6 +913,8 @@ export class Game {
+@@ -784,6 +916,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -557,7 +564,7 @@ index 411ad68..5c1f9f6 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,23 +928,23 @@ export class Game {
+@@ -797,23 +931,23 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -589,7 +596,7 @@ index 411ad68..5c1f9f6 100644
      this.world.setWet(w.wet);
      this.world.setOvercast(v);
      this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
-@@ -830,7 +961,10 @@ export class Game {
+@@ -830,7 +964,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -601,7 +608,7 @@ index 411ad68..5c1f9f6 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +973,23 @@ export class Game {
+@@ -839,15 +976,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -630,7 +637,7 @@ index 411ad68..5c1f9f6 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +997,7 @@ export class Game {
+@@ -855,6 +1000,7 @@ export class Game {
      }
    }
  
