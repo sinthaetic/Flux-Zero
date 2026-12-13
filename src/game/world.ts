@@ -548,6 +548,7 @@ export class World {
   private pillarsMesh: THREE.InstancedMesh | null = null;
   private citySpots: CitySpot[] = [];
   private cityLife: CityLife | null = null;
+  private spireBody: THREE.Mesh | null = null;
   private cityMesh: THREE.Mesh | null = null;
 
   /** Förhandsversion: byt de kantiga klipporna mot Blender-klippor (instansierade, slumpvis vridna). */
@@ -636,7 +637,8 @@ export class World {
         this.group.add(im);
       }
     }
-    this.cityLife = new CityLife(this.citySpots, quality);
+    if (this.spireBody) this.spireBody.material = facade;
+    this.cityLife = new CityLife(this.citySpots, quality, this.theme);
     this.group.add(this.cityLife.group);
   }
 
@@ -2048,6 +2050,7 @@ export class World {
     const body = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, H, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x07161a }));
     body.position.set(cx, bottom + H / 2, cz);
     g.add(body);
+    this.spireBody = body;
     const rAt = (y: number) => rBot + (rTop - rBot) * ((y - bottom) / H);
     const teal = new THREE.MeshBasicMaterial({ color: 0x2affd0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
     const amber = new THREE.MeshBasicMaterial({ color: 0xff7a1a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });

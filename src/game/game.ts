@@ -261,7 +261,7 @@ export class Game {
     const sky = this.pvSky;
     this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
     this.sunLight.castShadow = this.pvOn;
-    if (PREVIEW && this.pvCity && this.track.def.id === 'neon') {
+    if (PREVIEW && this.pvCity && (this.track.def.id === 'neon' || this.track.def.id === 'cyber')) {
       this.pvFacade ??= facadeMaterial();
       this.pvFacade.envMap = this.env ?? null;
       this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');

@@ -90,7 +90,11 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
         varying vec3 vPvPos;
         varying vec3 vPvN;
         varying float vPvId;
-        float pvHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+        float pvHash(vec2 p) {
+          vec3 p3 = fract(vec3(mod(p.xyx, 4096.0)) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
+        }`)
       .replace('#include <color_fragment>', '')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
@@ -101,7 +105,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
             vec2 cell = floor(q);
             vec2 fq = fract(q);
             float win = smoothstep(0.1, 0.2, fq.x) * smoothstep(0.9, 0.8, fq.x) * smoothstep(0.16, 0.26, fq.y) * smoothstep(0.86, 0.76, fq.y);
-            float seed = vPvId * 7.31 + dot(pn.xz, vec2(3.1, 5.7));
+            float seed = floor(vPvId + 0.5) * 7.31 + floor(dot(pn.xz, vec2(3.1, 5.7)) * 4.0 + 0.5);
             float h = pvHash(cell + seed);
             float floorOn = step(0.38, pvHash(vec2(cell.y * 0.37, seed)));
             float lit = step(0.6, h) * floorOn;

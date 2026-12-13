@@ -120,7 +120,7 @@ export class CityLife {
   private holoTime = { value: 0 };
   private holos: THREE.Mesh[] = [];
 
-  constructor(spots: CitySpot[], quality: 'high' | 'low') {
+  constructor(spots: CitySpot[], quality: 'high' | 'low', theme = 'night') {
     const r = rng(2026);
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, ty = 0;
     for (const s of spots) {
@@ -198,10 +198,11 @@ export class CityLife {
 
     // --- dis mellan husen: tunna, glödande lager under banan ---
     const ht = hazeTexture();
+    const hz = theme === 'cyber' ? [0x2affd0, 0xff7a1a, 0x1a6aff] : [0xff2bd6, 0x5a3cff, 0x19b6ff];
     const layers = [
-      { y: ty - 110, c: 0xff2bd6, o: 0.16 },
-      { y: ty - 170, c: 0x5a3cff, o: 0.22 },
-      { y: ty - 230, c: 0x19b6ff, o: 0.18 },
+      { y: ty - 110, c: hz[0], o: 0.16 },
+      { y: ty - 170, c: hz[1], o: theme === 'cyber' ? 0.14 : 0.22 },
+      { y: ty - 230, c: hz[2], o: 0.18 },
     ];
     for (const L of layers) {
       const t = ht.clone();
