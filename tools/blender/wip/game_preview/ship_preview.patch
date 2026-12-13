@@ -1523,7 +1523,7 @@ index 0000000..2554bdf
 +  }
 +}
 diff --git a/src/game/post.ts b/src/game/post.ts
-index 4bc8a4f..ad78fed 100644
+index 4bc8a4f..40419e5 100644
 --- a/src/game/post.ts
 +++ b/src/game/post.ts
 @@ -13,7 +13,10 @@ void main() {
@@ -1542,7 +1542,7 @@ index 4bc8a4f..ad78fed 100644
  uniform sampler2D tScene; uniform sampler2D tBloom;
  uniform float strength; uniform float aberr; uniform float vignette;
 -uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
-+uniform float mblur; uniform vec4 drops[24]; uniform vec4 dropV[24]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
++uniform float mblur; uniform vec4 drops[32]; uniform vec4 dropV[32]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
  varying vec2 vUv;
  void main() {
    vec2 d = vUv - 0.5;
@@ -1554,7 +1554,7 @@ index 4bc8a4f..ad78fed 100644
 +  float inDrop = 0.0;
 +  // regndroppar på linsen: varje droppe är en liten omvänd lins (mörk kant, blänk). Rörliga droppar dras ut
 +  // i rörelseriktningen (tårform: rund front, smal svans) och lämnar ett smalt, vått spår som bryter ljuset svagt.
-+  for (int i = 0; i < 24; i++) {
++  for (int i = 0; i < 32; i++) {
      vec4 dr = drops[i];
      if (dr.w <= 0.0) continue;
 +    vec4 dv = dropV[i];
@@ -1627,8 +1627,8 @@ index 4bc8a4f..ad78fed 100644
        aberr: { value: 0.002 },
        vignette: { value: 0.55 },
 -      drops: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
-+      drops: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
-+      dropV: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, -1, 1, 0)) },
++      drops: { value: Array.from({ length: 32 }, () => new THREE.Vector4()) },
++      dropV: { value: Array.from({ length: 32 }, () => new THREE.Vector4(0, -1, 1, 0)) },
        aspect: { value: 1.6 },
        flash: { value: 0 },
        gloom: { value: 0 },
@@ -2259,7 +2259,7 @@ index d7f260d..2ba41ed 100644
    // Slå ihop alla delar per material → några få ritanrop per skepp (viktigt med 8 skepp på mobil)
    const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
 diff --git a/src/game/weather.ts b/src/game/weather.ts
-index bb59204..669351f 100644
+index bb59204..105ca96 100644
 --- a/src/game/weather.ts
 +++ b/src/game/weather.ts
 @@ -20,7 +20,7 @@ export interface WeatherShip {
@@ -2267,7 +2267,7 @@ index bb59204..669351f 100644
  }
  
 -const MAX_DROPS = 12;
-+const MAX_DROPS = 24;
++const MAX_DROPS = 32;
  /** Regnar det under det här loppet? Avgörs en gång per lopp (inte vid varje väntetimer). */
  const rnd = (a: number, b: number) => a + Math.random() * (b - a);
  
@@ -2393,15 +2393,25 @@ index bb59204..669351f 100644
      const p = PROFILE[theme];
      this.willRain = Math.random() < p.chance;
      this.rain = this.wet = 0;
-@@ -200,11 +273,19 @@ export class Weather {
+@@ -200,11 +273,29 @@ export class Weather {
      if (this.theme === 'ice') return; // snö blir inte vattendroppar på linsen
      if (this.visible < 0.12 && !big) return;
      for (let i = 0; i < n; i++) {
 -      if (this.drops.length >= MAX_DROPS) this.drops.shift();
 -      const r = big ? rnd(0.05, 0.1) : rnd(0.02, 0.06);
 -      this.drops.push({ x: rnd(0.04, 0.96), y: rnd(0.15, 0.95), r, age: 0, life: rnd(2.2, 5), vy: rnd(0.004, 0.03), jerk: rnd(0, 6) });
-+      const r = big ? rnd(0.045, 0.085) : rnd(0.014, 0.05) * (Math.random() < 0.2 ? 1.5 : 1);
-+      this.addDrop({ x: rnd(0.04, 0.96), y: rnd(0.12, 0.95), r, age: 0, life: rnd(3, 7), vx: 0, vy: 0, seed: rnd(0, 100), hold: 0, trail: 0, dx: 0, dy: -1, bead: false });
++      // varierad storlek: många små pärlor, en del mellanstora, få stora (små sitter kvar längre, stora rinner)
++      const u = Math.random();
++      const r = big ? rnd(0.035, 0.085) * (Math.random() < 0.4 ? 0.5 : 1) : u < 0.45 ? rnd(0.008, 0.017) : u < 0.87 ? rnd(0.017, 0.038) : rnd(0.038, 0.07);
++      const x = rnd(0.04, 0.96), y = rnd(0.12, 0.95);
++      this.addDrop({ x, y, r, age: 0, life: r < 0.017 ? rnd(2, 5) : rnd(3, 7), vx: 0, vy: 0, seed: rnd(0, 100), hold: 0, trail: 0, dx: 0, dy: -1, bead: false });
++      // ett plask stänker ibland några mikropärlor runt nedslaget
++      if (r > 0.03 && Math.random() < 0.5) {
++        for (let k = 0, m = 1 + ((Math.random() * 3) | 0); k < m; k++) {
++          const a = rnd(0, 6.283), dd = r * rnd(1.4, 2.6);
++          this.addDrop({ x: x + Math.cos(a) * dd * 0.56, y: y + Math.sin(a) * dd, r: rnd(0.006, 0.012), age: 0, life: rnd(1.5, 3.5), vx: 0, vy: 0, seed: 0, hold: 0, trail: 0, dx: 0, dy: -1, bead: true });
++        }
++      }
      }
    }
 +  private addDrop(d: Drop): void {
@@ -2416,7 +2426,7 @@ index bb59204..669351f 100644
  
    update(
      dt: number,
-@@ -228,6 +309,7 @@ export class Weather {
+@@ -228,6 +319,7 @@ export class Weather {
      this.updateLines(dt, camera, speed);
      this.updateDrops(dt, speed, aspect);
      this.updateSpray(dt, ships);
@@ -2424,7 +2434,7 @@ index bb59204..669351f 100644
      this.updateLightning(dt);
    }
  
-@@ -287,7 +369,7 @@ export class Weather {
+@@ -287,7 +379,7 @@ export class Weather {
      const on = v > 0.02;
      this.rainLines.visible = on;
      if (!on) return;
@@ -2433,7 +2443,7 @@ index bb59204..669351f 100644
      // regnet faller mot världens "ner", oavsett kamerans lutning (korkskruv m.m.)
      camera.getWorldQuaternion(this.tmpQ).invert();
      const snow = this.theme === 'ice';
-@@ -316,47 +398,136 @@ export class Weather {
+@@ -316,47 +408,136 @@ export class Weather {
        this.lp[a + 4] = y - vy * L;
        this.lp[a + 5] = z - vz * L;
      }
@@ -2488,7 +2498,7 @@ index bb59204..669351f 100644
        d.age += dt;
 -      if (d.age > d.life) {
 -        this.drops.splice(i, 1);
-+      if (d.age > d.life || d.r < 0.006) {
++      if (d.age > d.life || d.r < 0.004) {
 +        ds.splice(i, 1);
 +        continue;
 +      }
@@ -2551,7 +2561,7 @@ index bb59204..669351f 100644
 +        // ibland blir en liten pärla kvar i spåret
 +        if (Math.random() < vl * dt * 9 && d.r > 0.02) {
 +          d.r *= 0.96;
-+          this.addDrop({ x: d.x - (d.dx * d.r * 1.6) / aspect, y: d.y - d.dy * d.r * 1.6, r: d.r * rnd(0.22, 0.35), age: 0, life: rnd(0.8, 2.5), vx: 0, vy: 0, seed: 0, hold: 0, trail: 0, dx: 0, dy: -1, bead: true });
++          this.addDrop({ x: d.x - (d.dx * d.r * 1.6) / aspect, y: d.y - d.dy * d.r * 1.6, r: d.r * rnd(0.15, 0.4), age: 0, life: rnd(0.8, 2.5), vx: 0, vy: 0, seed: 0, hold: 0, trail: 0, dx: 0, dy: -1, bead: true });
 +        }
 +      } else d.trail = Math.max(0, d.trail - dt * 0.12); // spåret torkar
 +      if (d.x < -0.15 || d.x > 1.15 || d.y < -0.15 || d.y > 1.15) d.age = d.life;
@@ -2594,7 +2604,7 @@ index bb59204..669351f 100644
    }
  
    private updateSpray(dt: number, ships: WeatherShip[]): void {
-@@ -397,6 +568,51 @@ export class Weather {
+@@ -397,6 +578,51 @@ export class Weather {
      this.spray.geometry.attributes.color.needsUpdate = true;
    }
  
