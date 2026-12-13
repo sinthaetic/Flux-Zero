@@ -18,6 +18,7 @@ import { Weather, type WeatherMode } from './weather';
 import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
+import { RoadMirror } from './mirror';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -139,6 +140,11 @@ export class Game {
   private accDt = 0;
   private skipFrame = false;
   private fastFor = 0;
+  private jit = 0;
+  private postAutoOff = false;
+  private okFor = 0;
+  private mirror = new RoadMirror();
+  private mirrorHide: THREE.Object3D[] = [];
   private quality: Quality = 'auto';
 
   constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
@@ -160,11 +166,13 @@ export class Game {
     this.world = new World(this.track, this.worldQuality);
     this.applyBarriers();
     this.scene.add(this.world.group);
+    this.attachMirror();
     this.scene.add(this.hemi, this.sunLight);
     this.makeItems();
     this.weather = new Weather(this.worldQuality);
     this.weather.mode = load<WeatherMode>('weather', 'auto');
     this.scene.add(this.weather.spray);
+    this.scene.add(this.weather.splashes);
     this.applyTheme();
 
     this.scene.add(this.ship.group);
@@ -215,6 +223,25 @@ export class Game {
     this.scene.add(this.ambient.group);
   }
 
+  private attachMirror(): void {
+    const mats = this.world.roadMaterials;
+    for (const m of mats) this.mirror.attach(m);
+    this.mirrorHide = [];
+    this.world.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && mats.includes((o as THREE.Mesh).material as THREE.MeshStandardMaterial)) this.mirrorHide.push(o);
+    });
+  }
+
+  /** Blank/blöt väg: rita spegelbilden i vägbanans plan där spelaren är. */
+  private renderMirror(f: { pos: THREE.Vector3; up: THREE.Vector3 }, cam: THREE.PerspectiveCamera): void {
+    const night = isNight(this.track.def.theme);
+    const k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : 0));
+    this.mirror.uniforms.mirrorK.value = k;
+    if (k < 0.01) return;
+    cam.updateMatrixWorld();
+    this.mirror.render(this.renderer, this.scene, cam, f.pos, f.up, this.mirrorHide);
+  }
+
   private makeItems(): void {
     if (this.items) this.scene.remove(this.items.group);
     this.items = new ItemSystem(this.track);
@@ -253,6 +280,7 @@ export class Game {
     this.world = new World(this.track, this.worldQuality);
     this.applyBarriers();
     this.scene.add(this.world.group);
+    this.attachMirror();
     this.applyTheme();
     this.makeItems();
     this.lapTimes = [];
@@ -268,6 +296,7 @@ export class Game {
       if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
     }
     this.post.enabled = q !== 'low';
+    this.postAutoOff = false;
     this.post.lite = isTV;
     this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
     // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
@@ -285,6 +314,7 @@ export class Game {
     this.renderer.setSize(w, h, false);
     const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.post.setSize(db.x, db.y);
+    this.mirror.setSize(db.x, db.y);
     this.cam.camera.aspect = w / h;
     // smal skärm → större vertikalt FOV så banan inte känns klippt
     this.cam.fovBase = w / h < 1.5 ? 76 : 68;
@@ -351,6 +381,7 @@ export class Game {
     else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
     cam.updateProjectionMatrix();
     this.world.update(dt, cam.position);
+    this.renderMirror(f, cam);
     this.post.render(this.scene, cam, 0);
     this.onFrame(dt);
   }
@@ -784,6 +815,7 @@ export class Game {
     this.world.update(dt, this.cam.camera.position);
     this.updateWeather(dt);
     this.ambient?.update(dt);
+    this.renderMirror(f, this.cam.camera);
     this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
     this.post.render(this.scene, this.cam.camera, this.ship.boostK);
     this.onFrame(dt);
@@ -830,7 +862,10 @@ export class Game {
     if (this.quality !== 'auto') return;
     const ms = dt * 1000;
     this.ema += (ms - this.ema) * 0.08;
-    if (this.ema > 20.5) {
+    this.jit += (Math.abs(ms - this.ema) - this.jit) * 0.08;
+    // telefonen har låst bildfrekvensen (t.ex. strömsparläge → jämna 30 fps): sänkt kvalitet hjälper inte, rör inget
+    const locked = this.ema > 30 && this.ema < 36 && this.jit < 2.5;
+    if (this.ema > 20.5 && !locked) {
       this.slowFor += dt;
       this.fastFor = 0;
     } else if (this.ema < 13) {
@@ -839,15 +874,23 @@ export class Game {
     } else {
       this.slowFor = this.fastFor = 0;
     }
-    if (this.slowFor > 1.2 && this.post.enabled && this.post.supported) {
-      this.post.enabled = false; // första åtgärd: stäng av bloom
-      this.slowFor = 0;
-      this.ema = 16;
-    } else if (this.slowFor > 1.2 && this.pixelRatio > 0.8) {
-      this.pixelRatio = Math.max(0.75, this.pixelRatio - 0.25);
+    const floor = Math.max(1, this.pixelRatioCap * 0.7);
+    if (this.slowFor > 1.2 && this.pixelRatio > floor) {
+      // först: lite lägre upplösning (effekterna – glöd, dropp, färg – är viktigare för känslan)
+      this.pixelRatio = Math.max(floor, this.pixelRatio - 0.25);
       this.slowFor = 0;
       this.ema = 16;
       this.resize();
+    } else if (this.slowFor > 2 && this.post.enabled && this.post.supported) {
+      this.post.enabled = false;
+      this.postAutoOff = true;
+      this.slowFor = 0;
+      this.ema = 16;
+    } else if (this.postAutoOff && (this.okFor += this.ema < 18 ? dt : -this.okFor) > 4) {
+      // det flyter igen (60 fps): slå på effekterna igen
+      this.post.enabled = true;
+      this.postAutoOff = false;
+      this.okFor = 0;
     } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
       this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
       this.fastFor = 0;

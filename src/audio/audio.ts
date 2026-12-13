@@ -138,28 +138,35 @@ export class AudioEngine {
     this.eng = { o1, o2, sub, wh, lfo, lp, g, subG, whG, trem, lfoG, wind, windF, src, p };
   }
 
-  /** speed 0..1.6 (1 = grundfart), boost 0..1 */
-  setEngine(speed: number, boost: number): void {
+  /** speed 0..1.6 (1 = grundfart), boost 0..1, thr = gaspådrag (broms ≈ 0,1, marsch ≈ 0,7, boost ≈ 1,5) */
+  setEngine(speed: number, boost: number, thr = 0.7, braking = false): void {
     const c = this.ctx;
     const e = this.eng;
     if (!c || !e) return;
     const t = c.currentTime;
     const p = e.p;
-    const f = p.f0 + speed * p.fk + boost * p.fb;
-    e.o1.frequency.setTargetAtTime(f, t, 0.05);
-    e.o2.frequency.setTargetAtTime(f * p.ratio, t, 0.05);
-    e.sub.frequency.setTargetAtTime(f * 0.5, t, 0.06);
-    e.wh.frequency.setTargetAtTime(f * p.whineK * (1 + boost * 0.15), t, 0.06);
+    // belastning: motorn "tar i" vid gas och boost, släpper vid broms
+    const load = Math.max(0, Math.min(1.3, thr / 1.4));
+    const rise = thr > this.lastThr; // snabbt upp, mjukare ner
+    this.lastThr = thr;
+    const tc = rise ? 0.04 : 0.12;
+    const f = (p.f0 + speed * p.fk + boost * p.fb) * (0.9 + load * 0.14) * (braking ? 0.93 : 1);
+    e.o1.frequency.setTargetAtTime(f, t, tc);
+    e.o2.frequency.setTargetAtTime(f * p.ratio, t, tc);
+    e.sub.frequency.setTargetAtTime(f * 0.5, t, tc + 0.01);
+    e.wh.frequency.setTargetAtTime(f * p.whineK * (1 + boost * 0.15), t, tc + 0.01);
     // mjukare och tystare: lägre filter, lägre volym, och en långsam pulsering så det inte blir ett konstant tjut
     const pulse = 1 + 0.12 * Math.sin(t * 2.3) + 0.06 * Math.sin(t * 5.1);
-    e.lp.frequency.setTargetAtTime(p.cut0 + speed * p.cutK + boost * p.cutB, t, 0.1);
-    const vol = (0.008 + Math.min(1, speed) * 0.014 + boost * 0.016) * pulse * p.vol;
-    e.g.gain.setTargetAtTime(vol, t, 0.08);
-    e.subG.gain.setTargetAtTime(p.sub * 1.4, t, 0.1);
-    e.whG.gain.setTargetAtTime(p.whine * (0.15 + Math.min(1.2, speed) * 0.5 + boost * 0.4) * 0.6, t, 0.1);
+    // broms: dovt och dämpat (filtret stängs), gas/boost: öppet och morrande
+    e.lp.frequency.setTargetAtTime((p.cut0 + speed * p.cutK + boost * p.cutB) * (0.4 + load * 0.75), t, rise ? 0.05 : 0.14);
+    const vol = (0.008 + Math.min(1, speed) * 0.014 + boost * 0.016) * pulse * p.vol * (0.55 + load * 0.55);
+    e.g.gain.setTargetAtTime(vol, t, rise ? 0.05 : 0.12);
+    e.subG.gain.setTargetAtTime(p.sub * 1.4 * (0.7 + load * 0.4), t, 0.1);
+    e.whG.gain.setTargetAtTime(p.whine * (0.15 + Math.min(1.2, speed) * 0.5 + boost * 0.4) * 0.6 * (0.35 + load * 0.75), t, 0.1);
     e.windF.frequency.setTargetAtTime((450 + speed * 1500) * p.windF, t, 0.12);
     e.wind.gain.setTargetAtTime((Math.min(1.2, speed) * 0.022 + boost * 0.04) * p.wind, t, 0.12);
   }
+  private lastThr = 0.7;
 
   stopEngine(): void {
     this.killEngine(false);

@@ -579,7 +579,7 @@ game.onFrame = () => {
   audio.setRain(game.weather.visible);
   const active = game.state === 'racing' || game.state === 'countdown' || game.state === 'paused';
   if (game.state === 'racing' || game.state === 'finished') {
-    audio.setEngine(s.speed / BASE_SPEED, s.boostK);
+    audio.setEngine(s.speed / BASE_SPEED, s.boostK, s.thrust, s.braking);
   }
   if (!active) return;
   // TV-dongel: uppdatera HUD/karta var tredje bildruta (sparar mycket DOM- och canvasarbete)

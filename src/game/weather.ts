@@ -20,7 +20,7 @@ export interface WeatherShip {
   airH: number;
 }
 
-const MAX_DROPS = 12;
+const MAX_DROPS = 20;
 /** Regnar det under det här loppet? Avgörs en gång per lopp (inte vid varje väntetimer). */
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -32,6 +32,29 @@ interface Drop {
   life: number;
   vy: number;
   jerk: number;
+}
+
+/** Mjuk regnstrimma: gaussisk på bredden, tonar ut mot svansen. */
+function streakTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(16, 64);
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 16; x++) {
+      const u = (x + 0.5) / 16 - 0.5;
+      const v = (y + 0.5) / 64; // 0 = svans, 1 = huvud
+      const a = Math.exp(-u * u * 40) * Math.pow(v, 1.4) * Math.min(1, (1 - v) * 12);
+      const i = (y * 16 + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.flipY = false;
+  return t;
 }
 
 function dotTexture(): THREE.Texture {
@@ -64,7 +87,17 @@ export class Weather {
   flash = 0;
   onThunder: (delay: number, power: number) => void = () => {};
 
-  readonly rainLines: THREE.LineSegments;
+  readonly rainLines: THREE.Mesh;
+  /** Plask på vägbanan runt spelaren. */
+  readonly splashes: THREE.Points;
+  private sp: Float32Array;
+  private sv: Float32Array;
+  private sl: Float32Array;
+  private sc: Float32Array;
+  private sn = 0;
+  private spN: number;
+  private rq: Float32Array;
+  private rqc: Float32Array;
   readonly spray: THREE.Points;
   readonly drops: Drop[] = [];
   readonly dropU = Array.from({ length: MAX_DROPS }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -103,13 +136,41 @@ export class Weather {
       // huvud ljust, svans svart (additiv blandning → osynligt)
       this.lc.set([0.62 * b, 0.74 * b, 0.95 * b, 0, 0, 0], i * 6);
     }
+    // regnstrimmor som tunna, mjuka band (4 hörn per strimma) i kamerans rum
+    this.rq = new Float32Array(this.n * 12);
+    this.rqc = new Float32Array(this.n * 12);
+    const uv = new Float32Array(this.n * 8);
+    const idx: number[] = [];
+    for (let i = 0; i < this.n; i++) {
+      uv.set([0, 0, 1, 0, 0, 1, 1, 1], i * 8);
+      const a = i * 4;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
     const lg = new THREE.BufferGeometry();
-    lg.setAttribute('position', new THREE.BufferAttribute(this.lp, 3).setUsage(THREE.DynamicDrawUsage));
-    lg.setAttribute('color', new THREE.BufferAttribute(this.lc, 3));
-    this.rainLines = new THREE.LineSegments(
+    lg.setAttribute('position', new THREE.BufferAttribute(this.rq, 3).setUsage(THREE.DynamicDrawUsage));
+    lg.setAttribute('color', new THREE.BufferAttribute(this.rqc, 3));
+    lg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    lg.setIndex(idx);
+    this.rainLines = new THREE.Mesh(
       lg,
-      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0 }),
+      new THREE.MeshBasicMaterial({ map: streakTexture(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0, side: THREE.DoubleSide }),
     );
+    this.rainLines.renderOrder = 5;
+    this.spN = quality === 'high' ? 600 : 260;
+    this.sp = new Float32Array(this.spN * 3);
+    this.sv = new Float32Array(this.spN * 3);
+    this.sl = new Float32Array(this.spN);
+    this.sc = new Float32Array(this.spN * 3);
+    for (let i = 0; i < this.spN; i++) this.sp[i * 3 + 1] = -9999;
+    const sg2 = new THREE.BufferGeometry();
+    sg2.setAttribute('position', new THREE.BufferAttribute(this.sp, 3).setUsage(THREE.DynamicDrawUsage));
+    sg2.setAttribute('color', new THREE.BufferAttribute(this.sc, 3).setUsage(THREE.DynamicDrawUsage));
+    this.splashes = new THREE.Points(
+      sg2,
+      new THREE.PointsMaterial({ map: dotTexture(), size: 0.22, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
+    );
+    this.splashes.frustumCulled = false;
+    this.splashes.visible = false;
     this.rainLines.frustumCulled = false;
     this.rainLines.visible = false;
 
@@ -143,7 +204,6 @@ export class Weather {
       if (theme === 'ice') this.lc.set([0.95 * b, 0.98 * b, 1.0 * b, 0.95 * b, 0.98 * b, 1.0 * b], i * 6);
       else this.lc.set([0.62 * b, 0.74 * b, 0.95 * b, 0, 0, 0], i * 6);
     }
-    (this.rainLines.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
     const p = PROFILE[theme];
     this.willRain = Math.random() < p.chance;
     this.rain = this.wet = 0;
@@ -201,7 +261,7 @@ export class Weather {
     if (this.visible < 0.12 && !big) return;
     for (let i = 0; i < n; i++) {
       if (this.drops.length >= MAX_DROPS) this.drops.shift();
-      const r = big ? rnd(0.05, 0.1) : rnd(0.02, 0.06);
+      const r = big ? rnd(0.06, 0.11) : rnd(0.025, 0.07);
       this.drops.push({ x: rnd(0.04, 0.96), y: rnd(0.15, 0.95), r, age: 0, life: rnd(2.2, 5), vy: rnd(0.004, 0.03), jerk: rnd(0, 6) });
     }
   }
@@ -228,6 +288,7 @@ export class Weather {
     this.updateLines(dt, camera, speed);
     this.updateDrops(dt, speed, aspect);
     this.updateSpray(dt, ships);
+    this.updateSplashes(dt, ships[0]);
     this.updateLightning(dt);
   }
 
@@ -287,7 +348,7 @@ export class Weather {
     const on = v > 0.02;
     this.rainLines.visible = on;
     if (!on) return;
-    (this.rainLines.material as THREE.LineBasicMaterial).opacity = Math.min(1, v * 1.3);
+    (this.rainLines.material as THREE.MeshBasicMaterial).opacity = Math.min(1, v * 1.4);
     // regnet faller mot världens "ner", oavsett kamerans lutning (korkskruv m.m.)
     camera.getWorldQuaternion(this.tmpQ).invert();
     const snow = this.theme === 'ice';
@@ -316,14 +377,42 @@ export class Weather {
       this.lp[a + 4] = y - vy * L;
       this.lp[a + 5] = z - vz * L;
     }
+    // bygg band: huvud → svans, bredd vinkelrätt mot strimman i bildplanet
+    const q = this.rq, qc = this.rqc, lc = this.lc;
+    for (let i = 0; i < this.n; i++) {
+      const a = i * 6, b = i * 12;
+      let hx = this.lp[a], hy = this.lp[a + 1], hz = this.lp[a + 2];
+      let tx = this.lp[a + 3], ty = this.lp[a + 4], tz = this.lp[a + 5];
+      const dz = -hz;
+      let w = snow ? 0.02 + dz * 0.0035 : 0.007 + dz * 0.0016;
+      if (snow) {
+        // flingor: korta, nästan runda
+        const cx = (hx + tx) / 2, cy = (hy + ty) / 2;
+        hx = cx; hy = cy + w * 1.2; tx = cx; ty = cy - w * 1.2; tz = hz;
+        w *= 1.2;
+      }
+      let px = -(hy - ty), py = hx - tx;
+      const pl = Math.hypot(px, py) || 1;
+      px = (px / pl) * w;
+      py = (py / pl) * w;
+      q[b] = tx - px; q[b + 1] = ty - py; q[b + 2] = tz;
+      q[b + 3] = tx + px; q[b + 4] = ty + py; q[b + 5] = tz;
+      q[b + 6] = hx - px; q[b + 7] = hy - py; q[b + 8] = hz;
+      q[b + 9] = hx + px; q[b + 10] = hy + py; q[b + 11] = hz;
+      const r = lc[a], g = lc[a + 1], bl = lc[a + 2];
+      // längre bort: svagare (dis)
+      const f = Math.max(0.25, 1 - dz / 80);
+      for (let k = 0; k < 4; k++) { qc[b + k * 3] = r * f; qc[b + k * 3 + 1] = g * f; qc[b + k * 3 + 2] = bl * f; }
+    }
     this.rainLines.geometry.attributes.position.needsUpdate = true;
+    this.rainLines.geometry.attributes.color.needsUpdate = true;
   }
 
   private updateDrops(dt: number, speed: number, aspect: number): void {
     const v = this.visible;
     this.nextSplash -= dt;
     if (v > 0.12 && this.nextSplash <= 0) {
-      this.nextSplash = rnd(0.25, 1.6) / (0.4 + v * 1.4);
+      this.nextSplash = rnd(0.12, 0.8) / (0.4 + v * 1.6);
       this.splash(Math.random() < 0.15 ? 3 : 1);
     }
     for (let i = this.drops.length - 1; i >= 0; i--) {
@@ -395,6 +484,51 @@ export class Weather {
     }
     this.spray.geometry.attributes.position.needsUpdate = true;
     this.spray.geometry.attributes.color.needsUpdate = true;
+  }
+
+  /** Plask på vägen framför och runt spelaren: små kronor av droppar som studsar upp. */
+  private updateSplashes(dt: number, ship: WeatherShip | undefined): void {
+    const v = this.visible;
+    const snow = this.theme === 'ice';
+    this.splashes.visible = !snow && (v > 0.05 || this.sn > 0);
+    if (!this.splashes.visible) return;
+    if (ship && v > 0.05) {
+      const rate = v * 260 * dt;
+      let c = Math.floor(rate) + (Math.random() < rate % 1 ? 1 : 0);
+      const q = ship.group.quaternion;
+      while (c-- > 0) {
+        // vägbanan ligger ~1,1 m under skeppet
+        this.tmpV.set(rnd(-11, 11), -1.05, -rnd(2, 60)).applyQuaternion(q).add(ship.group.position);
+        const bx = this.tmpV.x, by = this.tmpV.y, bz = this.tmpV.z;
+        for (let k = 0; k < 3; k++) {
+          const i = this.sn++ % this.spN;
+          this.sp[i * 3] = bx; this.sp[i * 3 + 1] = by; this.sp[i * 3 + 2] = bz;
+          this.tmpV.set(rnd(-1, 1), rnd(1.2, 2.6), rnd(-1, 1)).applyQuaternion(q);
+          this.sv[i * 3] = this.tmpV.x; this.sv[i * 3 + 1] = this.tmpV.y; this.sv[i * 3 + 2] = this.tmpV.z;
+          this.sl[i] = rnd(0.7, 1);
+        }
+      }
+    }
+    let alive = 0;
+    for (let i = 0; i < this.spN; i++) {
+      if (this.sl[i] <= 0) {
+        this.sc[i * 3] = this.sc[i * 3 + 1] = this.sc[i * 3 + 2] = 0;
+        continue;
+      }
+      alive++;
+      this.sl[i] -= dt * 3.2;
+      this.sv[i * 3 + 1] -= 14 * dt;
+      this.sp[i * 3] += this.sv[i * 3] * dt;
+      this.sp[i * 3 + 1] += this.sv[i * 3 + 1] * dt;
+      this.sp[i * 3 + 2] += this.sv[i * 3 + 2] * dt;
+      const a = Math.max(0, this.sl[i]) * 0.55;
+      this.sc[i * 3] = 0.7 * a;
+      this.sc[i * 3 + 1] = 0.8 * a;
+      this.sc[i * 3 + 2] = 1.0 * a;
+    }
+    if (!alive) this.sn = 0;
+    this.splashes.geometry.attributes.position.needsUpdate = true;
+    this.splashes.geometry.attributes.color.needsUpdate = true;
   }
 
   private updateLightning(dt: number): void {
