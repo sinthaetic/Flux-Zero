@@ -20,7 +20,7 @@ export interface WeatherShip {
   airH: number;
 }
 
-const MAX_DROPS = 20;
+const MAX_DROPS = 24;
 /** Regnar det under det här loppet? Avgörs en gång per lopp (inte vid varje väntetimer). */
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -30,8 +30,19 @@ interface Drop {
   r: number;
   age: number;
   life: number;
+  vx: number;
   vy: number;
-  jerk: number;
+  /** slumpad slingring (vatten tar aldrig en rak väg) */
+  seed: number;
+  /** hur länge droppen har legat still (fäster mot ytan) */
+  hold: number;
+  /** längd på det våta spåret bakom droppen (skärmenheter) */
+  trail: number;
+  /** riktning droppen senast rörde sig (för utdragning och spår) */
+  dx: number;
+  dy: number;
+  /** liten pärla som lämnats i ett spår: rör sig inte */
+  bead: boolean;
 }
 
 /** Mjuk regnstrimma: gaussisk på bredden, tonar ut mot svansen. */
@@ -101,6 +112,8 @@ export class Weather {
   readonly spray: THREE.Points;
   readonly drops: Drop[] = [];
   readonly dropU = Array.from({ length: MAX_DROPS }, () => new THREE.Vector4(0, 0, 0, 0));
+  /** per droppe: rörelseriktning (x, y), utdragning, spårlängd */
+  readonly dropV = Array.from({ length: MAX_DROPS }, () => new THREE.Vector4(0, -1, 1, 0));
 
   private theme: Theme = 'night';
   private phase: 'clear' | 'build' | 'rain' | 'ease' = 'clear';
@@ -260,10 +273,18 @@ export class Weather {
     if (this.theme === 'ice') return; // snö blir inte vattendroppar på linsen
     if (this.visible < 0.12 && !big) return;
     for (let i = 0; i < n; i++) {
-      if (this.drops.length >= MAX_DROPS) this.drops.shift();
-      const r = big ? rnd(0.06, 0.11) : rnd(0.025, 0.07);
-      this.drops.push({ x: rnd(0.04, 0.96), y: rnd(0.15, 0.95), r, age: 0, life: rnd(2.2, 5), vy: rnd(0.004, 0.03), jerk: rnd(0, 6) });
+      const r = big ? rnd(0.045, 0.085) : rnd(0.014, 0.05) * (Math.random() < 0.2 ? 1.5 : 1);
+      this.addDrop({ x: rnd(0.04, 0.96), y: rnd(0.12, 0.95), r, age: 0, life: rnd(3, 7), vx: 0, vy: 0, seed: rnd(0, 100), hold: 0, trail: 0, dx: 0, dy: -1, bead: false });
     }
+  }
+  private addDrop(d: Drop): void {
+    if (this.drops.length >= MAX_DROPS) {
+      // ersätt helst en gammal liten pärla, annars den äldsta
+      let k = this.drops.findIndex((o) => o.bead);
+      if (k < 0) k = 0;
+      this.drops.splice(k, 1);
+    }
+    this.drops.push(d);
   }
 
   update(
@@ -408,44 +429,105 @@ export class Weather {
     this.rainLines.geometry.attributes.color.needsUpdate = true;
   }
 
+  /** Linsdroppar: fäster, växer, går ihop, glider ryckigt nedåt vid låg fart och slits utåt/uppåt
+   *  av fartvinden vid hög fart – utdragna, med våta spår och små pärlor efter sig. */
   private updateDrops(dt: number, speed: number, aspect: number): void {
     const v = this.visible;
     this.nextSplash -= dt;
+    const sk = Math.min(1.3, speed / 300); // fartvind 0..1,3
     if (v > 0.12 && this.nextSplash <= 0) {
-      this.nextSplash = rnd(0.12, 0.8) / (0.4 + v * 1.6);
+      // vid fart träffar fler dropp linsen
+      this.nextSplash = rnd(0.1, 0.7) / ((0.4 + v * 1.6) * (1 + sk * 1.2));
       this.splash(Math.random() < 0.15 ? 3 : 1);
     }
-    for (let i = this.drops.length - 1; i >= 0; i--) {
-      const d = this.drops[i];
+    const ds = this.drops;
+    for (let i = ds.length - 1; i >= 0; i--) {
+      const d = ds[i];
       d.age += dt;
-      if (d.age > d.life) {
-        this.drops.splice(i, 1);
+      if (d.age > d.life || d.r < 0.006) {
+        ds.splice(i, 1);
         continue;
       }
-      // droppar glider ryckvis: tyngdkraft nedåt vid låg fart, och luftflödet skjuter dem utåt från mitten
-      // (snett ut åt sidorna, uppåt över kanten) ju fortare man åker
-      const stick = Math.max(0, Math.sin(d.age * 3 + d.jerk)) ** 2;
-      const sk = Math.min(1, speed / 320);
-      const jerk = 0.3 + stick * 2;
-      d.y -= d.vy * 6 * jerk * dt * (1 - 0.7 * sk);
-      const rx = d.x - 0.5, ry = d.y - 0.56;
-      const rl = Math.max(0.05, Math.hypot(rx, ry));
-      const push = sk * (0.08 + d.vy * 8) * (0.4 + stick * 1.6) * dt;
-      d.x += (rx / rl) * push;
-      d.y += (ry / rl) * push * 0.7;
-      d.r *= 1 - dt * 0.05; // de krymper när de smetas ut
-      if (d.x < -0.1 || d.x > 1.1 || d.y > 1.1) d.age = d.life;
-      if (d.y < -0.1) d.age = d.life;
+      if (d.bead) {
+        d.r *= 1 - dt * 0.12;
+        d.trail = 0;
+        continue;
+      }
+      // krafter (skärmkoordinater, y uppåt): tyngd nedåt, luftflöde utåt från flyktpunkten och lite uppåt
+      const rx = (d.x - 0.5) * aspect, ry = d.y - 0.56;
+      const rl = Math.max(0.06, Math.hypot(rx, ry));
+      const mass = d.r * d.r * 900; // ~1 för en medelstor droppe
+      let fx = (rx / rl) * sk * sk * 1.1;
+      let fy = (ry / rl) * sk * sk * 0.8 + sk * 0.25 - 0.55 * (1 - Math.min(1, sk) * 0.8);
+      // slingring: vatten letar sig fram i små sicksack
+      const wig = Math.sin(d.age * 5.3 + d.seed) + Math.sin(d.age * 2.1 + d.seed * 1.7) * 0.6;
+      fx += wig * 0.35 * (0.3 + sk);
+      // fäster mot ytan: små dropp ligger still tills fartvinden eller vikten tar över (stick-slip)
+      const force = Math.hypot(fx, fy) * (0.35 + mass);
+      const grip = 0.55 + Math.sin(d.age * 1.7 + d.seed) * 0.15;
+      if (force < grip) {
+        d.hold += dt;
+        d.vx *= Math.max(0, 1 - dt * 12);
+        d.vy *= Math.max(0, 1 - dt * 12);
+      } else {
+        d.hold = 0;
+        const acc = (force - grip) / (0.4 + mass) * 0.9;
+        const fl = Math.hypot(fx, fy) || 1;
+        d.vx += (fx / fl) * acc * dt;
+        d.vy += (fy / fl) * acc * dt;
+        const vmax = 0.12 + sk * 0.9;
+        const vl = Math.hypot(d.vx, d.vy);
+        if (vl > vmax) { d.vx *= vmax / vl; d.vy *= vmax / vl; }
+      }
+      const vl = Math.hypot(d.vx, d.vy);
+      d.x += (d.vx / aspect) * dt;
+      d.y += d.vy * dt;
+      if (vl > 0.01) {
+        d.dx += (d.vx / vl - d.dx) * Math.min(1, dt * 10);
+        d.dy += (d.vy / vl - d.dy) * Math.min(1, dt * 10);
+        const n = Math.hypot(d.dx, d.dy) || 1;
+        d.dx /= n; d.dy /= n;
+        // spåret växer när den rör sig, droppen tappar vatten till spåret
+        d.trail = Math.min(0.05 + sk * 0.35, d.trail + vl * dt);
+        d.r *= 1 - vl * dt * 0.35;
+        // ibland blir en liten pärla kvar i spåret
+        if (Math.random() < vl * dt * 9 && d.r > 0.02) {
+          d.r *= 0.96;
+          this.addDrop({ x: d.x - (d.dx * d.r * 1.6) / aspect, y: d.y - d.dy * d.r * 1.6, r: d.r * rnd(0.22, 0.35), age: 0, life: rnd(0.8, 2.5), vx: 0, vy: 0, seed: 0, hold: 0, trail: 0, dx: 0, dy: -1, bead: true });
+        }
+      } else d.trail = Math.max(0, d.trail - dt * 0.12); // spåret torkar
+      if (d.x < -0.15 || d.x > 1.15 || d.y < -0.15 || d.y > 1.15) d.age = d.life;
     }
-    for (let i = 0; i < MAX_DROPS; i++) {
-      const d = this.drops[i];
-      if (!d) this.dropU[i].set(0, 0, 0, 0);
-      else {
-        const a = Math.min(1, d.age / 0.12) * Math.min(1, (d.life - d.age) / (d.life * 0.3));
-        this.dropU[i].set(d.x, d.y, d.r, a);
+    // sammanslagning: dropp som nuddar varandra blir en större (bevarar volymen)
+    for (let i = 0; i < ds.length; i++) {
+      const a = ds[i];
+      for (let j = i + 1; j < ds.length; j++) {
+        const b = ds[j];
+        const dx = (a.x - b.x) * aspect, dy = a.y - b.y;
+        if (dx * dx + dy * dy < (a.r + b.r) * (a.r + b.r) * 0.55) {
+          const big = a.r >= b.r ? a : b, sm = big === a ? b : a;
+          const ra = big.r ** 3, rb = sm.r ** 3;
+          big.r = Math.cbrt(ra + rb);
+          big.vx += sm.vx * 0.3; big.vy += sm.vy * 0.3;
+          big.bead = false;
+          big.life = Math.max(big.life, big.age + 2);
+          sm.age = sm.life + 1;
+        }
       }
     }
-    void aspect;
+    for (let i = ds.length - 1; i >= 0; i--) if (ds[i].age > ds[i].life) ds.splice(i, 1);
+    for (let i = 0; i < MAX_DROPS; i++) {
+      const d = ds[i];
+      if (!d) {
+        this.dropU[i].set(0, 0, 0, 0);
+        this.dropV[i].set(0, -1, 1, 0);
+      } else {
+        const a = Math.min(1, d.age / 0.08) * Math.min(1, (d.life - d.age) / Math.min(1.2, d.life * 0.3));
+        this.dropU[i].set(d.x, d.y, d.r, a);
+        const vl = Math.hypot(d.vx, d.vy);
+        this.dropV[i].set(d.dx, d.dy, 1 + Math.min(2.2, vl * 9), d.trail);
+      }
+    }
   }
 
   private updateSpray(dt: number, ships: WeatherShip[]): void {

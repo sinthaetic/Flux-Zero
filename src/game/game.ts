@@ -438,10 +438,11 @@ export class Game {
     const ultra = q === 'ultra';
     this.post.ultra = ultra;
     this.mirror.scale = ultra ? 1 : 0.5;
-    this.fogMul = ultra ? 1.35 : 1;
+    this.fogMul = ultra ? 1.5 : 1;
     if (ultra) {
       const dpr = window.devicePixelRatio || 1;
-      this.pixelRatioCap = this.pixelRatio = Math.min(3, Math.max(dpr, dpr < 1.5 ? dpr * 1.5 : dpr));
+      // dator (dpr 1): 2× översampling; retina/telefon: full skärmupplösning
+      this.pixelRatioCap = this.pixelRatio = Math.min(3, dpr < 1.5 ? dpr * 2 : dpr);
     }
     if (PREVIEW) {
       const sh = this.sunLight.shadow;
@@ -1015,7 +1016,7 @@ export class Game {
     this.sunLight.intensity = this.base.sunI * (1 - 0.55 * v);
     this.world.setWet(w.wet);
     this.world.setOvercast(v);
-    this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
+    this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v, w.dropV);
   }
 
   setWeatherMode(m: WeatherMode): void {

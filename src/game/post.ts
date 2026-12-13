@@ -35,7 +35,7 @@ void main() {
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float aberr; uniform float vignette;
-uniform float mblur; uniform vec4 drops[20]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
+uniform float mblur; uniform vec4 drops[24]; uniform vec4 dropV[24]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
@@ -43,20 +43,42 @@ void main() {
   float rim = 0.0;
   float spec = 0.0;
   float inDrop = 0.0;
-  // regndroppar på linsen: varje droppe fungerar som en liten omvänd lins, med mörk kant och blänk
-  for (int i = 0; i < 20; i++) {
+  // regndroppar på linsen: varje droppe är en liten omvänd lins (mörk kant, blänk). Rörliga droppar dras ut
+  // i rörelseriktningen (tårform: rund front, smal svans) och lämnar ett smalt, vått spår som bryter ljuset svagt.
+  for (int i = 0; i < 24; i++) {
     vec4 dr = drops[i];
     if (dr.w <= 0.0) continue;
+    vec4 dv = dropV[i];
     vec2 p = (vUv - dr.xy) * vec2(aspect, 1.0);
-    // lite droppformad: bredare nertill
-    p.x *= 1.0 + 0.25 * clamp(-p.y / dr.z, 0.0, 1.0);
-    float r = length(p) / dr.z;
+    vec2 dir = dv.xy;
+    vec2 nrm = vec2(-dir.y, dir.x);
+    float al = dot(p, dir), ac = dot(p, nrm);
+    float st = dv.z;
+    // bakom huvudet: utdragen svans; framför: lite tillplattad
+    float al2 = al < 0.0 ? al / st : al * (1.0 + 0.2 * (st - 1.0));
+    float ac2 = ac * (1.0 + 0.15 * (st - 1.0)) * (1.0 + 0.35 * clamp(-al / (dr.z * st), 0.0, 1.0));
+    vec2 q = vec2(al2, ac2);
+    float r = length(q) / dr.z;
     if (r < 1.0) {
       float lens = (1.0 - r * r) * dr.w;
-      uv -= p / vec2(aspect, 1.0) * lens * 1.5;
+      vec2 lp = (dir * al2 + nrm * ac2);
+      uv -= lp / vec2(aspect, 1.0) * lens * 1.5;
       rim += smoothstep(0.75, 1.0, r) * smoothstep(1.0, 0.94, r) * 2.0 * dr.w;
-      spec += smoothstep(0.16, 0.0, length(p / dr.z - vec2(-0.3, 0.38))) * dr.w;
+      spec += smoothstep(0.16, 0.0, length(q / dr.z - vec2(0.3, 0.38) * vec2(1.0, 1.0))) * dr.w;
       inDrop = max(inDrop, dr.w * smoothstep(1.0, 0.85, r));
+    } else if (dv.w > 0.001 && al < 0.0) {
+      // vått spår bakom droppen
+      float t = -al / dv.w;
+      if (t < 1.0) {
+        float w = dr.z * 0.32 * (1.0 - t * 0.6);
+        float wd = abs(ac) / w;
+        if (wd < 1.0) {
+          float k = (1.0 - wd * wd) * (1.0 - t) * dr.w;
+          uv -= nrm * sign(ac) / vec2(aspect, 1.0) * w * k * 0.35;
+          rim += smoothstep(0.7, 1.0, wd) * k * 0.5;
+          inDrop = max(inDrop, k * 0.45);
+        }
+      }
     }
   }
   vec2 dd = uv - 0.5;
@@ -178,7 +200,8 @@ export class Post {
       strength: { value: 0.85 },
       aberr: { value: 0.002 },
       vignette: { value: 0.55 },
-      drops: { value: Array.from({ length: 20 }, () => new THREE.Vector4()) },
+      drops: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
+      dropV: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, -1, 1, 0)) },
       aspect: { value: 1.6 },
       flash: { value: 0 },
       gloom: { value: 0 },
@@ -217,9 +240,10 @@ export class Post {
   }
 
   /** Väderparametrar till slutpasset (linsdroppar, mörkare/avmättad bild, blixt). */
-  setWeather(drops: THREE.Vector4[], aspect: number, flash: number, gloom: number): void {
+  setWeather(drops: THREE.Vector4[], aspect: number, flash: number, gloom: number, dropV?: THREE.Vector4[]): void {
     const u = this.comp.uniforms;
     u.drops.value = drops;
+    if (dropV) u.dropV.value = dropV;
     u.aspect.value = aspect;
     u.flash.value = flash;
     u.gloom.value = gloom;
