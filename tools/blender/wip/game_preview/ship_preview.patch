@@ -725,7 +725,7 @@ index 0000000..d9ebb72
 +  }
 +}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..1d99f23 100644
+index 411ad68..eaa7186 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -18,6 +18,8 @@ import { Weather, type WeatherMode } from './weather';
@@ -733,11 +733,11 @@ index 411ad68..1d99f23 100644
  import { Streaks } from './fx';
  import { Post } from './post';
 +import { RoadMirror } from './mirror';
-+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
++import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
  
  export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
  export type Quality = 'auto' | 'high' | 'low';
-@@ -91,6 +93,19 @@ export class Game {
+@@ -91,6 +93,20 @@ export class Game {
    weather!: Weather;
    private ambient: Ambient | null = null;
    private fogTmp = new THREE.Color();
@@ -752,12 +752,13 @@ index 411ad68..1d99f23 100644
 +  private pvEmber: PreviewRocks | null = null;
 +  private pvMech: Map<string, THREE.Mesh[]> | null = null;
 +  private pvPillars: Map<string, THREE.Mesh[]> | null = null;
++  private pvGate: Map<string, THREE.Mesh[]> | null = null;
 +  private pvFacade: THREE.MeshStandardMaterial | null = null;
 +  private pvDir = new THREE.Vector3();
    private underK = 0;
    private underCol = new THREE.Color(0x06607a);
    private gloomCol = new THREE.Color(0x2c3442);
-@@ -139,6 +154,9 @@ export class Game {
+@@ -139,6 +155,9 @@ export class Game {
    private accDt = 0;
    private skipFrame = false;
    private fastFor = 0;
@@ -767,7 +768,7 @@ index 411ad68..1d99f23 100644
    private quality: Quality = 'auto';
  
    constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
-@@ -160,12 +178,35 @@ export class Game {
+@@ -160,12 +179,36 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -790,7 +791,8 @@ index 411ad68..1d99f23 100644
 +      sc.normalBias = 0.06;
 +      this.scene.add(this.sunLight.target);
 +      (window as unknown as { __g: unknown }).__g = this;
-+      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars()]).then(([s, r, c, e, mk, pl]) => {
++      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate()]).then(([s, r, c, e, mk, pl, gt]) => {
++        this.pvGate = gt;
 +        this.pvMech = mk;
 +        this.pvPillars = pl;
 +        this.pvEmber = e;
@@ -803,7 +805,7 @@ index 411ad68..1d99f23 100644
  
      this.scene.add(this.ship.group);
      this.scene.add(this.ship.underglow);
-@@ -197,6 +238,11 @@ export class Game {
+@@ -197,6 +240,11 @@ export class Game {
      this.sunLight.intensity = th.sunI;
      this.sunLight.position.set(...th.sunPos);
      this.post.setDay(!isNight(this.track.def.theme));
@@ -815,7 +817,7 @@ index 411ad68..1d99f23 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -213,6 +259,103 @@ export class Game {
+@@ -213,6 +261,105 @@ export class Game {
      if (this.ambient) this.scene.remove(this.ambient.group);
      this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
      this.scene.add(this.ambient.group);
@@ -836,6 +838,8 @@ index 411ad68..1d99f23 100644
 +      };
 +      const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
 +      this.world.previewRoad([rc[0], rc[1]], rc[2]);
++      this.world.previewBarriers([rc[0], rc[1]]);
++      this.world.previewGate(this.pvGate, rc[0]);
 +    }
 +    if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
 +      this.pvFacade ??= facadeMaterial();
@@ -919,7 +923,7 @@ index 411ad68..1d99f23 100644
    }
  
    private makeItems(): void {
-@@ -253,6 +396,7 @@ export class Game {
+@@ -253,6 +400,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -927,7 +931,7 @@ index 411ad68..1d99f23 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -268,6 +412,7 @@ export class Game {
+@@ -268,6 +416,7 @@ export class Game {
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
      }
      this.post.enabled = q !== 'low';
@@ -935,7 +939,7 @@ index 411ad68..1d99f23 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -285,6 +430,7 @@ export class Game {
+@@ -285,6 +434,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -943,7 +947,7 @@ index 411ad68..1d99f23 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -351,6 +497,8 @@ export class Game {
+@@ -351,6 +501,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -952,7 +956,18 @@ index 411ad68..1d99f23 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -784,6 +932,8 @@ export class Game {
+@@ -489,6 +641,10 @@ export class Game {
+       this.render(0);
+       return;
+     }
++    if (PREVIEW) {
++      const cd = this.state === 'countdown' && this.introT <= 0;
++      this.world.setStartLights(cd ? Math.min(5, Math.ceil((3.2 - this.countdownT) / 0.62)) : 0, this.state === 'racing' && this.clock < 1800);
++    }
+ 
+     if (this.state === 'countdown' && this.introT > 0) {
+       // intro: kameran svepar över startfältet innan nedräkningen
+@@ -784,6 +940,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -961,7 +976,7 @@ index 411ad68..1d99f23 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,23 +947,23 @@ export class Game {
+@@ -797,23 +955,23 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -993,7 +1008,7 @@ index 411ad68..1d99f23 100644
      this.world.setWet(w.wet);
      this.world.setOvercast(v);
      this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
-@@ -830,7 +980,10 @@ export class Game {
+@@ -830,7 +988,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -1005,7 +1020,7 @@ index 411ad68..1d99f23 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +992,23 @@ export class Game {
+@@ -839,15 +1000,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -1034,7 +1049,7 @@ index 411ad68..1d99f23 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +1016,7 @@ export class Game {
+@@ -855,6 +1024,7 @@ export class Game {
      }
    }
  
@@ -1240,10 +1255,10 @@ index 4bc8a4f..c19f0b4 100644
        gloom: { value: 0 },
 diff --git a/src/game/preview.ts b/src/game/preview.ts
 new file mode 100644
-index 0000000..5ee4f7e
+index 0000000..6ebfa03
 --- /dev/null
 +++ b/src/game/preview.ts
-@@ -0,0 +1,290 @@
+@@ -0,0 +1,295 @@
 +import * as THREE from 'three';
 +import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 +import type { Track } from './track';
@@ -1354,6 +1369,11 @@ index 0000000..5ee4f7e
 +  return mechP;
 +}
 +
++let gateP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
++export function loadPreviewGate(): Promise<Map<string, THREE.Mesh[]> | null> {
++  if (!gateP) gateP = loadKit('gate.gltf.json', () => {});
++  return gateP;
++}
 +let pillarP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
 +export function loadPreviewPillars(): Promise<Map<string, THREE.Mesh[]> | null> {
 +  if (!pillarP) pillarP = loadKit('pillar.gltf.json', () => {});
@@ -2047,7 +2067,7 @@ index bb59204..5f5af63 100644
      // blixtens ljus: två-tre snabba blinkningar
      this.flash = Math.max(0, this.flash - dt * 3.2);
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 21e262f..0739da3 100644
+index 21e262f..d6c86c2 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -1,6 +1,8 @@
@@ -2059,7 +2079,7 @@ index 21e262f..0739da3 100644
  import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
  
  export const WALL_H = 2.6;
-@@ -541,6 +543,126 @@ export class World {
+@@ -541,6 +543,130 @@ export class World {
    private wallTex: Array<[THREE.CanvasTexture, THREE.CanvasTexture]> = [];
    private roadBase = { rough: 0.85, env: 0.5 };
    private skyBase = new THREE.Color(0xffffff);
@@ -2068,6 +2088,10 @@ index 21e262f..0739da3 100644
 +  private coastRocks: THREE.Mesh | null = null;
 +  private pillarsMesh: THREE.InstancedMesh | null = null;
 +  private pillarYaw: number[] = [];
++  private barrierMats: THREE.MeshStandardMaterial[] = [];
++  private finishBeams: THREE.Mesh[] = [];
++  private finishBanner: THREE.Mesh | null = null;
++  private startLights: { lit: { value: number }; go: { value: number } } | null = null;
 +  private pillarSeaY = 0;
 +  private citySpots: CitySpot[] = [];
 +  private cityLife: CityLife | null = null;
@@ -2186,10 +2210,115 @@ index 21e262f..0739da3 100644
  
    /** Blöt väg: blankare, mer reflektion och mörkare asfalt. */
    setWet(w: number): void {
-@@ -558,6 +680,303 @@ export class World {
+@@ -558,6 +684,408 @@ export class World {
      m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
    }
  
++  /** Förhandsversion: start/mål-portal från Blender med displayfält och startljus. */
++  previewGate(kit: Map<string, THREE.Mesh[]> | null, neon: number): void {
++    const parts = kit?.get('gate');
++    if (!parts || this.group.userData.pvGate) return;
++    this.group.userData.pvGate = true;
++    const f = makeFrame();
++    this.track.frameAt(0, f);
++    const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
++    for (const b of this.finishBeams) b.visible = false;
++    const env = this.pbr.find((m) => m.envMap)?.envMap ?? null;
++    const lit = { value: 0 }, go = { value: 0 };
++    this.startLights = { lit, go };
++    const look: Record<string, () => THREE.Material> = {
++      frame: () => new THREE.MeshStandardMaterial({ color: 0x1a1e26, metalness: 0.8, roughness: 0.32, envMap: env }),
++      armor: () => new THREE.MeshStandardMaterial({ color: 0xb8c0cc, metalness: 0.4, roughness: 0.35, envMap: env }),
++      display: () => new THREE.MeshBasicMaterial({ color: 0x05060f }),
++      neon: () => new THREE.MeshBasicMaterial({ color: new THREE.Color(neon).multiplyScalar(2.4) }),
++      lamp: () => {
++        const m = new THREE.MeshBasicMaterial({ color: 0xffffff });
++        m.onBeforeCompile = (sh) => {
++          sh.uniforms.pvLit = lit;
++          sh.uniforms.pvGo = go;
++          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLampX;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLampX = position.x;');
++          sh.fragmentShader = sh.fragmentShader
++            .replace('#include <common>', '#include <common>\nvarying float vLampX;\nuniform float pvLit, pvGo;')
++            .replace('#include <color_fragment>', `#include <color_fragment>
++float li = floor(vLampX / 2.3 + 2.5);
++vec3 lc = pvGo > 0.5 ? vec3(0.2, 3.0, 0.6) : (li < pvLit ? vec3(3.2, 0.12, 0.08) : vec3(0.08, 0.02, 0.02));
++diffuseColor.rgb = lc;`);
++        };
++        m.customProgramCacheKey = () => 'pvstartlamp';
++        return m;
++      },
++    };
++    for (const src of parts) {
++      const name = (src.material as THREE.Material).name;
++      const mat = (look[name] ?? look.frame)();
++      if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) this.pbr.push(mat as THREE.MeshStandardMaterial);
++      const m = new THREE.Mesh(src.geometry, mat);
++      m.matrixAutoUpdate = false;
++      m.matrix.copy(basis);
++      m.castShadow = name === 'frame' || name === 'armor';
++      this.group.add(m);
++    }
++    // skylten in i displayfältet framtill (bredd 25 m, höjd 2,6 m)
++    const bn = this.finishBanner;
++    if (bn) {
++      const sc = new THREE.Matrix4().makeScale(25 / (TRACK_WIDTH + 2), 2.6 / 4.2, 1);
++      const pos = f.pos.clone().addScaledVector(f.up, 17.6).addScaledVector(f.tan, -1.84);
++      bn.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(pos).multiply(sc);
++    }
++  }
++
++  /** Startljusen: antal röda (0–5) eller grönt. */
++  setStartLights(n: number, green: boolean): void {
++    if (!this.startLights) return;
++    this.startLights.lit.value = n;
++    this.startLights.go.value = green ? 1 : 0;
++  }
++
++  /** Förhandsversion: räcken i mörk metall med neonlist på toppen och löpljus som jagar framåt. */
++  previewBarriers(cols: [number, number]): void {
++    for (const m of this.barrierMats) {
++      if (m.userData.pvBar) continue;
++      m.userData.pvBar = true;
++      m.map = null;
++      m.bumpMap = null;
++      m.color.setHex(0xffffff);
++      m.metalness = 0.75;
++      m.roughness = 0.32;
++      const col = new THREE.Color(m.userData.side === -1 ? cols[0] : cols[1]);
++      const U = { pvBarCol: { value: col }, pvT: emberTime };
++      m.onBeforeCompile = (sh) => {
++        Object.assign(sh.uniforms, U);
++        sh.vertexShader = sh.vertexShader
++          .replace('#include <common>', '#include <common>\nvarying vec2 vBarUv;')
++          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBarUv = uv;');
++        sh.fragmentShader = sh.fragmentShader
++          .replace('#include <common>', `#include <common>
++varying vec2 vBarUv;
++uniform vec3 pvBarCol;
++uniform float pvT;
++float bLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
++          .replace('#include <map_fragment>', `#include <map_fragment>
++// u: meter/8 längs banan, v: 0..1 över profilen (0–.25 nedre lutning, .25–.5 övre, .5–.75 topp, .75–1 baksida)
++float bu = vBarUv.x * 8.0, bv = vBarUv.y;
++float seg = abs(fract(bu / 4.0 + 0.5) - 0.5) * 4.0;
++float seamB = bLine(seg, 0.03);
++float face = step(bv, 0.5);
++diffuseColor.rgb *= vec3(0.16, 0.17, 0.2) * (1.0 - 0.6 * seamB) * (0.85 + 0.15 * face);
++// neonlist längs toppen och en tunn glödlinje i fogen mellan lutningarna
++float topStrip = bLine(abs(bv - 0.625), 0.06);
++float midLine = bLine(abs(bv - 0.25), 0.012);
++// löpljus: korta ljuspunkter var fjärde meter som tänds i en våg framåt
++float lamp = bLine(length(vec2(seg * 1.0, (bv - 0.38) * 2.2)), 0.16);
++float chase = pow(fract(bu / 48.0 - pvT * 1.4), 10.0);
++float far = 1.0 - smoothstep(0.25, 1.0, fwidth(bu));
++vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol, vec3(1.0), 0.5) * lamp * (0.35 + 3.0 * chase) * far;`)
++          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += barGlow;');
++      };
++      m.customProgramCacheKey = () => 'pvbarrier';
++      m.needsUpdate = true;
++    }
++  }
++
 +  /** Förhandsversion: futuristisk vägbana – kompositplattor med fogar, neonkanter, LED-stift och pilmarkering i mitten. */
 +  previewRoad(cols: [number, number], base: number): void {
 +    for (const m of this.roadMats) {
@@ -2490,7 +2619,32 @@ index 21e262f..0739da3 100644
    /** Miljöreflektioner för vägen och barriärerna. */
    setEnv(tex: THREE.Texture): void {
      for (const m of this.pbr) {
-@@ -1383,8 +1802,11 @@ export class World {
+@@ -736,6 +1264,8 @@ export class World {
+           envMapIntensity: 0.9,
+         });
+         this.pbr.push(mat);
++        mat.userData.side = side;
++        this.barrierMats.push(mat);
+         const m = new THREE.Mesh(mergeGeometries(parts)!, mat);
+         m.frustumCulled = false;
+         g.add(m);
+@@ -814,6 +1344,7 @@ export class World {
+         beam.matrixAutoUpdate = false;
+         beam.matrix.makeBasis(f.right, f.up, f.tan).setPosition(f.pos.clone().addScaledVector(f.right, sx * (HALF + 0.9)).addScaledVector(f.up, 23));
+         g.add(beam);
++        this.finishBeams.push(beam);
+       }
+       const bannerTex = canvasTex(1024, 160, (c) => {
+         c.fillStyle = '#05060f';
+@@ -834,6 +1365,7 @@ export class World {
+       bn.matrixAutoUpdate = false;
+       bn.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos.clone().addScaledVector(f.up, 14.5));
+       g.add(bn);
++      this.finishBanner = bn;
+     }
+ 
+     // brytpunkter: röda tavlor (3-2-1 streck) vid ytterkanten före skarpa kurvor
+@@ -1383,8 +1915,11 @@ export class World {
        }
        if (blocked) continue;
        cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
@@ -2502,7 +2656,7 @@ index 21e262f..0739da3 100644
      cols.forEach((m, i) => pillars.setMatrixAt(i, m));
      pillars.frustumCulled = false;
      g.add(pillars);
-@@ -1396,6 +1818,8 @@ export class World {
+@@ -1396,6 +1931,8 @@ export class World {
        sz.push(rd.pos[i * 3 + 2]);
      }
      const parts: THREE.BufferGeometry[] = [];
@@ -2511,7 +2665,7 @@ index 21e262f..0739da3 100644
      const rock = pal.rock.map((c) => new THREE.Color(c));
      const green = new THREE.Color(pal.cap);
      const count = quality === 'high' ? 110 : 60;
-@@ -1417,6 +1841,7 @@ export class World {
+@@ -1417,6 +1954,7 @@ export class World {
        const h = 30 + r() * 150;
        const c = rock[Math.floor(r() * rock.length)];
        const baseY = seaY - 6;
@@ -2519,7 +2673,7 @@ index 21e262f..0739da3 100644
        // deterministisk skakning av hörnen (samma position → samma förskjutning så ytan hänger ihop)
        const jit = (vx: number, vy: number, vz: number, k: number) => {
          const n = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + x * 0.013 + z * 0.017) * 43758.5453;
-@@ -1437,7 +1862,7 @@ export class World {
+@@ -1437,7 +1975,7 @@ export class World {
            }
          }
          g2.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -2528,7 +2682,7 @@ index 21e262f..0739da3 100644
        };
        // klippkropp: avsmalnande, skrovlig, med mörkare bas och ljusare topp
        const body = new THREE.CylinderGeometry(rad * (0.55 + r() * 0.2), rad, h, 8, 3, true).toNonIndexed();
-@@ -1514,7 +1939,9 @@ export class World {
+@@ -1514,7 +2052,9 @@ export class World {
        foam.translate(x, seaY + 0.25, z);
        const fp = foam.getAttribute('position');
        for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
@@ -2538,7 +2692,7 @@ index 21e262f..0739da3 100644
        placed++;
      }
      if (parts.length) {
-@@ -1523,6 +1950,13 @@ export class World {
+@@ -1523,6 +2063,13 @@ export class World {
        const rocks = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
        rocks.frustumCulled = false;
        g.add(rocks);
@@ -2552,7 +2706,7 @@ index 21e262f..0739da3 100644
      }
  
      // sol, berg och moln fäst vid himlen (följer kameran)
-@@ -1546,6 +1980,7 @@ export class World {
+@@ -1546,6 +2093,7 @@ export class World {
      }
      const mt = new THREE.Mesh(mergeGeometries(hills)!, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
      mt.frustumCulled = false;
@@ -2560,7 +2714,7 @@ index 21e262f..0739da3 100644
      this.skyFollow.push(mt);
      const cloudMat = new THREE.SpriteMaterial({ map: beaconTexture(), color: pal.cloud, opacity: 0.8, depthWrite: false, fog: false, transparent: true });
      for (let i = 0; i < 26; i++) {
-@@ -1762,6 +2197,7 @@ export class World {
+@@ -1762,6 +2310,7 @@ export class World {
          }
        }
        mech(m);
@@ -2568,7 +2722,7 @@ index 21e262f..0739da3 100644
        return true;
      };
  
-@@ -1807,9 +2243,11 @@ export class World {
+@@ -1807,9 +2356,11 @@ export class World {
        const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.38, emissive: 0x39414f, emissiveIntensity: 1, envMapIntensity: 1.4 }));
        mesh.frustumCulled = false;
        g.add(mesh);
@@ -2580,7 +2734,7 @@ index 21e262f..0739da3 100644
      }
      // kugghjul i mitten av varje loop (snurrar sakta)
      for (const lp of track.loops) {
-@@ -1887,6 +2325,7 @@ export class World {
+@@ -1887,6 +2438,7 @@ export class World {
      const body = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, H, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x07161a }));
      body.position.set(cx, bottom + H / 2, cz);
      g.add(body);
@@ -2588,7 +2742,7 @@ index 21e262f..0739da3 100644
      const rAt = (y: number) => rBot + (rTop - rBot) * ((y - bottom) / H);
      const teal = new THREE.MeshBasicMaterial({ color: 0x2affd0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
      const amber = new THREE.MeshBasicMaterial({ color: 0xff7a1a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-@@ -2085,6 +2524,7 @@ export class World {
+@@ -2085,6 +2637,7 @@ export class World {
        }
        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
        parts.push(geo);
@@ -2596,7 +2750,7 @@ index 21e262f..0739da3 100644
        if (h > 330) beacons.push(x, base + h + 2, z);
        placed++;
      }
-@@ -2092,6 +2532,7 @@ export class World {
+@@ -2092,6 +2645,7 @@ export class World {
      parts.forEach((p) => p.dispose());
      const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ map: windowTexture(), vertexColors: true }));
      mesh.frustumCulled = false;
@@ -2604,7 +2758,7 @@ index 21e262f..0739da3 100644
      this.beacons = new THREE.Points(
        new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(beacons, 3)),
        new THREE.PointsMaterial({ color: 0xff3b5c, size: 7, sizeAttenuation: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, map: beaconTexture() }),
-@@ -2133,6 +2574,8 @@ export class World {
+@@ -2133,6 +2687,8 @@ export class World {
      if (this.finishBeam) this.finishBeam.opacity = 0.4 + 0.25 * Math.sin(this.t * 3);
      if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
      for (const gr of this.gears) gr.o.rotation.z += dt * gr.w;
