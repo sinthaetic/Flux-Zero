@@ -9,7 +9,7 @@ import { buildShipModel, type ShipDef } from './shipmodels';
  */
 export class ShipStudio {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
+  readonly camera = new THREE.PerspectiveCamera(22, 1, 0.1, 300);
   readonly env: THREE.Texture;
   private holder = new THREE.Group();
   private mirror = new THREE.Group();
@@ -18,6 +18,8 @@ export class ShipStudio {
   private defId = '';
   private radius = 4.5;
   private radiusTarget = 4.5;
+  private height = 1.2;
+  private heightTarget = 1.2;
   private t = 0;
   private rimA: THREE.DirectionalLight;
   private rimB: THREE.DirectionalLight;
@@ -148,9 +150,23 @@ export class ShipStudio {
     const b = new THREE.Box3().setFromObject(m.group);
     const c = b.getCenter(new THREE.Vector3());
     m.group.position.set(-c.x, -b.min.y, -c.z);
-    // mjuk övergång till nytt kameraavstånd i stället för ett hopp
-    this.radiusTarget = b.getBoundingSphere(new THREE.Sphere()).radius;
-    if (!this.model) this.radius = this.radiusTarget;
+    // skeppets "snurrcylinder": största avstånd från vridaxeln + höjd, så att
+    // inramningen blir lika oavsett hur skeppet råkar vara vänt
+    m.group.updateMatrixWorld(true);
+    let rh = 0;
+    const v = new THREE.Vector3();
+    m.group.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      const pos = g?.attributes?.position;
+      if (!pos) return;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        rh = Math.max(rh, Math.hypot(v.x, v.z));
+      }
+    });
+    this.radiusTarget = rh || 3;
+    this.heightTarget = b.max.y - b.min.y;
+    if (!this.model) { this.radius = this.radiusTarget; this.height = this.heightTarget; }
     this.model = m.group;
     this.holder.add(m.group);
     this.mirrorModel = m.group.clone(true);
@@ -169,7 +185,9 @@ export class ShipStudio {
     this.setShip(def);
     this.t += dt;
     const t = this.t;
-    this.radius += (this.radiusTarget - this.radius) * Math.min(1, dt * 3);
+    const k = Math.min(1, dt * 3);
+    this.radius += (this.radiusTarget - this.radius) * k;
+    this.height += (this.heightTarget - this.height) * k;
     const yaw = 0.6 + t * 0.32; // långsam vridning
     const hover = 0.55 + Math.sin(t * 1.3) * 0.06;
     const s = 0.55 + 0.45 * pop;
@@ -187,10 +205,14 @@ export class ShipStudio {
     const wide = w / h > 1.1;
     const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const fit = wide ? Math.min(tv * 0.9, tv * (w / h) * 0.45) : Math.min(tv * 0.6, tv * (w / h));
-    const R = ((this.radius * 0.78) / fit) * (1 + Math.sin(t * 0.21) * 0.025);
+    // cylinderns närmaste kant ligger radius närmare kameran: lägg till den
+    const r = this.radius;
+    const R = (r * 0.87) / fit + r * 0.5;
     const ca = 0.35 + Math.sin(t * 0.13) * 0.12;
-    cam.position.set(Math.sin(ca) * R, 4.2 + Math.sin(t * 0.17) * 0.35, Math.cos(ca) * R);
-    cam.lookAt(0, 0.9, 0);
+    const el = 0.3 + Math.sin(t * 0.17) * 0.03; // konstant betraktningsvinkel uppifrån
+    const cy = hover + this.height * 0.5;
+    cam.position.set(Math.sin(ca) * Math.cos(el) * R, cy + Math.sin(el) * R, Math.cos(ca) * Math.cos(el) * R);
+    cam.lookAt(0, cy - r * 0.08, 0);
     cam.aspect = w / h;
     // skeppet hamnar bredvid/ovanför menypanelen
     if (wide) cam.setViewOffset(w, h, -w * 0.22, 0, w, h);
