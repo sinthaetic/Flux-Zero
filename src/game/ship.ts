@@ -143,6 +143,10 @@ export class Ship {
   private thrKick = 0;
   private flameScroll = 0;
   private lastFlameT: number | undefined;
+  /** Gaspådrag 0–2 (broms ≈ 0,1, marschfart ≈ 0,7, boost ≈ 1,5+) – för låga och motorljud. */
+  get thrust(): number {
+    return this.thr + this.thrKick;
+  }
   private flameGlow: THREE.Sprite[] = [];
   private baseGlow = 0x19e6ff;
   private flameCol = new THREE.Color(0x19e6ff);
