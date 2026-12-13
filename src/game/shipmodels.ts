@@ -320,7 +320,7 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
 const GLB_IDS: ShipId[] = []; // Blender-modeller avstängda tills en design godkänts
 const glbScenes = new Map<string, THREE.Object3D>();
 /** FÖRHANDSVERSION: Blender-skepp med bakade texturer (färg+AO, råhet, metall) som visas som de är. */
-const BAKED: Partial<Record<ShipId, string>> = import.meta.env.VITE_SHIP_PREVIEW ? { vektor: 'lans2', mammoth: 'mammoth', kestrel: 'kestrel', bastion: 'bastion', shard: 'shard', corvid: 'corvid' } : {};
+const BAKED: Partial<Record<ShipId, string>> = import.meta.env.VITE_SHIP_PREVIEW ? { vektor: 'lans2', mammoth: 'mammoth', kestrel: 'kestrel', bastion: 'bastion', shard: 'shard', corvid: 'corvid', helix: 'helix' } : {};
 const baked = new Map<string, THREE.Object3D>();
 /** glTF-JSON med inbäddad buffert → GLB i minnet (artefaktvärden serverar inte .glb, och data:-hämtningar kan vara spärrade). */
 export function jsonToGlb(text: string): ArrayBuffer {
@@ -534,6 +534,9 @@ function fromBaked(d: ShipDef): ShipModel {
   // motorlågor: lysande ytor längst bak, en per sida
   const tb = new THREE.Box3().setFromObject(s);
   const rear = tb.max.z - (tb.max.z - tb.min.z) * 0.18;
+  // mittzon: glöd där (mittmotor, bakljus, köl) ska inte dra sidomotorernas lågor inåt
+  const tc = (tb.max.x + tb.min.x) / 2;
+  const cw = (tb.max.x - tb.min.x) * 0.12;
   const side = [new THREE.Vector3(), new THREE.Vector3()];
   const cnt = [0, 0];
   const v = new THREE.Vector3();
@@ -557,13 +560,14 @@ function fromBaked(d: ShipDef): ShipModel {
     const pos = m.geometry.attributes.position;
     for (let i = 0; i < pos.count; i += 3) {
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-      if (v.z < rear) continue;
-      const k2 = v.x < 0 ? 0 : 1;
+      if (v.z < rear || Math.abs(v.x - tc) < cw) continue;
+      const k2 = v.x < tc ? 0 : 1;
       side[k2].add(v);
       cnt[k2]++;
     }
   });
   const engines = cnt.every((c) => c > 0) ? side.map((p, i) => p.divideScalar(cnt[i]).setZ(tb.max.z - 0.05)) : ref.engines;
+  if (d.centerEngine && engines !== ref.engines) engines.push(new THREE.Vector3(tc, (engines[0].y + engines[1].y) / 2, tb.max.z - 0.05));
   ref.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
   const wrap = new THREE.Group();
   wrap.add(s);
