@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { isTV } from '../env';
+import { CityLife, type CitySpot } from './citylife';
 import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
 
 export const WALL_H = 2.6;
@@ -545,7 +546,8 @@ export class World {
   private rockSpots: Array<{ x: number; z: number; rad: number; h: number; baseY: number; seaY: number }> = [];
   private coastRocks: THREE.Mesh | null = null;
   private pillarsMesh: THREE.InstancedMesh | null = null;
-  private citySpots: { x: number; z: number; base: number; w: number; d: number; h: number; c: THREE.Color }[] = [];
+  private citySpots: CitySpot[] = [];
+  private cityLife: CityLife | null = null;
   private cityMesh: THREE.Mesh | null = null;
 
   /** Förhandsversion: byt de kantiga klipporna mot Blender-klippor (instansierade, slumpvis vridna). */
@@ -590,7 +592,7 @@ export class World {
   }
 
   /** Förhandsversion: Blender-skyskrapor på stadens platser i stället för lådorna. */
-  previewCity(kit: Map<string, THREE.Mesh[]>, facade: THREE.Material): void {
+  previewCity(kit: Map<string, THREE.Mesh[]>, facade: THREE.Material, quality: 'high' | 'low' = 'high'): void {
     if (!this.cityMesh || this.group.userData.pvCity) return;
     this.group.userData.pvCity = true;
     this.cityMesh.visible = false;
@@ -634,6 +636,8 @@ export class World {
         this.group.add(im);
       }
     }
+    this.cityLife = new CityLife(this.citySpots, quality);
+    this.group.add(this.cityLife.group);
   }
 
   get roadMaterials(): THREE.MeshStandardMaterial[] {
@@ -2242,7 +2246,7 @@ export class World {
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       parts.push(geo);
-      this.citySpots.push({ x, z, base, w, d, h, c: c.clone() });
+      this.citySpots.push({ x, z, base, w, d, h, c: c.clone(), tx: sx[i], ty: sy[i], tz: sz[i] });
       if (h > 330) beacons.push(x, base + h + 2, z);
       placed++;
     }
@@ -2292,6 +2296,7 @@ export class World {
     if (this.finishBeam) this.finishBeam.opacity = 0.4 + 0.25 * Math.sin(this.t * 3);
     if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
     for (const gr of this.gears) gr.o.rotation.z += dt * gr.w;
+    this.cityLife?.update(this.t, camPos);
     this.t += dt;
   }
 }

@@ -264,7 +264,7 @@ export class Game {
     if (PREVIEW && this.pvCity && this.track.def.id === 'neon') {
       this.pvFacade ??= facadeMaterial();
       this.pvFacade.envMap = this.env ?? null;
-      this.world.previewCity(this.pvCity, this.pvFacade);
+      this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');
     }
     if (!this.pvOn || !sky) return;
     // kväll: himlen lite mörkare så att neonet bär stämningen
