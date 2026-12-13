@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { isTV } from '../env';
 import { CityLife, type CitySpot } from './citylife';
+import { emberTime } from './preview';
 import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
 
 export const WALL_H = 2.6;
@@ -549,6 +550,7 @@ export class World {
   private citySpots: CitySpot[] = [];
   private cityLife: CityLife | null = null;
   private spireBody: THREE.Mesh | null = null;
+  private hillsMesh: THREE.Mesh | null = null;
   private cityMesh: THREE.Mesh | null = null;
 
   /** Förhandsversion: byt de kantiga klipporna mot Blender-klippor (instansierade, slumpvis vridna). */
@@ -662,12 +664,59 @@ export class World {
     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
   }
 
+  /** Förhandsversion, Glödklyftan: taffelberg vid horisonten, glödklippor och neon i skymningsfärger. */
+  previewDusk(rocks: Map<string, THREE.Mesh[]> | null): void {
+    if (this.group.userData.pvDusk) return;
+    this.group.userData.pvDusk = true;
+    this.previewPillarNeon([0xff3a6a, 0xffb020]);
+    if (rocks) this.previewRocks(rocks);
+    if (!this.hillsMesh) return;
+    this.hillsMesh.visible = false;
+    const r = rng(5150);
+    const rings = [
+      { R: 2480, lo: 60, hi: 330, c0: 0x3a1838, c1: 0x8a3a58, k: 7 },
+      { R: 2300, lo: 20, hi: 200, c0: 0x1e0c22, c1: 0x5a2238, k: 11 },
+    ];
+    const N = 720;
+    for (const ring of rings) {
+      const ph = Array.from({ length: 6 }, () => r() * Math.PI * 2);
+      const pos: number[] = [], col: number[] = [], idx: number[] = [];
+      const c0 = new THREE.Color(ring.c0), c1 = new THREE.Color(ring.c1);
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        let n = 0;
+        for (let k = 0; k < 6; k++) n += Math.sin(a * (ring.k + k * 3.7) + ph[k]) / (1 + k * 0.8);
+        n = n * 0.35 + 0.5;
+        // taffelberg: platta toppar, branta sidor, avsatser
+        const step = (x: number, e: number): number => Math.min(1, Math.max(0, (x - e) / 0.035));
+        const h = ring.lo + (ring.hi - ring.lo) * (0.55 * step(n, 0.5) + 0.3 * step(n, 0.62) + 0.15 * step(n, 0.72)) + 8 * Math.sin(a * 97 + ph[0]);
+        const x = Math.cos(a) * ring.R, z = Math.sin(a) * ring.R;
+        pos.push(x, -80, z, x, h, z);
+        const top = c1.clone().lerp(c0, 0.35 * (1 - h / ring.hi));
+        col.push(c0.r, c0.g, c0.b, top.r, top.g, top.b);
+        if (i < N) {
+          const b = i * 2;
+          idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      geo.setIndex(idx);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide, depthWrite: false }));
+      m.frustumCulled = false;
+      m.renderOrder = -5;
+      m.userData.off = new THREE.Vector3(0, 0, 0);
+      this.skyFollow.push(m);
+      this.group.add(m);
+    }
+  }
+
   /** Förhandsversion: neonringar högst upp på pelarna under vägen. */
-  private previewPillarNeon(): void {
+  private previewPillarNeon(cols = [0x19e6ff, 0xff2bd6]): void {
     const p = this.pillarsMesh;
     if (!p) return;
     const geo = new THREE.BoxGeometry(3.7, 0.35, 3.7);
-    const cols = [0x19e6ff, 0xff2bd6];
     for (let c = 0; c < 2; c++) {
       const idx: number[] = [];
       for (let i = c; i < p.count; i += 2) idx.push(i);
@@ -1709,6 +1758,7 @@ export class World {
     }
     const mt = new THREE.Mesh(mergeGeometries(hills)!, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
     mt.frustumCulled = false;
+    this.hillsMesh = mt;
     this.skyFollow.push(mt);
     const cloudMat = new THREE.SpriteMaterial({ map: beaconTexture(), color: pal.cloud, opacity: 0.8, depthWrite: false, fog: false, transparent: true });
     for (let i = 0; i < 26; i++) {
@@ -2300,6 +2350,7 @@ export class World {
     if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
     for (const gr of this.gears) gr.o.rotation.z += dt * gr.w;
     this.cityLife?.update(this.t, camPos);
+    emberTime.value = this.t;
     this.t += dt;
   }
 }

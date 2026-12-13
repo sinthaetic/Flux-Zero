@@ -19,7 +19,7 @@ import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, facadeMaterial, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, facadeMaterial, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -101,6 +101,7 @@ export class Game {
   private mirrorHide: THREE.Object3D[] = [];
   private pvOn = false;
   private pvCity: PreviewCity | null = null;
+  private pvEmber: PreviewRocks | null = null;
   private pvFacade: THREE.MeshStandardMaterial | null = null;
   private pvDir = new THREE.Vector3();
   private underK = 0;
@@ -194,7 +195,8 @@ export class Game {
       sc.normalBias = 0.06;
       this.scene.add(this.sunLight.target);
       (window as unknown as { __g: unknown }).__g = this;
-      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity()]).then(([s, r, c]) => {
+      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks()]).then(([s, r, c, e]) => {
+        this.pvEmber = e;
         this.pvSky = s;
         this.pvRocks = r;
         this.pvCity = c;
@@ -266,6 +268,13 @@ export class Game {
       this.pvFacade.envMap = this.env ?? null;
       this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');
     }
+    if (PREVIEW && sky && this.track.def.theme === 'dusk') {
+      this.world.previewDusk(this.pvEmber);
+      if (!this.world.group.userData.neon) {
+        this.world.group.userData.neon = true;
+        for (const t of [this.track, ...this.track.forks.map((fk) => fk.track)]) this.world.group.add(neonEdges(t, [0xff3a6a, 0xffb020]));
+      }
+    }
     if (!this.pvOn || !sky) return;
     // kväll: himlen lite mörkare så att neonet bär stämningen
     const K = 0.55;
@@ -315,7 +324,7 @@ export class Game {
   /** Blank/blöt väg: rita spegelbilden i vägbanans plan där spelaren är. */
   private renderMirror(f: { pos: THREE.Vector3; up: THREE.Vector3 }, cam: THREE.PerspectiveCamera): void {
     const night = isNight(this.track.def.theme);
-    const k = this.quality === 'low' ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : this.pvOn ? 0.22 : 0));
+    const k = this.quality === 'low' ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
     this.mirror.uniforms.mirrorK.value = k;
     if (k < 0.01) return;
     cam.updateMatrixWorld();

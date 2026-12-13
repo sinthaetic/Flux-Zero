@@ -60,6 +60,47 @@ export function loadPreviewRocks(): Promise<PreviewRocks | null> {
   return rocksP;
 }
 
+/** Glödklyftans klippor: samma former, mörk sten; vertexfärgens alfa = glödmask (1 - glöd). */
+export const emberTime = { value: 0 };
+let emberP: Promise<PreviewRocks | null> | null = null;
+export function loadPreviewEmberRocks(): Promise<PreviewRocks | null> {
+  if (!emberP) emberP = loadKit('rocks_ember.gltf.json', (m) => {
+    const mat = m.material as THREE.MeshStandardMaterial;
+    mat.envMapIntensity = 0.4;
+    mat.transparent = false;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.pvT = emberTime;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vEmPos;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vec4 emW = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            emW = instanceMatrix * emW;
+          #endif
+          vEmPos = (modelMatrix * emW).xyz;`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float pvT;\nvarying vec3 vEmPos;')
+        .replace('#include <color_fragment>', `
+          #if defined( USE_COLOR_ALPHA )
+            diffuseColor.rgb *= vColor.rgb;
+          #elif defined( USE_COLOR )
+            diffuseColor.rgb *= vColor;
+          #endif`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          #if defined( USE_COLOR_ALPHA )
+          {
+            float em = 1.0 - vColor.a;
+            // långsam pulsering som vandrar genom berget
+            float pulse = 0.75 + 0.25 * sin(pvT * 1.7 + vEmPos.y * 0.15 + vEmPos.x * 0.03);
+            totalEmissiveRadiance += vec3(1.0, 0.3, 0.05) * em * pulse * 5.5;
+          }
+          #endif`);
+    };
+    mat.customProgramCacheKey = () => 'pvember';
+  });
+  return emberP;
+}
+
 /** Skyskrapssats (Blender) för Neonstaden: namn → delmeshar ('facade' / 'neon'). */
 export type PreviewCity = Map<string, THREE.Mesh[]>;
 let cityP: Promise<PreviewCity | null> | null = null;
