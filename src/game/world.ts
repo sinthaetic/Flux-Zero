@@ -554,6 +554,8 @@ export class World {
   private archMesh: THREE.InstancedMesh | null = null;
   private startArch: THREE.Mesh | null = null;
   private warnArches: THREE.Mesh[] = [];
+  private tunnelMats: THREE.MeshBasicMaterial[] = [];
+  private tunnelPortals: THREE.Mesh[] = [];
   private finishBanner: THREE.Mesh | null = null;
   private startLights: { lit: { value: number }; go: { value: number } } | null = null;
   private pillarSeaY = 0;
@@ -688,6 +690,37 @@ export class World {
     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
   }
 
+  /** Förhandsversion: tunnlar med paneler, fogar och lysande ringar där en ljuspuls rusar framåt. */
+  previewTunnels(col: number): void {
+    for (const m of this.tunnelMats) {
+      if (m.userData.pv) continue;
+      m.userData.pv = true;
+      const U = { pvT: emberTime, pvTunCol: { value: new THREE.Color(col) } };
+      m.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, U);
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vTunUv;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvTunUv = uv;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>
+varying vec2 vTunUv;
+uniform float pvT;
+uniform vec3 pvTunCol;
+float tL(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+float tu = vTunUv.x * 14.0, tv = vTunUv.y;
+float seamA = tL(abs(fract(tu + 0.5) - 0.5), 0.02);
+float seamL = tL(abs(fract(tv / 4.0 + 0.5) - 0.5) * 4.0, 0.04);
+float pid = fract(sin(dot(floor(vec2(tu, tv / 4.0)), vec2(12.9, 78.2))) * 43758.5);
+diffuseColor.rgb *= (0.8 + 0.3 * pid) * (1.0 - 0.6 * max(seamA, seamL));
+float ring = tL(abs(fract(tv / 16.0 + 0.5) - 0.5) * 16.0, 0.22);
+float pulse = pow(fract(tv / 220.0 - pvT * 0.55), 14.0);
+float far = 1.0 - smoothstep(0.3, 1.5, fwidth(tv));
+diffuseColor.rgb += pvTunCol * ring * (0.9 + 3.5 * pulse) * far + pvTunCol * pulse * 0.25;`);
+      };
+      m.customProgramCacheKey = () => 'pvtunnel';
+      m.needsUpdate = true;
+    }
+  }
+
   /** Förhandsversion: bågarna över banan – mörk metallram från Blender med neonlist i bågens färg. */
   previewArches(kit: Map<string, THREE.Mesh[]> | null): void {
     const parts = kit?.get('arch');
@@ -704,6 +737,13 @@ export class World {
     }
     for (const w of this.warnArches) {
       mats.push(w.matrix.clone());
+      cols.push((w.material as THREE.MeshBasicMaterial).color.clone());
+      w.visible = false;
+    }
+    // tunnelportaler: samma båge, uppskalad så den ramar in tunnelmynningen
+    const sc = new THREE.Matrix4().makeScale(1.13, 1.06, 1.8);
+    for (const w of this.tunnelPortals) {
+      mats.push(w.matrix.clone().multiply(sc));
       cols.push((w.material as THREE.MeshBasicMaterial).color.clone());
       w.visible = false;
     }
@@ -2558,6 +2598,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     const i1 = Math.ceil(s1 / track.ds);
     const pos: number[] = [];
     const col: number[] = [];
+    const tuv: number[] = [];
     const idx: number[] = [];
     const lp: number[][] = [[], []];
     const luv: number[] = [];
@@ -2578,6 +2619,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
         const phi = (Math.PI * k) / K;
         tmp.copy(f.pos).addScaledVector(f.right, Math.cos(phi) * A).addScaledVector(f.up, Math.sin(phi) * B);
         pos.push(tmp.x, tmp.y, tmp.z);
+        tuv.push(k / K, i * track.ds);
         const c = c0.clone().lerp(c1, Math.sin(phi) * 0.8 + (((i >> 1) & 1) ? 0.08 : 0));
         if (wtn) {
           // glastunnel: lysande ribbor var 8:e tvärsnitt, rosa ribba var 32:a
@@ -2610,11 +2652,13 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     const shell = new THREE.BufferGeometry();
     shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     shell.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    shell.setAttribute('uv', new THREE.Float32BufferAttribute(tuv, 2));
     shell.setIndex(idx);
     const shellMesh = new THREE.Mesh(shell, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: wtn, opacity: wtn ? 0.5 : 1, depthWrite: !wtn }));
     shellMesh.frustumCulled = false;
     if (wtn) shellMesh.renderOrder = 3;
     g.add(shellMesh);
+    if (!wtn) this.tunnelMats.push(shellMesh.material as THREE.MeshBasicMaterial);
 
     // lysremsor (varje sida: två punkter per tvärsnitt, interleavad i lp[sd])
     const rows = i1 - i0 + 1;
@@ -2664,6 +2708,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
       m.matrixAutoUpdate = false;
       m.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
       g.add(m);
+      this.tunnelPortals.push(m);
     }
   }
 
