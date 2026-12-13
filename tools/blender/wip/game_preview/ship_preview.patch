@@ -1209,7 +1209,7 @@ index bb59204..5f5af63 100644
      // blixtens ljus: två-tre snabba blinkningar
      this.flash = Math.max(0, this.flash - dt * 3.2);
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 21e262f..999ad5f 100644
+index 21e262f..de5c468 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -541,6 +541,55 @@ export class World {
@@ -1241,8 +1241,8 @@ index 21e262f..999ad5f 100644
 +      const sz = bb.getSize(new THREE.Vector3());
 +      const wid = Math.max(sz.x, sz.z);
 +      const sxz = (2 * sp.rad * (big ? 1.1 : 0.85)) / wid;
-+      // i Blender låg vattenytan ~31,7 m över modellens nederkant; synlig höjd = resten
-+      const WL = 31.7;
++      // klipporna (tools/blender rocks2.py) har vattenytan 5 m över nederkanten
++      const WL = 5;
 +      const vis = Math.max(5, sz.y - WL);
 +      const sy = Math.min(sxz * 1.6, Math.max(sxz * 0.65, sp.h / vis));
 +      q.setFromAxisAngle(yAxis, r() * Math.PI * 2);
