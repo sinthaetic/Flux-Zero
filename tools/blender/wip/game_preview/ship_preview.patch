@@ -870,7 +870,7 @@ index 0000000..d9ebb72
 +  }
 +}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..0979ffe 100644
+index 411ad68..65bfcec 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -18,6 +18,8 @@ import { Weather, type WeatherMode } from './weather';
@@ -878,7 +878,7 @@ index 411ad68..0979ffe 100644
  import { Streaks } from './fx';
  import { Post } from './post';
 +import { RoadMirror } from './mirror';
-+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
++import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
  
  export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
  export type Quality = 'auto' | 'high' | 'low';
@@ -891,7 +891,7 @@ index 411ad68..0979ffe 100644
  }
  
  export interface Controls {
-@@ -91,6 +93,21 @@ export class Game {
+@@ -91,6 +93,22 @@ export class Game {
    weather!: Weather;
    private ambient: Ambient | null = null;
    private fogTmp = new THREE.Color();
@@ -908,12 +908,13 @@ index 411ad68..0979ffe 100644
 +  private pvPillars: Map<string, THREE.Mesh[]> | null = null;
 +  private pvGate: Map<string, THREE.Mesh[]> | null = null;
 +  private pvArch: Map<string, THREE.Mesh[]> | null = null;
++  private pvCell: Map<string, THREE.Mesh[]> | null = null;
 +  private pvFacade: THREE.MeshStandardMaterial | null = null;
 +  private pvDir = new THREE.Vector3();
    private underK = 0;
    private underCol = new THREE.Color(0x06607a);
    private gloomCol = new THREE.Color(0x2c3442);
-@@ -139,6 +156,9 @@ export class Game {
+@@ -139,6 +157,9 @@ export class Game {
    private accDt = 0;
    private skipFrame = false;
    private fastFor = 0;
@@ -923,7 +924,7 @@ index 411ad68..0979ffe 100644
    private quality: Quality = 'auto';
  
    constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
-@@ -160,12 +180,37 @@ export class Game {
+@@ -160,12 +181,38 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -946,8 +947,9 @@ index 411ad68..0979ffe 100644
 +      sc.normalBias = 0.06;
 +      this.scene.add(this.sunLight.target);
 +      (window as unknown as { __g: unknown }).__g = this;
-+      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch()]).then(([s, r, c, e, mk, pl, gt, ar]) => {
++      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch(), loadPreviewCell()]).then(([s, r, c, e, mk, pl, gt, ar, ce]) => {
 +        this.pvArch = ar;
++        this.pvCell = ce;
 +        this.pvGate = gt;
 +        this.pvMech = mk;
 +        this.pvPillars = pl;
@@ -961,7 +963,7 @@ index 411ad68..0979ffe 100644
  
      this.scene.add(this.ship.group);
      this.scene.add(this.ship.underglow);
-@@ -197,6 +242,11 @@ export class Game {
+@@ -197,6 +244,11 @@ export class Game {
      this.sunLight.intensity = th.sunI;
      this.sunLight.position.set(...th.sunPos);
      this.post.setDay(!isNight(this.track.def.theme));
@@ -973,7 +975,7 @@ index 411ad68..0979ffe 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -213,6 +263,108 @@ export class Game {
+@@ -213,12 +265,116 @@ export class Game {
      if (this.ambient) this.scene.remove(this.ambient.group);
      this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
      this.scene.add(this.ambient.group);
@@ -999,6 +1001,7 @@ index 411ad68..0979ffe 100644
 +      this.world.previewArches(this.pvArch);
 +      this.world.previewTunnels(rc[0]);
 +      this.world.previewPads(th === 'ice' ? 0x7ad8ff : 0xffa830);
++      this.items?.previewCells(this.pvCell, this.env ?? null);
 +    }
 +    if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
 +      this.pvFacade ??= facadeMaterial();
@@ -1082,7 +1085,14 @@ index 411ad68..0979ffe 100644
    }
  
    private makeItems(): void {
-@@ -253,6 +405,7 @@ export class Game {
+     if (this.items) this.scene.remove(this.items.group);
+     this.items = new ItemSystem(this.track);
+     this.scene.add(this.items.group);
++    if (PREVIEW) this.items.previewCells(this.pvCell, this.env ?? null);
+     this.items.events = {
+       pickup: (s, id) => s === this.ship && this.events.itemGot?.(id),
+       used: (s, id) => s === this.ship && this.events.itemUsed?.(id),
+@@ -253,6 +409,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -1090,7 +1100,7 @@ index 411ad68..0979ffe 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -268,6 +421,7 @@ export class Game {
+@@ -268,6 +425,7 @@ export class Game {
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
      }
      this.post.enabled = q !== 'low';
@@ -1098,7 +1108,7 @@ index 411ad68..0979ffe 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -285,6 +439,7 @@ export class Game {
+@@ -285,6 +443,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -1106,7 +1116,7 @@ index 411ad68..0979ffe 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -351,6 +506,8 @@ export class Game {
+@@ -351,6 +510,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -1115,7 +1125,7 @@ index 411ad68..0979ffe 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -489,6 +646,10 @@ export class Game {
+@@ -489,6 +650,10 @@ export class Game {
        this.render(0);
        return;
      }
@@ -1126,7 +1136,7 @@ index 411ad68..0979ffe 100644
  
      if (this.state === 'countdown' && this.introT > 0) {
        // intro: kameran svepar över startfältet innan nedräkningen
-@@ -517,7 +678,7 @@ export class Game {
+@@ -517,7 +682,7 @@ export class Game {
          this.events.hitWall?.();
        }
        if (r.padHit || r.boostStarted) {
@@ -1135,7 +1145,7 @@ index 411ad68..0979ffe 100644
          this.weather.splash(2);
        }
        if (r.knockedOut) {
-@@ -784,6 +945,8 @@ export class Game {
+@@ -784,6 +949,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -1144,7 +1154,7 @@ index 411ad68..0979ffe 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,23 +960,23 @@ export class Game {
+@@ -797,23 +964,23 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -1176,7 +1186,7 @@ index 411ad68..0979ffe 100644
      this.world.setWet(w.wet);
      this.world.setOvercast(v);
      this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
-@@ -830,7 +993,10 @@ export class Game {
+@@ -830,7 +997,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -1188,7 +1198,7 @@ index 411ad68..0979ffe 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +1005,23 @@ export class Game {
+@@ -839,15 +1009,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -1217,7 +1227,7 @@ index 411ad68..0979ffe 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +1029,7 @@ export class Game {
+@@ -855,6 +1033,7 @@ export class Game {
      }
    }
  
@@ -1225,6 +1235,68 @@ index 411ad68..0979ffe 100644
    /** TV/dongel: dynamisk upplösning (ner till ca 480p), därefter 30 bilder/s om det fortfarande hackar. */
    private adaptTV(dt: number): void {
      const target = this.halfRate ? 36 : 19; // ms per tick vi accepterar
+diff --git a/src/game/items.ts b/src/game/items.ts
+index 1054f91..cb98ba5 100644
+--- a/src/game/items.ts
++++ b/src/game/items.ts
+@@ -124,6 +124,40 @@ export class ItemSystem {
+     }
+   }
+ 
++  /** Förhandsversion: vapencell ur Blender – metallbur, lysande kristallkärna som snurrar, neonband och en ljuscirkel under. */
++  private pvCore: THREE.MeshBasicMaterial | null = null;
++  previewCells(kit: Map<string, THREE.Mesh[]> | null, env: THREE.Texture | null): void {
++    const parts = kit?.get('cell');
++    if (!parts || this.pvCore) return;
++    const frame = new THREE.MeshStandardMaterial({ color: 0x1a1e26, metalness: 0.85, roughness: 0.3, envMap: env });
++    const core = new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
++    const band = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x19e6ff).multiplyScalar(2.2) });
++    this.pvCore = core;
++    const halo = new THREE.Mesh(
++      new THREE.RingGeometry(0.6, 2.2, 32).rotateX(-Math.PI / 2),
++      new THREE.ShaderMaterial({
++        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
++        uniforms: { col: { value: new THREE.Color(0xff2bd6) } },
++        vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
++        fragmentShader: 'uniform vec3 col; varying vec2 vP; void main(){ float r = length(vP); float a = smoothstep(2.2,1.2,r) * smoothstep(0.6,1.0,r) * 0.35 + smoothstep(0.06,0.0,abs(r-1.7)) * 0.5; gl_FragColor = vec4(col * a, 1.0); }',
++      }),
++    );
++    for (const p of this.pickups) {
++      p.mesh.clear();
++      const cage = new THREE.Group();
++      const gem = new THREE.Group();
++      for (const m of parts) {
++        const nm = (m.material as THREE.Material).name;
++        const mm = new THREE.Mesh(m.geometry, nm === 'frame' ? frame : nm === 'core' ? core : band);
++        (nm === 'core' ? gem : cage).add(mm);
++      }
++      const h = halo.clone();
++      h.position.y = (-(HOVER + 0.3) + 0.08) / 0.85;
++      p.mesh.add(cage, gem, h);
++      p.mesh.scale.setScalar(0.85);
++    }
++  }
++
+   private blocked(s: number): boolean {
+     const t = this.track;
+     return (
+@@ -294,13 +328,15 @@ export class ItemSystem {
+     this.t += dt;
+     const L = this.track.length;
+     // plattor
++    if (this.pvCore) this.pvCore.color.setHex(0xff2bd6).multiplyScalar(1.3 + 0.6 * Math.sin(this.t * 4));
+     for (const p of this.pickups) {
+       p.cool = Math.max(0, p.cool - dt);
+       p.mesh.visible = p.cool <= 0;
+       if (p.cool <= 0) {
+         this.place(p.mesh, p.s, p.x, HOVER + 0.3 + Math.sin(this.t * 2 + p.s) * 0.15);
+         p.mesh.rotation.y = this.t * 1.8;
+-        p.mesh.children[1].rotation.x = this.t * 1.2;
++        if (this.pvCore) p.mesh.children[1].rotation.y = -this.t * 3.2;
++        else p.mesh.children[1].rotation.x = this.t * 1.2;
+         for (const sh of ships) {
+           if (sh.item || sh.koT > 0) continue;
+           if (Math.abs(wrapD(sh.s - p.s, L)) < 5 && Math.abs(sh.x - p.x) < 4.2) {
 diff --git a/src/game/mirror.ts b/src/game/mirror.ts
 new file mode 100644
 index 0000000..2554bdf
@@ -1423,10 +1495,10 @@ index 4bc8a4f..c19f0b4 100644
        gloom: { value: 0 },
 diff --git a/src/game/preview.ts b/src/game/preview.ts
 new file mode 100644
-index 0000000..b5a85ba
+index 0000000..c40990b
 --- /dev/null
 +++ b/src/game/preview.ts
-@@ -0,0 +1,300 @@
+@@ -0,0 +1,305 @@
 +import * as THREE from 'three';
 +import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 +import type { Track } from './track';
@@ -1541,6 +1613,11 @@ index 0000000..b5a85ba
 +export function loadPreviewArch(): Promise<Map<string, THREE.Mesh[]> | null> {
 +  if (!archP) archP = loadKit('arch.gltf.json', () => {});
 +  return archP;
++}
++let cellP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
++export function loadPreviewCell(): Promise<Map<string, THREE.Mesh[]> | null> {
++  if (!cellP) cellP = loadKit('cell.gltf.json', () => {});
++  return cellP;
 +}
 +let gateP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
 +export function loadPreviewGate(): Promise<Map<string, THREE.Mesh[]> | null> {
