@@ -199,6 +199,9 @@ def build(name, R, H, seed, outline_amp, outline_freq, top_amp, segs, rings, hea
     print('col', ca.domain, ca.data_type, tuple(round(x, 2) for x in ca.data[100].color))
     ob = bpy.data.objects.new(name, me)
     bpy.context.collection.objects.link(ob)
+    # prestanda: förenkla (behåller formen och vertexfärgerna)
+    dec = ob.modifiers.new('dec', 'DECIMATE')
+    dec.ratio = float(os.environ.get('DEC', '0.3'))
     mat = bpy.data.materials.new('fz_rock_' + name)
     mat.use_nodes = True
     nt = mat.node_tree
