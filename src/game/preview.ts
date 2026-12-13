@@ -108,6 +108,11 @@ export function loadPreviewMech(): Promise<Map<string, THREE.Mesh[]> | null> {
   return mechP;
 }
 
+let archP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
+export function loadPreviewArch(): Promise<Map<string, THREE.Mesh[]> | null> {
+  if (!archP) archP = loadKit('arch.gltf.json', () => {});
+  return archP;
+}
 let gateP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
 export function loadPreviewGate(): Promise<Map<string, THREE.Mesh[]> | null> {
   if (!gateP) gateP = loadKit('gate.gltf.json', () => {});

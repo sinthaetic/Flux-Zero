@@ -551,6 +551,9 @@ export class World {
   private pillarYaw: number[] = [];
   private barrierMats: THREE.MeshStandardMaterial[] = [];
   private finishBeams: THREE.Mesh[] = [];
+  private archMesh: THREE.InstancedMesh | null = null;
+  private startArch: THREE.Mesh | null = null;
+  private warnArches: THREE.Mesh[] = [];
   private finishBanner: THREE.Mesh | null = null;
   private startLights: { lit: { value: number }; go: { value: number } } | null = null;
   private pillarSeaY = 0;
@@ -683,6 +686,44 @@ export class World {
   setOvercast(k: number): void {
     const m = (this.sky?.material as THREE.MeshBasicMaterial | undefined);
     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
+  }
+
+  /** Förhandsversion: bågarna över banan – mörk metallram från Blender med neonlist i bågens färg. */
+  previewArches(kit: Map<string, THREE.Mesh[]> | null): void {
+    const parts = kit?.get('arch');
+    const src = this.archMesh;
+    if (!parts || !src || this.group.userData.pvArch) return;
+    this.group.userData.pvArch = true;
+    const mats: THREE.Matrix4[] = [], cols: THREE.Color[] = [];
+    const m4 = new THREE.Matrix4(), c = new THREE.Color();
+    for (let i = 0; i < src.count; i++) {
+      src.getMatrixAt(i, m4);
+      mats.push(m4.clone());
+      if (src.instanceColor) src.getColorAt(i, c);
+      cols.push(c.clone());
+    }
+    for (const w of this.warnArches) {
+      mats.push(w.matrix.clone());
+      cols.push((w.material as THREE.MeshBasicMaterial).color.clone());
+      w.visible = false;
+    }
+    src.visible = false;
+    if (this.startArch) this.startArch.visible = false;
+    const env = this.pbr.find((m) => m.envMap)?.envMap ?? null;
+    const frame = new THREE.MeshStandardMaterial({ color: 0x1c2029, metalness: 0.8, roughness: 0.3, envMap: env });
+    this.pbr.push(frame);
+    const neon = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (const p of parts) {
+      const isNeon = (p.material as THREE.Material).name === 'neon';
+      const im = new THREE.InstancedMesh(p.geometry, isNeon ? neon : frame, mats.length);
+      mats.forEach((mm, i) => {
+        im.setMatrixAt(i, mm);
+        if (isNeon) im.setColorAt(i, cols[i].clone().multiplyScalar(2.2));
+      });
+      im.castShadow = !isNeon;
+      im.computeBoundingSphere();
+      this.group.add(im);
+    }
   }
 
   /** Förhandsversion: boostplattor som energifält – pilar som strömmar framåt, glödande ram och skanningslinje. */
@@ -1337,6 +1378,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     }
     arches.frustumCulled = false;
     g.add(arches);
+    this.archMesh = arches;
 
     // start/mål
     track.frameAt(0, f);
@@ -1344,6 +1386,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     gate.matrixAutoUpdate = false;
     gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
     g.add(gate);
+    this.startArch = gate;
     // varningsportar före vridna partier (tre vita bågar som tätnar)
     for (const r of track.rolls) {
       const start = r.s0 - (Math.abs(r.angle) >= Math.PI * 2 - 0.01 ? 0 : r.ease);
@@ -1353,6 +1396,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
         wg.matrixAutoUpdate = false;
         wg.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
         g.add(wg);
+        this.warnArches.push(wg);
       }
     }
     track.frameAt(0, f);
