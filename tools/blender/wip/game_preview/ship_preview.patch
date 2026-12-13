@@ -51,7 +51,7 @@ index 28d9ce1..50db6f2 100644
    stopEngine(): void {
      this.killEngine(false);
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..312edcc 100644
+index 411ad68..c02b87e 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -18,6 +18,8 @@ import { Weather, type WeatherMode } from './weather';
@@ -59,17 +59,18 @@ index 411ad68..312edcc 100644
  import { Streaks } from './fx';
  import { Post } from './post';
 +import { RoadMirror } from './mirror';
-+import { PREVIEW, loadPreviewSky, neonEdges, type PreviewSky } from './preview';
++import { PREVIEW, loadPreviewSky, loadPreviewRocks, neonEdges, type PreviewSky, type PreviewRocks } from './preview';
  
  export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
  export type Quality = 'auto' | 'high' | 'low';
-@@ -91,6 +93,13 @@ export class Game {
+@@ -91,6 +93,14 @@ export class Game {
    weather!: Weather;
    private ambient: Ambient | null = null;
    private fogTmp = new THREE.Color();
 +  /** Grundvärden för dimma/ljus (från temat, eller förhandsversionens himmel). */
 +  private base = { fog: new THREE.Color(), near: 100, far: 1000, hemiI: 1, sunI: 1, bgI: 1 };
 +  private pvSky: PreviewSky | null = null;
++  private pvRocks: PreviewRocks | null = null;
 +  private mirror = new RoadMirror();
 +  private mirrorHide: THREE.Object3D[] = [];
 +  private pvOn = false;
@@ -77,7 +78,7 @@ index 411ad68..312edcc 100644
    private underK = 0;
    private underCol = new THREE.Color(0x06607a);
    private gloomCol = new THREE.Color(0x2c3442);
-@@ -139,6 +148,9 @@ export class Game {
+@@ -139,6 +149,9 @@ export class Game {
    private accDt = 0;
    private skipFrame = false;
    private fastFor = 0;
@@ -87,7 +88,7 @@ index 411ad68..312edcc 100644
    private quality: Quality = 'auto';
  
    constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
-@@ -160,12 +172,30 @@ export class Game {
+@@ -160,12 +173,31 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -110,15 +111,16 @@ index 411ad68..312edcc 100644
 +      sc.normalBias = 0.06;
 +      this.scene.add(this.sunLight.target);
 +      (window as unknown as { __g: unknown }).__g = this;
-+      loadPreviewSky(this.renderer).then((s) => {
++      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks()]).then(([s, r]) => {
 +        this.pvSky = s;
++        this.pvRocks = r;
 +        this.applyPreview();
 +      });
 +    }
  
      this.scene.add(this.ship.group);
      this.scene.add(this.ship.underglow);
-@@ -197,6 +227,11 @@ export class Game {
+@@ -197,6 +229,11 @@ export class Game {
      this.sunLight.intensity = th.sunI;
      this.sunLight.position.set(...th.sunPos);
      this.post.setDay(!isNight(this.track.def.theme));
@@ -130,7 +132,7 @@ index 411ad68..312edcc 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -213,6 +248,70 @@ export class Game {
+@@ -213,6 +250,76 @@ export class Game {
      if (this.ambient) this.scene.remove(this.ambient.group);
      this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
      this.scene.add(this.ambient.group);
@@ -143,29 +145,35 @@ index 411ad68..312edcc 100644
 +    this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
 +    this.sunLight.castShadow = this.pvOn;
 +    if (!this.pvOn || !sky) return;
-+    const K = 0.95;
++    // kväll: himlen lite mörkare så att neonet bär stämningen
++    const K = 0.55;
 +    this.base.bgI = K;
 +    this.scene.background = sky.bg;
 +    this.scene.backgroundIntensity = K;
-+    this.base.fog.copy(sky.horizon).multiplyScalar(K * 1.05);
-+    this.base.near = 30;
-+    this.base.far = 1450;
++    this.base.fog.copy(sky.horizon).multiplyScalar(K * 0.8);
++    this.base.near = 40;
++    this.base.far = 1300;
 +    const fog = this.scene.fog as THREE.Fog;
 +    fog.color.copy(this.base.fog);
 +    fog.near = this.base.near;
 +    fog.far = this.base.far;
-+    this.hemi.color.copy(sky.horizon).multiplyScalar(1.3);
-+    this.hemi.groundColor.setHex(0x6a5a48);
-+    this.base.hemiI = this.hemi.intensity = 0.85;
-+    this.sunLight.color.setHex(0xffe0b8);
-+    this.base.sunI = this.sunLight.intensity = 3.4;
++    // blåviolett skuggljus, varm låg sol
++    this.hemi.color.setHex(0x8a90c8);
++    this.hemi.groundColor.setHex(0x4a3040);
++    this.base.hemiI = this.hemi.intensity = 0.75;
++    this.sunLight.color.setHex(0xffa860);
++    this.base.sunI = this.sunLight.intensity = 3.2;
++    // ljuset/skuggorna: lite högre än den synliga solen (annars blir skuggorna oändligt långa)
 +    this.pvDir.copy(sky.sunDir);
++    this.pvDir.y = Math.max(this.pvDir.y, 0.3);
++    this.pvDir.normalize();
 +    this.post.sunDir = sky.sunDir.clone();
-+    this.post.sunStrength = 0.8;
-+    this.post.setSunColor(0xffe6c0);
++    this.post.sunStrength = 0.45;
++    this.post.setSunColor(0xffb070);
 +    setShipEnv(sky.env);
 +    this.world.setEnv(sky.env);
 +    this.world.previewLook(sky.horizon, sky.sunDir);
++    if (this.pvRocks) this.world.previewRocks(this.pvRocks);
 +    if (!this.world.group.userData.neon) {
 +      this.world.group.userData.neon = true;
 +      for (const t of [this.track, ...this.track.forks.map((fk) => fk.track)]) this.world.group.add(neonEdges(t, [0x19e6ff, 0xff2bd6]));
@@ -185,7 +193,7 @@ index 411ad68..312edcc 100644
 +  /** Blank/blöt väg: rita spegelbilden i vägbanans plan där spelaren är. */
 +  private renderMirror(f: { pos: THREE.Vector3; up: THREE.Vector3 }, cam: THREE.PerspectiveCamera): void {
 +    const night = isNight(this.track.def.theme);
-+    const k = this.quality === 'low' ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : 0));
++    const k = this.quality === 'low' ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : this.pvOn ? 0.22 : 0));
 +    this.mirror.uniforms.mirrorK.value = k;
 +    if (k < 0.01) return;
 +    cam.updateMatrixWorld();
@@ -201,7 +209,7 @@ index 411ad68..312edcc 100644
    }
  
    private makeItems(): void {
-@@ -253,6 +352,7 @@ export class Game {
+@@ -253,6 +360,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -209,7 +217,7 @@ index 411ad68..312edcc 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -268,6 +368,7 @@ export class Game {
+@@ -268,6 +376,7 @@ export class Game {
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
      }
      this.post.enabled = q !== 'low';
@@ -217,7 +225,7 @@ index 411ad68..312edcc 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -285,6 +386,7 @@ export class Game {
+@@ -285,6 +394,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -225,7 +233,7 @@ index 411ad68..312edcc 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -351,6 +453,8 @@ export class Game {
+@@ -351,6 +461,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -234,7 +242,7 @@ index 411ad68..312edcc 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -784,6 +888,8 @@ export class Game {
+@@ -784,6 +896,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -243,7 +251,7 @@ index 411ad68..312edcc 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,23 +903,23 @@ export class Game {
+@@ -797,23 +911,23 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -275,7 +283,7 @@ index 411ad68..312edcc 100644
      this.world.setWet(w.wet);
      this.world.setOvercast(v);
      this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
-@@ -830,7 +936,10 @@ export class Game {
+@@ -830,7 +944,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -287,7 +295,7 @@ index 411ad68..312edcc 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +948,23 @@ export class Game {
+@@ -839,15 +956,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -316,7 +324,7 @@ index 411ad68..312edcc 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +972,7 @@ export class Game {
+@@ -855,6 +980,7 @@ export class Game {
      }
    }
  
@@ -522,13 +530,15 @@ index 4bc8a4f..c19f0b4 100644
        gloom: { value: 0 },
 diff --git a/src/game/preview.ts b/src/game/preview.ts
 new file mode 100644
-index 0000000..44ea431
+index 0000000..2674d8a
 --- /dev/null
 +++ b/src/game/preview.ts
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,162 @@
 +import * as THREE from 'three';
 +import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 +import type { Track } from './track';
++import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
++import { jsonToGlb } from './shipmodels';
 +
 +/** Förhandsversion (Blender-skepp + nytt ljus på Sun Coast). Påverkar inte vanliga bygget. */
 +export const PREVIEW = !!import.meta.env.VITE_SHIP_PREVIEW;
@@ -541,13 +551,56 @@ index 0000000..44ea431
 +}
 +
 +let skyP: Promise<PreviewSky | null> | null = null;
++/** Kvällshimmel (Poly Haven, CC0): låg, varm sol och spridda moln. */
++const SKY_FILE = 'evening_1k.hdr.json';
++
++/** Klippformationer byggda i Blender: tre havsstaplar och en udde (bakade texturer). Namn → delmeshar (en per material). */
++export type PreviewRocks = Map<string, THREE.Mesh[]>;
++let rocksP: Promise<PreviewRocks | null> | null = null;
++export function loadPreviewRocks(): Promise<PreviewRocks | null> {
++  if (rocksP) return rocksP;
++  rocksP = (async () => {
++    try {
++      const base = import.meta.env.BASE_URL;
++      const text = await (await fetch(`${base}models/rocks.gltf.json`)).text();
++      const w = window as unknown as { createImageBitmap?: unknown };
++      const cib = w.createImageBitmap;
++      w.createImageBitmap = undefined;
++      let gltf: { scene: THREE.Object3D };
++      try {
++        gltf = await new Promise((ok, no) => new GLTFLoader().parse(jsonToGlb(text), base, ok as never, no));
++      } finally {
++        w.createImageBitmap = cib;
++      }
++      gltf.scene.updateMatrixWorld(true);
++      const res: PreviewRocks = new Map();
++      for (const obj of gltf.scene.children) {
++        const meshes: THREE.Mesh[] = [];
++        obj.traverse((o) => {
++          const m = o as THREE.Mesh;
++          if (!m.isMesh) return;
++          m.geometry.applyMatrix4(m.matrixWorld);
++          m.geometry.computeBoundingBox();
++          (m.material as THREE.MeshStandardMaterial).envMapIntensity = 0.5;
++          meshes.push(m);
++        });
++        if (meshes.length) res.set(obj.name, meshes);
++      }
++      return res;
++    } catch (e) {
++      console.warn('preview rocks', e);
++      return null;
++    }
++  })();
++  return rocksP;
++}
 +
 +/** Riktig molnhimmel (Poly Haven, CC0) som bakgrund och reflektionsmiljö. Solens topp klipps så bloom inte exploderar. */
 +export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSky | null> {
 +  if (skyP) return skyP;
 +  skyP = (async () => {
 +    try {
-+      const res = await fetch(`${import.meta.env.BASE_URL}models/sky_1k.hdr.json`);
++      const res = await fetch(`${import.meta.env.BASE_URL}models/${SKY_FILE}`);
 +      const b64 = ((await res.json()) as { hdr: string }).hdr;
 +      const bin = atob(b64);
 +      const buf = new Uint8Array(bin.length);
@@ -562,7 +615,7 @@ index 0000000..44ea431
 +        const l = px[i * 4] * 0.2126 + px[i * 4 + 1] * 0.7152 + px[i * 4 + 2] * 0.0722;
 +        if (l > best) { best = l; bi = i; }
 +      }
-+      const CAP = 6;
++      const CAP = 2.2;
 +      for (let i = 0; i < w * h * 4; i += 4) {
 +        const m = Math.max(px[i], px[i + 1], px[i + 2]);
 +        if (m > CAP) { const k = CAP / m; px[i] *= k; px[i + 1] *= k; px[i + 2] *= k; }
@@ -792,7 +845,7 @@ index 0dc5de0..306eeb4 100644
  
      // ljuspöl
 diff --git a/src/game/shipmodels.ts b/src/game/shipmodels.ts
-index d7f260d..62a5c8e 100644
+index d7f260d..2ba41ed 100644
 --- a/src/game/shipmodels.ts
 +++ b/src/game/shipmodels.ts
 @@ -319,7 +319,55 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
@@ -803,7 +856,7 @@ index d7f260d..62a5c8e 100644
 +const BAKED: Partial<Record<ShipId, string>> = import.meta.env.VITE_SHIP_PREVIEW ? { vektor: 'lans2', mammoth: 'mammoth' } : {};
 +const baked = new Map<string, THREE.Object3D>();
 +/** glTF-JSON med inbäddad buffert → GLB i minnet (artefaktvärden serverar inte .glb, och data:-hämtningar kan vara spärrade). */
-+function jsonToGlb(text: string): ArrayBuffer {
++export function jsonToGlb(text: string): ArrayBuffer {
 +  const j = JSON.parse(text);
 +  const uri: string = j.buffers[0].uri;
 +  const bin = Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (ch) => ch.charCodeAt(0));
@@ -1156,39 +1209,101 @@ index bb59204..5f5af63 100644
      // blixtens ljus: två-tre snabba blinkningar
      this.flash = Math.max(0, this.flash - dt * 3.2);
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 21e262f..8171398 100644
+index 21e262f..999ad5f 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
-@@ -542,6 +542,10 @@ export class World {
+@@ -541,6 +541,55 @@ export class World {
+   private wallTex: Array<[THREE.CanvasTexture, THREE.CanvasTexture]> = [];
    private roadBase = { rough: 0.85, env: 0.5 };
    private skyBase = new THREE.Color(0xffffff);
- 
++  /** Kustbanor: var klipporna står (för att kunna byta till Blender-klippor i förhandsversionen). */
++  private rockSpots: Array<{ x: number; z: number; rad: number; h: number; baseY: number; seaY: number }> = [];
++  private coastRocks: THREE.Mesh | null = null;
++  private pillarsMesh: THREE.InstancedMesh | null = null;
++
++  /** Förhandsversion: byt de kantiga klipporna mot Blender-klippor (instansierade, slumpvis vridna). */
++  previewRocks(rocks: Map<string, THREE.Mesh[]>): void {
++    if (!this.coastRocks || this.group.userData.pvRocks) return;
++    this.group.userData.pvRocks = true;
++    this.coastRocks.visible = false;
++    const stacks = [...rocks.keys()].filter((k) => k.startsWith('stack'));
++    const head = [...rocks.keys()].find((k) => k.startsWith('headland'));
++    const r = rng(9191);
++    const assign = new Map<string, THREE.Matrix4[]>();
++    const q = new THREE.Quaternion();
++    const yAxis = new THREE.Vector3(0, 1, 0);
++    for (const sp of this.rockSpots) {
++      const big = head && sp.rad > 105 && sp.h < 120;
++      const key = big ? head! : stacks[Math.floor(r() * stacks.length)];
++      const ms = rocks.get(key)!;
++      const bb = new THREE.Box3();
++      for (const m of ms) bb.union(m.geometry.boundingBox!);
++      const sz = bb.getSize(new THREE.Vector3());
++      const wid = Math.max(sz.x, sz.z);
++      const sxz = (2 * sp.rad * (big ? 1.1 : 0.85)) / wid;
++      // i Blender låg vattenytan ~31,7 m över modellens nederkant; synlig höjd = resten
++      const WL = 31.7;
++      const vis = Math.max(5, sz.y - WL);
++      const sy = Math.min(sxz * 1.6, Math.max(sxz * 0.65, sp.h / vis));
++      q.setFromAxisAngle(yAxis, r() * Math.PI * 2);
++      const y = sp.seaY - WL * sy;
++      const m4 = new THREE.Matrix4().compose(new THREE.Vector3(sp.x, y, sp.z), q, new THREE.Vector3(sxz, sy, sxz));
++      if (!assign.has(key)) assign.set(key, []);
++      assign.get(key)!.push(m4);
++    }
++    for (const [key, mats] of assign) {
++      for (const src of rocks.get(key)!) {
++        const im = new THREE.InstancedMesh(src.geometry, src.material, mats.length);
++        mats.forEach((m4, i) => im.setMatrixAt(i, m4));
++        im.frustumCulled = false;
++        im.receiveShadow = true;
++        this.group.add(im);
++      }
++    }
++  }
++
 +  get roadMaterials(): THREE.MeshStandardMaterial[] {
 +    return this.roadMats;
 +  }
-+
+ 
    /** Blöt väg: blankare, mer reflektion och mörkare asfalt. */
    setWet(w: number): void {
-     for (const m of this.roadMats) {
-@@ -558,6 +562,35 @@ export class World {
+@@ -558,6 +607,52 @@ export class World {
      m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
    }
  
++  /** Förhandsversion: neonringar högst upp på pelarna under vägen. */
++  private previewPillarNeon(): void {
++    const p = this.pillarsMesh;
++    if (!p) return;
++    const geo = new THREE.BoxGeometry(3.7, 0.35, 3.7);
++    const cols = [0x19e6ff, 0xff2bd6];
++    for (let c = 0; c < 2; c++) {
++      const idx: number[] = [];
++      for (let i = c; i < p.count; i += 2) idx.push(i);
++      const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(cols[c]).multiplyScalar(2.4), fog: false }), idx.length);
++      const m = new THREE.Matrix4(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
++      idx.forEach((i, k) => {
++        p.getMatrixAt(i, m);
++        m.decompose(pos, q, sc);
++        // två ringar: strax under vägen och en bit ner
++        pos.y += sc.y / 2 - 2.2;
++        im.setMatrixAt(k, new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, 1, 1)));
++      });
++      im.frustumCulled = false;
++      this.group.add(im);
++    }
++  }
++
 +  /** Förhandsversion: dölj den målade himlen (HDR-himlen tar över), disa bergen mot horisonten och slå på skuggor. */
-+  previewLook(horizon: THREE.Color, _sun: THREE.Vector3): void {
++  previewLook(_horizon: THREE.Color, _sun: THREE.Vector3): void {
 +    if (this.group.userData.pvLook) return;
 +    this.group.userData.pvLook = true;
++    this.previewPillarNeon();
 +    if (this.sky) this.sky.visible = false;
 +    for (const o of this.skyFollow) {
-+      if ((o as THREE.Sprite).isSprite) { o.visible = false; continue; }
-+      const m = o as THREE.Mesh;
-+      const c = m.geometry?.getAttribute('color') as THREE.BufferAttribute | undefined;
-+      if (c) {
-+        for (let i = 0; i < c.count; i++) {
-+          c.setXYZ(i, c.getX(i) * 0.45 + horizon.r * 0.55, c.getY(i) * 0.45 + horizon.g * 0.55, c.getZ(i) * 0.45 + horizon.b * 0.55);
-+        }
-+        c.needsUpdate = true;
-+      }
++      // målade berg och moln: HDR-himlen har egen horisont
++      o.visible = false;
 +    }
 +    this.group.traverse((o) => {
 +      const m = o as THREE.Mesh;
@@ -1206,6 +1321,64 @@ index 21e262f..8171398 100644
    /** Miljöreflektioner för vägen och barriärerna. */
    setEnv(tex: THREE.Texture): void {
      for (const m of this.pbr) {
+@@ -1385,6 +1480,7 @@ export class World {
+       cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
+     }
+     const pillars = new THREE.InstancedMesh(col, new THREE.MeshLambertMaterial({ color: 0xe6dccb }), cols.length);
++    this.pillarsMesh = pillars;
+     cols.forEach((m, i) => pillars.setMatrixAt(i, m));
+     pillars.frustumCulled = false;
+     g.add(pillars);
+@@ -1396,6 +1492,8 @@ export class World {
+       sz.push(rd.pos[i * 3 + 2]);
+     }
+     const parts: THREE.BufferGeometry[] = [];
++    const foamParts: THREE.BufferGeometry[] = [];
++    let sink = parts;
+     const rock = pal.rock.map((c) => new THREE.Color(c));
+     const green = new THREE.Color(pal.cap);
+     const count = quality === 'high' ? 110 : 60;
+@@ -1417,6 +1515,7 @@ export class World {
+       const h = 30 + r() * 150;
+       const c = rock[Math.floor(r() * rock.length)];
+       const baseY = seaY - 6;
++      this.rockSpots.push({ x, z, rad, h, baseY, seaY });
+       // deterministisk skakning av hörnen (samma position → samma förskjutning så ytan hänger ihop)
+       const jit = (vx: number, vy: number, vz: number, k: number) => {
+         const n = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + x * 0.013 + z * 0.017) * 43758.5453;
+@@ -1437,7 +1536,7 @@ export class World {
+           }
+         }
+         g2.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+-        parts.push(g2);
++        sink.push(g2);
+       };
+       // klippkropp: avsmalnande, skrovlig, med mörkare bas och ljusare topp
+       const body = new THREE.CylinderGeometry(rad * (0.55 + r() * 0.2), rad, h, 8, 3, true).toNonIndexed();
+@@ -1514,7 +1613,9 @@ export class World {
+       foam.translate(x, seaY + 0.25, z);
+       const fp = foam.getAttribute('position');
+       for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
++      sink = foamParts;
+       finish(foam, () => new THREE.Color(0xd8f0ee));
++      sink = parts;
+       placed++;
+     }
+     if (parts.length) {
+@@ -1523,6 +1624,13 @@ export class World {
+       const rocks = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+       rocks.frustumCulled = false;
+       g.add(rocks);
++      this.coastRocks = rocks;
++    }
++    if (foamParts.length) {
++      const fm = new THREE.Mesh(mergeGeometries(foamParts)!, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
++      foamParts.forEach((p) => p.dispose());
++      fm.frustumCulled = false;
++      g.add(fm);
+     }
+ 
+     // sol, berg och moln fäst vid himlen (följer kameran)
 diff --git a/src/main.ts b/src/main.ts
 index e88e03e..43eeaed 100644
 --- a/src/main.ts
