@@ -43,10 +43,10 @@ export class Ambient {
   private t = 0;
   private sc = new THREE.Vector3();
 
-  constructor(private track: Track, theme: Theme, quality: 'high' | 'low') {
+  constructor(private track: Track, theme: Theme, quality: 'high' | 'low' | 'ultra') {
     if (theme === 'day') return;
-    this.buildHolos(theme, quality === 'high' ? 14 : 8);
-    this.buildTraffic(theme, quality === 'high' ? 70 : 34);
+    this.buildHolos(theme, quality === 'ultra' ? 22 : quality === 'high' ? 14 : 8);
+    this.buildTraffic(theme, quality === 'ultra' ? 120 : quality === 'high' ? 70 : 34);
   }
 
   private buildHolos(theme: Theme, n: number): void {

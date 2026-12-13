@@ -45,7 +45,7 @@ export interface SettingsState {
   control: 'tilt' | 'buttons';
   tiltAvailable: boolean;
   sens: number;
-  quality: 'auto' | 'high' | 'low';
+  quality: 'auto' | 'high' | 'low' | 'ultra';
   weather: 'auto' | 'off' | 'rain';
   lang: string;
   canChangeLang: boolean;
@@ -550,7 +550,7 @@ export class UI {
            <label class="full">${t('sensitivity')}</label><div class="sens-wrap full"><input type="range" min="0.5" max="2.6" step="0.1" value="${st.sens}" data-k="sens" /><output class="sens-val">${st.sens.toFixed(1)}</output><button type="button" class="btn sens-reset">${t('sensDefault')} 1.1</button></div>
            ${st.canChangeLang ? `<label class="full">${t('language')}</label>${seg('lang', LANGS.map(([v, l]) => [v, l || t('langAuto')] as [string, string]), st.lang, undefined, 'full')}` : ''}
            <label>${t('difficulty')}</label>${seg('diff', [['easy', t('diffEasy')], ['normal', t('diffNormal')], ['hard', t('diffHard')]], st.diff)}
-           <label class="full">${t('quality')}</label>${seg('quality', [['low', t('qualityLow')], ['auto', t('qualityAuto')], ['high', t('qualityHigh')]], st.quality, undefined, 'full')}
+           <label class="full">${t('quality')}</label>${seg('quality', [['low', t('qualityLow')], ['auto', t('qualityAuto')], ['high', t('qualityHigh')], ['ultra', t('qualityUltra')]], st.quality, undefined, 'full')}
            <small class="set-hint">${t('qualityHint')}</small>
            <label class="full">${t('weather')}</label>${seg('weather', [['auto', t('weatherAuto')], ['off', t('weatherOff')], ['rain', t('weatherRain')]], st.weather, undefined, 'full')}
          </div>

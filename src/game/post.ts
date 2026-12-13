@@ -141,6 +141,8 @@ export class Post {
   enabled = true;
   /** Mjuk kantutjämning utan bloom (används när enabled=false, t.ex. på TV). */
   lite = false;
+  /** Overdrive: glöd i halv upplösning (skarpare, mjukare) och alltid kantutjämning */
+  ultra = false;
   private liteMat: THREE.ShaderMaterial;
   private rt!: THREE.WebGLRenderTarget;
   private a!: THREE.WebGLRenderTarget;
@@ -199,9 +201,10 @@ export class Post {
     this.a?.dispose();
     this.b?.dispose();
     const opts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    this.rt = new THREE.WebGLRenderTarget(w, h, { ...opts, depthBuffer: true, samples: window.devicePixelRatio < 2 || this.lite ? 4 : 0 });
-    const bw = Math.max(2, Math.floor(w / 4));
-    const bh = Math.max(2, Math.floor(h / 4));
+    this.rt = new THREE.WebGLRenderTarget(w, h, { ...opts, depthBuffer: true, samples: window.devicePixelRatio < 2 || this.lite || this.ultra ? 4 : 0 });
+    const bd = this.ultra ? 2 : 4;
+    const bw = Math.max(2, Math.floor(w / bd));
+    const bh = Math.max(2, Math.floor(h / bd));
     this.a = new THREE.WebGLRenderTarget(bw, bh, opts);
     this.b = new THREE.WebGLRenderTarget(bw, bh, opts);
     this.size.set(bw, bh);
@@ -257,10 +260,10 @@ export class Post {
     // två blurrunder (horisontell + vertikal) i kvartsupplösning
     for (let i = 0; i < 3; i++) {
       this.blur.uniforms.tDiffuse.value = this.a.texture;
-      this.blur.uniforms.dir.value.set(1 / this.size.x, 0).multiplyScalar(1 + i);
+      this.blur.uniforms.dir.value.set(1 / this.size.x, 0).multiplyScalar((1 + i) * (this.ultra ? 2 : 1));
       this.pass(this.blur, this.b);
       this.blur.uniforms.tDiffuse.value = this.b.texture;
-      this.blur.uniforms.dir.value.set(0, 1 / this.size.y).multiplyScalar(1 + i);
+      this.blur.uniforms.dir.value.set(0, 1 / this.size.y).multiplyScalar((1 + i) * (this.ultra ? 2 : 1));
       this.pass(this.blur, this.a);
     }
     this.comp.uniforms.tScene.value = this.rt.texture;

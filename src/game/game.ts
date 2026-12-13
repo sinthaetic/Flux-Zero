@@ -22,7 +22,7 @@ import { RoadMirror } from './mirror';
 import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
-export type Quality = 'auto' | 'high' | 'low';
+export type Quality = 'auto' | 'high' | 'low' | 'ultra';
 
 export interface GameEvents {
   countdown(n: number): void;
@@ -263,7 +263,7 @@ export class Game {
     this.world.setEnv(this.env);
     this.weather.begin(this.track.def.theme, true);
     if (this.ambient) this.scene.remove(this.ambient.group);
-    this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
+    this.ambient = new Ambient(this.track, this.track.def.theme, this.quality === 'ultra' ? 'ultra' : this.worldQuality);
     this.scene.add(this.ambient.group);
     this.applyPreview();
   }
@@ -419,7 +419,7 @@ export class Game {
   setQuality(q: Quality): void {
     this.quality = q;
     // Max flyt: lättare värld (färre byggnader och sökljus) – byggs om direkt i menyn, annars vid nästa banbyte
-    const wq: 'high' | 'low' = q === 'low' || (window.devicePixelRatio || 1) >= 3 || isTV ? 'low' : 'high';
+    const wq: 'high' | 'low' = q === 'ultra' ? 'high' : q === 'low' || (window.devicePixelRatio || 1) >= 3 || isTV ? 'low' : 'high';
     if (wq !== this.worldQuality) {
       this.worldQuality = wq;
       if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
@@ -433,8 +433,40 @@ export class Game {
     this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
     // TV: börja på ca 480p och höj bara om det finns marginal (hellre mjukt än hackigt)
     if (isTV) this.pixelRatio = Math.min(this.pixelRatioCap, 480 / Math.max(360, window.innerHeight));
+    // Overdrive: för datorer och kraftfulla telefoner – högre upplösning än skärmen (översampling på dator),
+    // skarpare skuggor, längre sikt, mer trafik, skarpare speglingar och glöd. Sänks aldrig automatiskt.
+    const ultra = q === 'ultra';
+    this.post.ultra = ultra;
+    this.mirror.scale = ultra ? 1 : 0.5;
+    this.fogMul = ultra ? 1.35 : 1;
+    if (ultra) {
+      const dpr = window.devicePixelRatio || 1;
+      this.pixelRatioCap = this.pixelRatio = Math.min(3, Math.max(dpr, dpr < 1.5 ? dpr * 1.5 : dpr));
+    }
+    if (PREVIEW) {
+      const sh = this.sunLight.shadow;
+      const ms = ultra ? 4096 : 2048, ext = ultra ? 60 : 38;
+      if (sh.mapSize.x !== ms) {
+        sh.mapSize.set(ms, ms);
+        sh.map?.dispose();
+        sh.map = null;
+      }
+      sh.camera.left = sh.camera.bottom = -ext;
+      sh.camera.right = sh.camera.top = ext;
+      sh.camera.updateProjectionMatrix();
+      this.renderer.shadowMap.type = ultra ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    if (this.ambient && (ultra || this.ambientUltra)) {
+      this.scene.remove(this.ambient.group);
+      this.ambient = new Ambient(this.track, this.track.def.theme, ultra ? 'ultra' : this.worldQuality);
+      this.scene.add(this.ambient.group);
+    }
+    this.ambientUltra = ultra;
     this.resize();
   }
+  private fogMul = 1;
+  private ambientUltra = false;
 
   resize(): void {
     const w = window.innerWidth;
@@ -639,7 +671,7 @@ export class Game {
 
   // ---- huvudloop ----
   private tick(dt: number): void {
-    this.adapt(dt);
+    if (this.quality !== 'ultra') this.adapt(dt);
     if (this.showcase) {
       this.tickShowcase(dt);
       return;
@@ -973,8 +1005,8 @@ export class Game {
     this.underK += (uw - this.underK) * Math.min(1, dt * 8);
     if (this.underK > 0.001) this.fogTmp.lerp(this.underCol, this.underK);
     fog.color.copy(this.fogTmp);
-    fog.near = this.base.near * (1 - 0.45 * v) * (1 - 0.95 * this.underK);
-    fog.far = this.base.far * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
+    fog.near = this.base.near * this.fogMul * (1 - 0.45 * v) * (1 - 0.95 * this.underK);
+    fog.far = this.base.far * this.fogMul * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
     this.post.underwater = this.underK;
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
     else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
