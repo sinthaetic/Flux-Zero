@@ -101,6 +101,13 @@ export function loadPreviewEmberRocks(): Promise<PreviewRocks | null> {
   return emberP;
 }
 
+let mechP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
+/** Titanverkets robot (Blender, hård yta): en nod 'mech', en delmesh per material. */
+export function loadPreviewMech(): Promise<Map<string, THREE.Mesh[]> | null> {
+  if (!mechP) mechP = loadKit('mech.gltf.json', () => {});
+  return mechP;
+}
+
 /** Skyskrapssats (Blender) för Neonstaden: namn → delmeshar ('facade' / 'neon'). */
 export type PreviewCity = Map<string, THREE.Mesh[]>;
 let cityP: Promise<PreviewCity | null> | null = null;

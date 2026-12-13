@@ -551,6 +551,8 @@ export class World {
   private cityLife: CityLife | null = null;
   private spireBody: THREE.Mesh | null = null;
   private hillsMesh: THREE.Mesh | null = null;
+  private mechMats: THREE.Matrix4[] = [];
+  private mechMeshes: THREE.Mesh[] = [];
   private cityMesh: THREE.Mesh | null = null;
 
   /** Förhandsversion: byt de kantiga klipporna mot Blender-klippor (instansierade, slumpvis vridna). */
@@ -662,6 +664,36 @@ export class World {
   setOvercast(k: number): void {
     const m = (this.sky?.material as THREE.MeshBasicMaterial | undefined);
     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
+  }
+
+  /** Förhandsversion: Blender-roboten (hård yta) på robotarnas platser i Titanverket. */
+  previewMecha(kit: Map<string, THREE.Mesh[]>, env: THREE.Texture | null): void {
+    if (this.group.userData.pvMecha || !this.mechMats.length) return;
+    const parts = kit.get('mech');
+    if (!parts) return;
+    this.group.userData.pvMecha = true;
+    for (const m of this.mechMeshes) m.visible = false;
+    const look: Record<string, { c: number; metal: number; rough: number; glow?: boolean }> = {
+      armor_white: { c: 0xe6ebf2, metal: 0.25, rough: 0.38 },
+      armor_orange: { c: 0xff8a30, metal: 0.3, rough: 0.4 },
+      armor_grey: { c: 0x8d98a6, metal: 0.55, rough: 0.36 },
+      steel: { c: 0x3a414c, metal: 0.85, rough: 0.3 },
+      dark: { c: 0x15181d, metal: 0.6, rough: 0.5 },
+      glow_cyan: { c: 0x9ae0ff, metal: 0, rough: 1, glow: true },
+      glow_amber: { c: 0xff9a4a, metal: 0, rough: 1, glow: true },
+    };
+    for (const src of parts) {
+      const name = (src.material as THREE.Material).name;
+      const L = look[name] ?? look.armor_grey;
+      const mat = L.glow
+        ? new THREE.MeshBasicMaterial({ color: new THREE.Color(L.c).multiplyScalar(2.6) })
+        : new THREE.MeshStandardMaterial({ color: L.c, metalness: L.metal, roughness: L.rough, envMap: env, envMapIntensity: 1.3, emissive: 0x262b36, emissiveIntensity: 1 });
+      if (!L.glow) this.pbr.push(mat as THREE.MeshStandardMaterial);
+      const im = new THREE.InstancedMesh(src.geometry, mat, this.mechMats.length);
+      this.mechMats.forEach((m4, i) => im.setMatrixAt(i, m4));
+      im.frustumCulled = false;
+      this.group.add(im);
+    }
   }
 
   /** Förhandsversion, Glödklyftan: taffelberg vid horisonten, glödklippor och neon i skymningsfärger. */
@@ -1975,6 +2007,7 @@ export class World {
         }
       }
       mech(m);
+      this.mechMats.push(m.clone());
       return true;
     };
 
@@ -2020,9 +2053,11 @@ export class World {
       const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.38, emissive: 0x39414f, emissiveIntensity: 1, envMapIntensity: 1.4 }));
       mesh.frustumCulled = false;
       g.add(mesh);
+      this.mechMeshes.push(mesh);
       const gm = new THREE.Mesh(mergeGeometries(glow)!, new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       gm.frustumCulled = false;
       g.add(gm);
+      this.mechMeshes.push(gm);
     }
     // kugghjul i mitten av varje loop (snurrar sakta)
     for (const lp of track.loops) {

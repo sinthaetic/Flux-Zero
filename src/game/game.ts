@@ -19,7 +19,7 @@ import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, facadeMaterial, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, facadeMaterial, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -102,6 +102,7 @@ export class Game {
   private pvOn = false;
   private pvCity: PreviewCity | null = null;
   private pvEmber: PreviewRocks | null = null;
+  private pvMech: Map<string, THREE.Mesh[]> | null = null;
   private pvFacade: THREE.MeshStandardMaterial | null = null;
   private pvDir = new THREE.Vector3();
   private underK = 0;
@@ -195,7 +196,8 @@ export class Game {
       sc.normalBias = 0.06;
       this.scene.add(this.sunLight.target);
       (window as unknown as { __g: unknown }).__g = this;
-      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks()]).then(([s, r, c, e]) => {
+      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech()]).then(([s, r, c, e, mk]) => {
+        this.pvMech = mk;
         this.pvEmber = e;
         this.pvSky = s;
         this.pvRocks = r;
@@ -269,6 +271,7 @@ export class Game {
       this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
       this.pvFacade.roughness = th === 'ice' ? 0.22 : 0.34;
       this.pvFacade.envMap = this.env ?? null;
+      if (th === 'mecha' && this.pvMech) this.world.previewMecha(this.pvMech, this.env ?? null);
       this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');
     }
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
