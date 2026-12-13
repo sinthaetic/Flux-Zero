@@ -1,0 +1,195 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { buildShipModel, type ShipDef } from './shipmodels';
+
+/**
+ * FÖRHANDSVERSION: filmisk skeppsstudio för skeppsvalet. Skeppet svävar över ett blankt, mörkt golv
+ * (spegling + kontaktskugga), snurrar sakta och belyses som i en produktfilm: varm nyckel, kall fyllnad,
+ * två kantljus i skeppets egna färger och en mjuk topp. En glödande ring i golvet tar skeppets glödfärg.
+ */
+export class ShipStudio {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 200);
+  readonly env: THREE.Texture;
+  private holder = new THREE.Group();
+  private mirror = new THREE.Group();
+  private model: THREE.Group | null = null;
+  private mirrorModel: THREE.Object3D | null = null;
+  private defId = '';
+  private radius = 4.5;
+  private t = 0;
+  private rimA: THREE.DirectionalLight;
+  private rimB: THREE.DirectionalLight;
+  private floorMat: THREE.ShaderMaterial;
+  private backMat: THREE.ShaderMaterial;
+  private motes: THREE.Points;
+  private moteMat: THREE.PointsMaterial;
+  private glowCol = new THREE.Color();
+  private accCol = new THREE.Color();
+
+  constructor(renderer: THREE.WebGLRenderer) {
+    const pm = new THREE.PMREMGenerator(renderer);
+    this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+    const sc = this.scene;
+    sc.background = new THREE.Color(0x020306);
+
+    // bakgrund: kupol med mörk gradient och svag horisontglöd i skeppets färg
+    this.backMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: { glow: { value: new THREE.Color(0x19e6ff) }, t: { value: 0 } },
+      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `uniform vec3 glow; uniform float t; varying vec3 vP;
+        void main(){
+          float h = vP.y;
+          vec3 top = vec3(0.004,0.006,0.014), hor = vec3(0.02,0.024,0.04);
+          vec3 c = mix(hor, top, smoothstep(0.0, 0.6, h));
+          c = mix(c, vec3(0.002,0.0025,0.004), smoothstep(0.0, -0.25, h));
+          c += glow * 0.07 * exp(-abs(h - 0.02) * 14.0);
+          // svaga, långsamma ljusstrimmor bakom skeppet (som strålkastare i rök)
+          float a = atan(vP.x, vP.z);
+          float beams = pow(max(0.0, sin(a * 3.0 + t * 0.15)), 18.0) * smoothstep(0.55, 0.05, h) * smoothstep(-0.05, 0.1, h);
+          c += glow * beams * 0.05;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    });
+    const back = new THREE.Mesh(new THREE.SphereGeometry(80, 48, 24), this.backMat);
+    sc.add(back);
+
+    // golv: mörkt och blankt; halvgenomskinligt så att den speglade kopian under syns som reflex
+    this.floorMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { glow: { value: new THREE.Color(0x19e6ff) }, t: { value: 0 } },
+      vertexShader: 'varying vec2 vU; void main(){ vU = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `uniform vec3 glow; uniform float t; varying vec2 vU;
+        void main(){
+          float r = length(vU);
+          float refl = 0.2 * smoothstep(7.0, 1.5, r);            // spegling syns nära skeppet
+          vec3 c = vec3(0.006,0.007,0.011);
+          float ring = exp(-pow((r - 4.6) * 7.0, 2.0));          // glödande ring
+          float ring2 = exp(-pow((r - 4.95) * 22.0, 2.0)) * 0.5;
+          float puls = 0.75 + 0.25 * sin(t * 1.4 - r * 0.6);
+          c += glow * (ring * 0.55 + ring2 * 0.7) * puls;
+          // fint rutnät som tonar ut
+          vec2 g = abs(fract(vU * 0.5) - 0.5);
+          float grid = smoothstep(0.49, 0.5, max(g.x, g.y)) * smoothstep(9.0, 4.0, r) * 0.12;
+          c += glow * grid * 0.25;
+          float a = mix(1.0 - refl, 1.0, smoothstep(10.0, 16.0, r)) * smoothstep(38.0, 20.0, r);
+          gl_FragColor = vec4(c, a);
+        }`,
+    });
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(40, 96), this.floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.renderOrder = 2;
+    sc.add(floor);
+    // kontaktskugga
+    const sh = document.createElement('canvas');
+    sh.width = sh.height = 128;
+    const g = sh.getContext('2d')!;
+    const grd = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    grd.addColorStop(0, 'rgba(0,0,0,0.85)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 128, 128);
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(9, 11),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sh), transparent: true, depthWrite: false }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.01;
+    shadow.renderOrder = 3;
+    sc.add(shadow);
+
+    // ljus: nyckel, fyllnad, två färgade kantljus, topp
+    const key = new THREE.DirectionalLight(0xfff1e0, 2.8);
+    key.position.set(6, 7, 5);
+    const fill = new THREE.DirectionalLight(0x9fb8ff, 0.45);
+    fill.position.set(-7, 3, 4);
+    this.rimA = new THREE.DirectionalLight(0xff2bd6, 4);
+    this.rimA.position.set(-6, 3, -8);
+    this.rimB = new THREE.DirectionalLight(0x19e6ff, 4);
+    this.rimB.position.set(7, 2.5, -7);
+    const top = new THREE.DirectionalLight(0xffffff, 0.8);
+    top.position.set(0, 10, 0);
+    const hemi = new THREE.HemisphereLight(0x6070a0, 0x050608, 0.35);
+    // spegelvärlden får samma ljus (speglat i y) så att reflexen ser rätt ut
+    for (const l of [key, fill, this.rimA, this.rimB, top]) sc.add(l);
+    sc.add(hemi);
+
+    this.mirror.scale.y = -1;
+    sc.add(this.holder, this.mirror);
+
+    // svävande dammkorn i ljuset
+    const N = 160;
+    const pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * Math.PI * 2, r = 2 + Math.random() * 12;
+      pos.set([Math.cos(a) * r, 0.3 + Math.random() * 6, Math.sin(a) * r], i * 3);
+    }
+    const mg = new THREE.BufferGeometry();
+    mg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.moteMat = new THREE.PointsMaterial({ size: 0.035, color: 0x88ccff, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.motes = new THREE.Points(mg, this.moteMat);
+    sc.add(this.motes);
+  }
+
+  private setShip(def: ShipDef): void {
+    if (this.defId === def.id) return;
+    this.defId = def.id;
+    if (this.model) this.holder.remove(this.model);
+    if (this.mirrorModel) this.mirror.remove(this.mirrorModel);
+    const m = buildShipModel(def);
+    this.model = m.group;
+    this.holder.add(m.group);
+    this.mirrorModel = m.group.clone(true);
+    this.mirror.add(this.mirrorModel);
+    // centrera och lyft skeppet
+    const b = new THREE.Box3().setFromObject(m.group);
+    const c = b.getCenter(new THREE.Vector3());
+    m.group.position.set(-c.x, -b.min.y, -c.z);
+    this.radius = b.getBoundingSphere(new THREE.Sphere()).radius;
+    this.mirrorModel.position.copy(m.group.position);
+    this.glowCol.set(def.glow);
+    this.accCol.set(def.accent);
+    this.rimA.color.copy(this.accCol);
+    this.rimB.color.copy(this.glowCol);
+    (this.floorMat.uniforms.glow.value as THREE.Color).copy(this.glowCol);
+    (this.backMat.uniforms.glow.value as THREE.Color).copy(this.accCol);
+    this.moteMat.color.copy(this.glowCol).lerp(new THREE.Color(0xffffff), 0.5);
+  }
+
+  /** pop: 0–1 när ett nytt skepp väljs (kort skalning). */
+  update(dt: number, def: ShipDef, pop: number, w: number, h: number): void {
+    this.setShip(def);
+    this.t += dt;
+    const t = this.t;
+    const yaw = 0.6 + t * 0.32; // långsam vridning
+    const hover = 0.55 + Math.sin(t * 1.3) * 0.06;
+    const s = 0.55 + 0.45 * pop;
+    for (const grp of [this.holder, this.mirror]) {
+      grp.rotation.set(Math.sin(t * 0.9) * 0.025, yaw, Math.sin(t * 1.1) * 0.03);
+      grp.position.y = grp === this.holder ? hover : -hover;
+      grp.scale.set(s, grp === this.holder ? s : -s, s);
+    }
+    this.floorMat.uniforms.t.value = t;
+    this.backMat.uniforms.t.value = t;
+    this.motes.rotation.y = t * 0.03;
+    // kameran: låg vinkel, andas sakta in och ut
+    const cam = this.camera;
+    // avstånd så att skeppet får plats i den fria ytan bredvid/ovanför menypanelen
+    const wide = w / h > 1.1;
+    const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const fit = wide ? Math.min(tv * 0.9, tv * (w / h) * 0.45) : Math.min(tv * 0.6, tv * (w / h));
+    const R = (this.radius * 0.78) / fit + Math.sin(t * 0.21) * 0.6;
+    const ca = 0.35 + Math.sin(t * 0.13) * 0.12;
+    cam.position.set(Math.sin(ca) * R, 4.2 + Math.sin(t * 0.17) * 0.35, Math.cos(ca) * R);
+    cam.lookAt(0, 0.9, 0);
+    cam.aspect = w / h;
+    // skeppet hamnar bredvid/ovanför menypanelen
+    if (wide) cam.setViewOffset(w, h, -w * 0.22, 0, w, h);
+    else cam.setViewOffset(w, h, 0, h * 0.22, w, h);
+    cam.updateProjectionMatrix();
+  }
+}

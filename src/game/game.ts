@@ -8,7 +8,8 @@ const BARRIERS_ON = false;
 const INTRO_S = 3.6;
 import { isTV } from '../env';
 import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostLap } from './ghost';
-import { SHIPS, setShipEnv, type ShipDef } from './shipmodels';
+import { SHIPS, setShipEnv, currentShipEnv, type ShipDef } from './shipmodels';
+import { ShipStudio } from './studio';
 import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
 import { ItemSystem, type ItemId } from './items';
@@ -503,11 +504,16 @@ export class Game {
     }
     this.cam.camera.clearViewOffset();
     this.ship.group.scale.setScalar(1);
+    // fartstrecken uppdateras inte i skeppsvalet: göm dem, annars fryser de fast runt skeppet
+    if (on) this.streaks.mesh.visible = false;
     if (on) {
       this.showT = 0;
       this.ship.reset(this.track.length * 0.02, 0);
       this.popShip();
-    } else this.toMenu();
+    } else {
+      this.leaveStudio();
+      this.toMenu();
+    }
   }
 
   /** Liten "pop" när ett skepp byts i showcase. */
@@ -517,9 +523,40 @@ export class Game {
   }
   private popT = 1;
 
+  private studio: ShipStudio | null = null;
+  private studioPrevEnv: THREE.Texture | null = null;
+  private studioDrops = Array.from({ length: 32 }, () => new THREE.Vector4());
+  /** FÖRHANDSVERSION: skeppsvalet i en egen filmisk studio i stället för på banan. */
+  private tickStudio(dt: number): void {
+    if (!this.studio) this.studio = new ShipStudio(this.renderer);
+    const st = this.studio;
+    if (currentShipEnv() !== st.env) {
+      this.studioPrevEnv = currentShipEnv();
+      setShipEnv(st.env);
+    }
+    const e = 1 - Math.pow(1 - this.popT, 3);
+    st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight);
+    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK;
+    this.post.bloomK = 0.45;
+    this.post.sunDir = null;
+    this.post.underwater = 0;
+    this.post.motionBlur = 0;
+    this.post.setWeather(this.studioDrops, st.camera.aspect, 0, 0);
+    this.post.render(st.scene, st.camera, 0);
+    this.post.sunDir = sun;
+    this.post.underwater = under;
+    this.post.motionBlur = mb;
+    this.post.bloomK = bk;
+    this.onFrame(dt);
+  }
+  private leaveStudio(): void {
+    if (this.studio && currentShipEnv() === this.studio.env && this.studioPrevEnv) setShipEnv(this.studioPrevEnv);
+  }
+
   private tickShowcase(dt: number): void {
     this.showT += dt;
     this.popT = Math.min(1, this.popT + dt / 0.45);
+    if (PREVIEW) return this.tickStudio(dt);
     const ship = this.ship;
     ship.update(dt, this.track, 0, false, this.world.pads, { cruise: 0 });
     const e = 1 - Math.pow(1 - this.popT, 3);

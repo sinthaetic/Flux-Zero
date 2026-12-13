@@ -419,6 +419,9 @@ function fromGlb(d: ShipDef, mats: Record<string, THREE.Material>): ShipModel {
 const stdMats = new Set<THREE.MeshStandardMaterial>();
 let shipEnv: THREE.Texture | null = null;
 /** Miljöreflektioner för alla skeppsmaterial (byts vid banbyte). */
+export function currentShipEnv(): THREE.Texture | null {
+  return shipEnv;
+}
 export function setShipEnv(tex: THREE.Texture): void {
   shipEnv = tex;
   for (const m of stdMats) {
