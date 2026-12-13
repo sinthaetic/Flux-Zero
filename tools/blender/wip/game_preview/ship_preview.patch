@@ -611,10 +611,10 @@ index 1656668..e1dd6af 100644
      // skak
 diff --git a/src/game/citylife.ts b/src/game/citylife.ts
 new file mode 100644
-index 0000000..6ef49a7
+index 0000000..7088c66
 --- /dev/null
 +++ b/src/game/citylife.ts
-@@ -0,0 +1,389 @@
+@@ -0,0 +1,450 @@
 +import * as THREE from 'three';
 +
 +/** Förhandsversion: liv i Neonstaden – flygande trafik, dis mellan husen och holografiska skyltar. */
@@ -676,7 +676,7 @@ index 0000000..6ef49a7
 +}
 +
 +/** Påhittade skyltar (inga riktiga varumärken). */
-+type Sign = { text: string; sub: string; col: string; vertical: boolean; cat?: 'face' | 'wave' | 'sleep' };
++type Sign = { text: string; sub: string; col: string; vertical: boolean; cat?: 'face' | 'wave' | 'sleep'; tech?: boolean };
 +/** Kaiten Tokyo: egna, påhittade skyltar – neonkatter och japansk text (stående skyltar läses uppifrån och ned). */
 +const SIGNS_TOKYO: Sign[] = [
 +  { text: 'ネコ', sub: 'NEKO CAFÉ · 24H', col: '#ff4fd8', vertical: false, cat: 'face' },
@@ -685,7 +685,59 @@ index 0000000..6ef49a7
 +  { text: 'ラーメン', sub: '麺', col: '#ffa22a', vertical: true },
 +  { text: '夜の街', sub: '夜', col: '#9a6bff', vertical: true },
 +  { text: 'ネオ東京', sub: '東', col: '#ff3a5a', vertical: true },
++  // Techkvarteret: hyllning i techwear-anda (egen design, inga riktiga namn eller märken) –
++  // svart/grafit med signalorange, tekniska etiketter, hörnmarkeringar och streckkod
++  { text: 'GRAVITY SHELL', sub: 'SYS-03 · 3L · STORM / ZERO-G', col: '#ff5a1a', vertical: false, tech: true },
++  { text: '重力', sub: 'GRV', col: '#ff5a1a', vertical: true, tech: true },
 +];
++
++/** Teknisk etikett i techwear-stil: hörnmarkeringar, rutnätsstreck, pilar, streckkod och små koder. */
++function drawTech(g: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number, s: Sign): void {
++  g.save();
++  g.lineWidth = 4;
++  const m = 18, L = 34;
++  // hörnmarkeringar i stället för hel ram
++  for (const [cx, cy, sx, sy] of [[x0 + m, y0 + m, 1, 1], [x0 + w - m, y0 + m, -1, 1], [x0 + m, y0 + h - m, 1, -1], [x0 + w - m, y0 + h - m, -1, -1]]) {
++    g.beginPath(); g.moveTo(cx, cy + sy * L); g.lineTo(cx, cy); g.lineTo(cx + sx * L, cy); g.stroke();
++  }
++  g.fillStyle = '#ffffff';
++  const fs = Math.floor(Math.min(w, h) * 0.065);
++  g.font = `700 ${fs}px Rajdhani, Arial, sans-serif`;
++  g.textAlign = 'left';
++  g.fillText('KT/01', x0 + m + 8, y0 + m + fs);
++  if (!s.vertical) {
++    g.textAlign = 'right';
++    g.fillText('▲ N 35.66', x0 + w - m - 8, y0 + m + fs);
++  }
++  g.textAlign = 'center';
++  g.fillStyle = s.col;
++  if (!s.vertical) {
++    // rubrik + tunn linje + undertext + streckkod
++    g.font = `900 ${Math.floor(h * 0.17)}px Orbitron, Arial, sans-serif`;
++    g.fillText(s.text, x0 + w / 2, y0 + h * 0.4, w - 60);
++    g.fillRect(x0 + 40, y0 + h * 0.54, w - 80, 3);
++    g.fillStyle = '#ffffff';
++    g.font = `700 ${Math.floor(h * 0.075)}px Rajdhani, Arial, sans-serif`;
++    g.fillText(s.sub, x0 + w / 2, y0 + h * 0.64, w - 60);
++    g.fillStyle = s.col;
++    let bx = x0 + 44;
++    let k = 7;
++    while (bx < x0 + w * 0.55) { k = (k * 31 + 11) % 97; const bw = 2 + (k % 4) * 2; g.fillRect(bx, y0 + h * 0.74, bw, h * 0.11); bx += bw + 3 + (k % 3) * 2; }
++    g.font = `700 ${Math.floor(h * 0.07)}px Rajdhani, Arial, sans-serif`;
++    g.textAlign = 'right';
++    g.fillText('→ → →', x0 + w - 44, y0 + h * 0.8);
++  } else {
++    const letters = [...s.text];
++    const step = (h * 0.55) / letters.length;
++    g.font = `900 ${Math.floor(Math.min(step * 0.85, w * 0.55))}px "Hiragino Kaku Gothic ProN", "Noto Sans JP", "WenQuanYi Zen Hei", sans-serif`;
++    letters.forEach((ch, i) => g.fillText(ch, x0 + w / 2, y0 + h * 0.12 + step * (i + 0.5)));
++    g.fillRect(x0 + w / 2 - 2, y0 + h * 0.7, 4, h * 0.12);
++    g.fillStyle = '#ffffff';
++    g.font = `900 ${Math.floor(w * 0.16)}px Orbitron, Arial, sans-serif`;
++    g.fillText(s.sub, x0 + w / 2, y0 + h * 0.88);
++  }
++  g.restore();
++}
 +
 +/** Söt neonkatt (egen design): rundat huvud, öron, ögon, ω-mun och morrhår. */
 +function drawCat(g: CanvasRenderingContext2D, cx: number, cy: number, R: number, kind: 'face' | 'wave' | 'sleep'): void {
@@ -751,12 +803,13 @@ index 0000000..6ef49a7
 +];
 +
 +/** Atlas 1024x1024: översta raden tre liggande skyltar (341x256), resten tre stående (341x768) med staplade bokstäver. */
-+function signAtlas(SIGNS: Sign[]): THREE.Texture {
++function signAtlas(SIGNS: Sign[]): { tex: THREE.Texture; cols: number } {
 +  const JP = `"Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", Meiryo, "WenQuanYi Zen Hei", sans-serif`;
 +  const c = document.createElement('canvas');
 +  c.width = c.height = 1024;
 +  const g = c.getContext('2d')!;
-+  const cw = 1024 / 3;
++  const cols = Math.max(3, SIGNS.filter((s) => s.vertical).length, SIGNS.filter((s) => !s.vertical).length);
++  const cw = 1024 / cols;
 +  let land = 0, vert = 0;
 +  for (const s of SIGNS) {
 +    g.save();
@@ -767,18 +820,26 @@ index 0000000..6ef49a7
 +    g.lineWidth = 6;
 +    g.textAlign = 'center';
 +    g.textBaseline = 'middle';
++    if (s.tech) {
++      if (s.vertical) drawTech(g, vert++ * cw, 256, cw, 768, s);
++      else drawTech(g, land++ * cw, 0, cw, 256, s);
++      g.restore();
++      continue;
++    }
 +    if (!s.vertical) {
 +      const x0 = land * cw, y0 = 0, w = cw, h = 256;
 +      land++;
 +      g.strokeRect(x0 + 10, y0 + 10, w - 20, h - 20);
 +      if (s.cat) {
 +        // katt till vänster, japansk text till höger
-+        drawCat(g, x0 + w * 0.27, y0 + h * 0.5, h * 0.26, s.cat);
-+        g.font = `900 ${Math.floor(h * (s.text.length > 2 ? 0.2 : 0.36))}px ${JP}`;
-+        g.fillText(s.text, x0 + w * 0.68, y0 + h * 0.42, w * 0.55);
-+        g.font = `700 ${Math.floor(h * 0.1)}px Rajdhani, Arial, sans-serif`;
++        // katt överst i mitten, japansk text och undertext under
++        const R = Math.min(h * 0.2, w * 0.17);
++        drawCat(g, x0 + w * 0.5, y0 + h * 0.4, R, s.cat);
++        g.font = `900 ${Math.floor(h * 0.13)}px ${JP}`;
++        g.fillText(s.text, x0 + w * 0.5, y0 + h * 0.72, w - 40);
++        g.font = `700 ${Math.floor(h * 0.075)}px Rajdhani, Arial, sans-serif`;
 +        g.fillStyle = '#ffffff';
-+        g.fillText(s.sub, x0 + w * 0.68, y0 + h * 0.74, w * 0.55);
++        g.fillText(s.sub, x0 + w * 0.5, y0 + h * 0.86, w - 40);
 +        g.restore();
 +        continue;
 +      }
@@ -790,21 +851,21 @@ index 0000000..6ef49a7
 +    } else {
 +      const x0 = vert * cw, y0 = 256, w = cw, h = 768;
 +      vert++;
-+      g.strokeRect(x0 + 40, y0 + 10, w - 80, h - 20);
++      g.strokeRect(x0 + 40 * (3 / cols), y0 + 10, w - 80 * (3 / cols), h - 20);
 +      const letters = [...s.text];
 +      const step = (h - 120) / letters.length;
 +      g.font = `900 ${Math.floor(Math.min(step * 0.85, w * 0.6))}px ${/[^\x00-\x7f]/.test(s.text) ? JP : 'Orbitron, Arial, sans-serif'}`;
 +      letters.forEach((ch, k) => g.fillText(ch, x0 + w / 2, y0 + 40 + step * (k + 0.5)));
 +      g.font = `700 34px Rajdhani, ${JP}`;
 +      g.fillStyle = '#ffffff';
-+      g.fillText(s.sub.split(' ')[0], x0 + w / 2, y0 + h - 50, w - 90);
++      g.fillText(s.sub.split(' ')[0], x0 + w / 2, y0 + h - 50, w - 30);
 +    }
 +    g.restore();
 +  }
 +  const t = new THREE.CanvasTexture(c);
 +  t.colorSpace = THREE.SRGBColorSpace;
 +  t.anisotropy = 4;
-+  return t;
++  return { tex: t, cols };
 +}
 +
 +export class CityLife {
@@ -942,7 +1003,7 @@ index 0000000..6ef49a7
 +    // --- holografiska skyltar på fasader som vetter mot banan ---
 +    const tokyo = theme === 'tokyo';
 +    const SIGNS = tokyo ? SIGNS_TOKYO : SIGNS_DEFAULT;
-+    const atlas = signAtlas(SIGNS);
++    const { tex: atlas, cols } = signAtlas(SIGNS);
 +    const holoMat = new THREE.MeshBasicMaterial({ map: atlas, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
 +    holoMat.color.setScalar(1.6);
 +    if (theme === 'tokyo') holoMat.color.setScalar(2.4);
@@ -976,12 +1037,12 @@ index 0000000..6ef49a7
 +      const face = ax ? s.d : s.w;
 +      const half = ax ? s.w / 2 : s.d / 2;
 +      const ww = Math.min(face * 0.85, (sg.vertical ? 16 : 40) * (tokyo ? 1.5 : 1));
-+      const hh = sg.vertical ? ww * 2.25 : ww * 0.75;
++      const hh = ww * (sg.vertical ? 768 : 256) / (1024 / cols);
 +      const geo = new THREE.PlaneGeometry(ww, hh);
 +      const slot = SIGNS.filter((q, k) => k < i && q.vertical === sg.vertical).length;
-+      const u0 = slot / 3, v0 = sg.vertical ? 0 : 0.75, vh = sg.vertical ? 0.75 : 0.25;
++      const u0 = slot / cols, v0 = sg.vertical ? 0 : 0.75, vh = sg.vertical ? 0.75 : 0.25;
 +      const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
-+      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / 3, v0 + uv.getY(k) * vh);
++      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / cols, v0 + uv.getY(k) * vh);
 +      const m = new THREE.Mesh(geo, holoMat);
 +      const y = Math.min(s.base + s.h * 0.8, s.ty + 25 + r() * 70);
 +      m.position.set(s.x + nx * (half + 2.5), y, s.z + nz * (half + 2.5));
@@ -2821,7 +2882,7 @@ index 24579fa..9dc0d20 100644
      this.half = new Float32Array(n).fill(TRACK_WIDTH / 2);
      if (def.taper) {
 diff --git a/src/game/tracks.ts b/src/game/tracks.ts
-index d5414f3..d50a8a2 100644
+index d5414f3..b1126dd 100644
 --- a/src/game/tracks.ts
 +++ b/src/game/tracks.ts
 @@ -134,7 +134,7 @@ export function turtle() {
@@ -2833,12 +2894,12 @@ index d5414f3..d50a8a2 100644
  
  type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[]; spire?: [number, number]; loops?: Array<[number, number]> };
  
-@@ -626,6 +626,77 @@ export function cryoControl(v: Variant = { d: [1, 1, 1, 1, 1, -1], r: 110, lead:
+@@ -626,6 +626,91 @@ export function cryoControl(v: Variant = { d: [1, 1, 1, 1, 1, -1], r: 110, lead:
    };
  }
  
 +/** Kaiten Tokyo: neo-Tokyo om natten – hopp, två loopar, spiraler, en tunnroll där världen snurrar och två sträckor upp och ner med rättvänd kamera. */
-+export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, -1], a: [90, 90], r: 110, lead: 300, e: [0, 200, 200] }): Built & { ok: boolean; r: ReturnType<ReturnType<typeof turtle>['end']>; camFixed: Array<[number, number]>; camFollow: Array<[number, number]> } {
++export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, -1], a: [90, 60], r: 110, lead: 300, e: [200, 200, 0] }): Built & { ok: boolean; r: ReturnType<ReturnType<typeof turtle>['end']>; camFixed: Array<[number, number]>; camFollow: Array<[number, number]> } {
 +  const t = turtle();
 +  const [d1, d2, d3, d4, d5] = v.d as Array<1 | -1>;
 +  const [a2, a5] = v.a ?? [70, 90];
@@ -2858,7 +2919,13 @@ index d5414f3..d50a8a2 100644
 +    .turn(d2, a2, 130)
 +    .fwd(80 + e0)
 +    .loop(56, 36, 'L1')
-+    .fwd(230)
++    .fwd(60)
++    .mark('f1a')
++    .fwd(170, -110)
++    .fwd(70)
++    .fwd(170, 110)
++    .mark('f1b')
++    .fwd(60)
 +    .turn(d3, 360, 80, 110) // spiral uppåt
 +    .fwd(70)
 +    .jump(95, 'j2') // hopp från toppen
@@ -2886,7 +2953,13 @@ index d5414f3..d50a8a2 100644
 +    .fwd(150)
 +    .mark('w2b')
 +    .turn(d5, a5, 100)
-+    .fwd(100 + e2)
++    .fwd(60)
++    .mark('f2a')
++    .fwd(170, 110)
++    .fwd(60)
++    .fwd(170, -110)
++    .mark('f2b')
++    .fwd(40 + e2)
 +    .jump(80, 'j3')
 +    .fwd(120)
 +    .mark('cl');
@@ -2905,13 +2978,15 @@ index d5414f3..d50a8a2 100644
 +    loops: [[m.L1a, m.L1b], [m.L2a, m.L2b]],
 +    camFixed: [[m.w1a, m.w1b], [m.w2a, m.w2b]],
 +    camFollow: [[m.c1a, m.c1b]],
++    // vägval: schaktet ned under gatan eller techkvarteret på en hög bro; senare överfarten eller underfarten
++    forks: [sideRouteFor(r, SCALE.kaiten, m.f1a, m.f1b, 0.44, 'routeShaft', 'routeTech', true), sideRouteFor(r, SCALE.kaiten, m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false)],
 +  };
 +}
 +
  const DUSK = duskControl();
  const NEON = neonControl();
  const CYBER = cyberControl();
-@@ -633,6 +704,7 @@ const MECHA = mechaControl();
+@@ -633,6 +718,7 @@ const MECHA = mechaControl();
  const SUN = sunControl();
  const ABYSS = abyssControl();
  const CRYO = cryoControl();
@@ -2919,11 +2994,11 @@ index d5414f3..d50a8a2 100644
  
  export const TRACKS: TrackDef[] = [
    { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips, rolls: NEON.rolls, forks: NEON.forks },
-@@ -642,6 +714,7 @@ export const TRACKS: TrackDef[] = [
+@@ -642,6 +728,7 @@ export const TRACKS: TrackDef[] = [
    { id: 'abyss', nameKey: 'trackAbyss', subKey: 'trackAbyssSub', theme: 'water', scale: SCALE.abyss, control: ABYSS.control, tunnel: ABYSS.tunnel, jumps: ABYSS.jumps, holes: ABYSS.holes, narrows: ABYSS.narrows, skips: ABYSS.skips, forks: ABYSS.forks },
    { id: 'cryo', nameKey: 'trackCryo', subKey: 'trackCryoSub', theme: 'ice', scale: SCALE.cryo, control: CRYO.control, tunnel: CRYO.tunnel, jumps: CRYO.jumps, holes: CRYO.holes, narrows: CRYO.narrows, skips: CRYO.skips, rolls: CRYO.rolls, forks: CRYO.forks },
    { id: 'mecha', nameKey: 'trackMecha', subKey: 'trackMechaSub', theme: 'mecha', scale: 1.1, control: MECHA.control, jumps: MECHA.jumps, holes: MECHA.holes, narrows: MECHA.narrows, skips: MECHA.skips, rolls: MECHA.rolls, loops: MECHA.loops },
-+  { id: 'kaiten', nameKey: 'trackKaiten', subKey: 'trackKaitenSub', theme: 'tokyo', scale: SCALE.kaiten, control: KAITEN.control, jumps: KAITEN.jumps, holes: KAITEN.holes, narrows: KAITEN.narrows, skips: KAITEN.skips, rolls: KAITEN.rolls, loops: KAITEN.loops, camFixed: KAITEN.camFixed, camFollow: KAITEN.camFollow },
++  { id: 'kaiten', nameKey: 'trackKaiten', subKey: 'trackKaitenSub', theme: 'tokyo', scale: SCALE.kaiten, control: KAITEN.control, jumps: KAITEN.jumps, holes: KAITEN.holes, narrows: KAITEN.narrows, skips: KAITEN.skips, rolls: KAITEN.rolls, loops: KAITEN.loops, forks: KAITEN.forks, camFixed: KAITEN.camFixed, camFollow: KAITEN.camFollow },
  ];
  
  export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];
@@ -4454,7 +4529,7 @@ index e88e03e..e4e97a1 100644
 +  document.body.append(panel, btn);
 +}
 diff --git a/src/strings.ts b/src/strings.ts
-index 813a976..6e6d77e 100644
+index 813a976..f5e8e2c 100644
 --- a/src/strings.ts
 +++ b/src/strings.ts
 @@ -165,7 +165,8 @@ const sv = {
@@ -4476,7 +4551,15 @@ index 813a976..6e6d77e 100644
    shipKestrel: 'Kestrel',
    shipBastion: 'Bastion',
    shipShard: 'Shard',
-@@ -244,17 +245,19 @@ const sv = {
+@@ -229,6 +230,7 @@ const sv = {
+   routeCave: 'ISGROTTAN – längre, säkrare',
+   routeValley: 'DALEN – längre, säkrare',
+   routeSky: 'SKYBRON – kort men smal',
++  routeTech: 'TECHKVARTERET – kort men smal',
+   routeShaft: 'SCHAKTET – längre, säkrare',
+   routeUnder: 'UNDERFARTEN – kort men smal',
+   routeOver: 'ÖVERFARTEN – längre, säkrare',
+@@ -244,17 +246,19 @@ const sv = {
    scorePulse: 'PULS TRÄFF!',
    respawn: 'Tillbaka i loppet',
    track: 'Bana',
@@ -4503,7 +4586,7 @@ index 813a976..6e6d77e 100644
    trackDuskSub: 'Skymning · ravin, genväg & tunnel',
    trackNeonSub: 'Natt · hopp, hål & kikaner',
    trackSunSub: 'Dag · tunnel, hopp & hårnålar',
-@@ -405,13 +408,14 @@ const en: Dictionary = {
+@@ -405,13 +409,14 @@ const en: Dictionary = {
    qualityAuto: 'Balanced',
    qualityHigh: 'Pretty',
    qualityLow: 'Max smooth',
@@ -4520,7 +4603,15 @@ index 813a976..6e6d77e 100644
    shipKestrel: 'Kestrel',
    shipBastion: 'Bastion',
    shipShard: 'Shard',
-@@ -484,6 +488,8 @@ const en: Dictionary = {
+@@ -465,6 +470,7 @@ const en: Dictionary = {
+   routeCave: 'THE ICE CAVE – longer, safer',
+   routeValley: 'THE VALLEY – longer, safer',
+   routeSky: 'THE SKYBRIDGE – short but narrow',
++  routeTech: 'THE TECH QUARTER – short but narrow',
+   routeShaft: 'THE SHAFT – longer, safer',
+   routeUnder: 'THE UNDERPASS – short but narrow',
+   routeOver: 'THE OVERPASS – longer, safer',
+@@ -484,6 +490,8 @@ const en: Dictionary = {
    trackSun: 'Sun Coast',
    trackMecha: 'Titan Works',
    trackMechaSub: 'Mecha · loops, spirals & corkscrews',
