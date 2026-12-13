@@ -13,7 +13,10 @@ void main() {
          + texture2D(tDiffuse, vUv + texel * vec2(-1.0,  1.0)).rgb
          + texture2D(tDiffuse, vUv + texel * vec2( 1.0,  1.0)).rgb;
   c *= 0.25;
+  // skydd: en enda trasig pixel (NaN/oändligt) får inte smetas ut av blooms oskärpa till stora svarta block
   float l = max(c.r, max(c.g, c.b));
+  if (!(l < 1.0e4)) { c = vec3(0.0); l = 0.0; }
+  c = max(c, 0.0);
   gl_FragColor = vec4(c * smoothstep(threshold, threshold + 0.4, l), 1.0);
 }`;
 
@@ -73,6 +76,7 @@ void main() {
   vec3 nb = texture2D(tScene, uv + vec2(px.x, 0.0)).rgb + texture2D(tScene, uv - vec2(px.x, 0.0)).rgb
           + texture2D(tScene, uv + vec2(0.0, px.y)).rgb + texture2D(tScene, uv - vec2(0.0, px.y)).rgb;
   col += clamp(col - nb * 0.25, -0.15, 0.15) * 0.55 * grade;
+  if (!(dot(col, vec3(1.0)) < 1.0e5)) col = vec3(0.0); // NaN/oändligt från scenen
   col += texture2D(tBloom, uv).rgb * strength;
   // solstrålar (skärmrymd): ljusa delar av himlen smetas mot solen, hinder blockerar
   if (sunU.z > 0.01) {
