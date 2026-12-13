@@ -77,10 +77,13 @@ def main():
     prep()
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = 16
     meshes = [o for o in sc.objects if o.type == 'MESH']
-    body, glows, glass = [], {}, []
+    body, glows, glass, cores = [], {}, [], []
     for o in meshes:
         m = o.material_slots[0].material if o.material_slots else None
-        if m and is_glow(m): glows.setdefault(m.name, []).append(o)
+        # inre skal (hull_core/pod_core) ligger strax under panelerna: i samma nät skulle kantslitagets
+        # AO se dem och göra hela lacken sliten, så de blir ett eget enkelt nät
+        if o.name.split('.')[0].endswith('_core') and o.name.split('.')[0] in ('hull_core', 'pod_core'): cores.append(o)
+        elif m and is_glow(m): glows.setdefault(m.name, []).append(o)
         elif m and is_glass(m): glass.append(o)
         else: body.append(o)
     hull = join(body, STEM + '_hull')
@@ -145,6 +148,14 @@ def main():
         gb.inputs['Base Color'].default_value = src.inputs['Base Color'].default_value[:]
         gb.inputs['Emission Color'].default_value = src.inputs['Emission Color'].default_value[:]
         gb.inputs['Emission Strength'].default_value = src.inputs['Emission Strength'].default_value
+        g.data.materials.clear(); g.data.materials.append(gm)
+    if cores:
+        g = join(cores, STEM + '_core')
+        src = bsdf(g.material_slots[0].material)
+        gm = bpy.data.materials.new(STEM + '_core'); gm.use_nodes = True; gb = gm.node_tree.nodes['Principled BSDF']
+        gb.inputs['Base Color'].default_value = src.inputs['Base Color'].default_value[:]
+        gb.inputs['Metallic'].default_value = src.inputs['Metallic'].default_value
+        gb.inputs['Roughness'].default_value = src.inputs['Roughness'].default_value
         g.data.materials.clear(); g.data.materials.append(gm)
     if glass:
         g = join(glass, STEM + '_glass')
