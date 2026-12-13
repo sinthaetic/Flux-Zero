@@ -21,6 +21,7 @@ export interface ThemeCfg {
 }
 export const THEMES: Record<Theme, ThemeCfg> = {
   night: { fog: FOG_COLOR, near: 60, far: 950, hemiSky: 0x8aa8ff, hemiGround: 0x301050, hemiI: 1.6, sun: 0xff7ad9, sunI: 1.4, sunPos: [-0.4, 0.8, 0.5] },
+  tokyo: { fog: 0x1a0830, near: 70, far: 1100, hemiSky: 0x9a8aff, hemiGround: 0x3a1050, hemiI: 1.6, sun: 0xff6ad0, sunI: 1.4, sunPos: [-0.4, 0.7, 0.5] },
   mecha: { fog: 0x14100e, near: 70, far: 1050, hemiSky: 0xb0c4d8, hemiGround: 0x3a1a10, hemiI: 1.5, sun: 0xffa060, sunI: 1.5, sunPos: [-0.5, 0.55, 0.45] },
   cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
   water: { fog: 0x04243a, near: 50, far: 900, hemiSky: 0x4ad0ff, hemiGround: 0x0a2a40, hemiI: 1.7, sun: 0x7affe8, sunI: 1.4, sunPos: [-0.3, 0.9, 0.3] },
@@ -905,7 +906,8 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
   }
 
   /** Förhandsversion: futuristisk vägbana – kompositplattor med fogar, neonkanter, LED-stift och pilmarkering i mitten. */
-  previewRoad(cols: [number, number], base: number): void {
+  previewRoad(cols: [number, number], base: number, hex = false, trackLen = 8000): void {
+    if (hex) return this.previewHexRoad(cols, base, trackLen);
     for (const m of this.roadMats) {
       if (m.userData.pvRoad) continue;
       m.userData.pvRoad = true;
@@ -960,6 +962,96 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR + rails
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;');
       };
       m.customProgramCacheKey = () => 'roadmirror_pvroad';
+      m.needsUpdate = true;
+    }
+  }
+
+  /** Förhandsversion (Kaiten Tokyo): blank sexkantsväg vars fogar tänds av vandrande ljusstreck; färgen skiftar per del av banan. */
+  previewHexRoad(cols: [number, number], base: number, trackLen: number): void {
+    const SEC = [0xff3ab4, 0x29e8ff, 0x9a5cff, 0xffc23a, 0x5aff9a, 0xff5a3a];
+    // ett helt antal färgdelar per varv, så att skarven vid mål inte syns
+    const nSec = Math.max(4, Math.round(trackLen / 1400));
+    for (const m of this.roadMats) {
+      if (m.userData.pvRoad) continue;
+      m.userData.pvRoad = true;
+      m.map = null;
+      m.emissiveMap = null;
+      m.emissive.setHex(0x000000);
+      m.roughness = 0.32;
+      m.metalness = 0.55;
+      this.roadBase = { rough: 0.32, env: Math.max(1, m.envMapIntensity) };
+      m.envMapIntensity = this.roadBase.env;
+      m.userData.metal = 0.55;
+      const prev = m.onBeforeCompile;
+      const U = {
+        pvRoadA: { value: new THREE.Color(cols[0]) },
+        pvRoadB: { value: new THREE.Color(cols[1]) },
+        pvRoadBase: { value: new THREE.Color(base) },
+        pvSec: { value: SEC.map((c) => new THREE.Color(c)) },
+        pvSecN: { value: nSec },
+        pvLen: { value: trackLen },
+        pvT: emberTime,
+      };
+      m.onBeforeCompile = (sh, r) => {
+        prev.call(m, sh, r);
+        Object.assign(sh.uniforms, U);
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vRoadUv;')
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvRoadUv = uv;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>
+varying vec2 vRoadUv;
+uniform vec3 pvRoadA, pvRoadB, pvRoadBase;
+uniform vec3 pvSec[6];
+uniform float pvSecN, pvLen, pvT;
+float hH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+float hLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }
+vec3 secCol(float s) {
+  float u = fract(s / pvLen) * pvSecN;
+  float i = floor(u), f = smoothstep(0.82, 1.0, fract(u));
+  int a = int(mod(i, 6.0)), b = int(mod(i + 1.0, 6.0));
+  vec3 ca = pvSec[0], cb = pvSec[0];
+  for (int k = 0; k < 6; k++) { if (k == a) ca = pvSec[k]; if (k == b) cb = pvSec[k]; }
+  return mix(ca, cb, f);
+}`)
+          .replace('#include <map_fragment>', `#include <map_fragment>
+float rx = (vRoadUv.x - 0.5) * ${TRACK_WIDTH.toFixed(1)};
+float ry = vRoadUv.y * ${TRACK_WIDTH.toFixed(1)};
+float ax = abs(rx);
+// sexkantsrutnät (flat-topp), cellstorlek ≈ 2.6 m
+vec2 hp = vec2(rx, ry) / 1.5;
+const vec2 HS = vec2(1.0, 1.7320508);
+vec2 ga = mod(hp, HS) - HS * 0.5;
+vec2 gb = mod(hp - HS * 0.5, HS) - HS * 0.5;
+vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;
+vec2 cid = hp - gv;
+float hd = max(dot(abs(gv), normalize(HS)), abs(gv.x));
+float edgeD = (0.5 - hd) * 1.5; // avstånd till fogen i meter
+float seamW = hLine(edgeD, 0.045);
+float rnd = hH(cid);
+vec3 sc = secCol(ry);
+// 1) vandrande ljusstreck: en "komet" som springer runt cellens kant, bara på vissa celler åt gången
+float ang = atan(gv.y, gv.x) / 6.2831853 + 0.5;
+float slot = floor(pvT * 0.35 + rnd * 7.0);
+float live = step(0.72, hH(cid + slot));
+float head = fract(pvT * (0.55 + rnd * 0.5) + rnd);
+float tail = fract(ang - head);
+float comet = live * smoothstep(0.0, 0.03, tail) * (1.0 - smoothstep(0.03, 0.34, tail)) * hLine(edgeD, 0.07);
+// 2) våg som sveper framåt längs banan och tänder fogarna den passerar
+float wave = exp(-pow((fract((ry - pvT * 42.0) / 260.0) - 0.5) * 14.0, 2.0));
+// 3) svag grundglöd i fogarna, kraftigare mot kanterna
+float edgeFade = smoothstep(4.0, 12.0, ax);
+float aaFar = 1.0 - smoothstep(0.15, 0.7, fwidth(ry));
+float lit = (comet * 3.4 + seamW * (0.05 + 0.14 * edgeFade + 1.15 * wave * (0.3 + 0.7 * rnd))) * aaFar + seamW * 0.03;
+// ytterkanter (läsbarhet) i spelets kantfärger
+float edgeL = hLine(abs(rx + 12.25), 0.22), edgeR = hLine(abs(rx - 12.25), 0.22);
+float tint = 0.85 + 0.3 * rnd;
+diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.6 * seamW);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR, 0.0, 1.0) * 0.6);
+vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;');
+      };
+      m.customProgramCacheKey = () => 'roadmirror_pvhex';
       m.needsUpdate = true;
     }
   }

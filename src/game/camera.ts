@@ -12,6 +12,10 @@ export class ChaseCam {
   private look = new THREE.Vector3();
   private tmp = new THREE.Vector3();
   private rollSm = 0;
+  private fixD = new THREE.Vector3();
+  private fixA = new THREE.Vector3();
+  private fixB = new THREE.Vector3();
+  private fixC = new THREE.Vector3();
   private back = 5;
   private height = 3;
   private lat = 0;
@@ -153,7 +157,20 @@ export class ChaseCam {
     }
     const cam = this.camera;
     cam.position.copy(this.pos);
-    cam.up.copy(this.f.up).lerp(this.tmp.set(0, 1, 0), 0.25 + 0.75 * this.flightK).normalize();
+    const cm = track.camModeAt(ship.s);
+    // follow-zon: rulla helt med vägen; annars en fjärdedel mot världens uppåt (som förut)
+    cam.up.copy(this.f.up).lerp(this.tmp.set(0, 1, 0), 0.25 * (1 - cm.follow) + 0.75 * this.flightK).normalize();
+    if (cm.fixed > 0.001 && this.flightK < 0.5) {
+      // fast zon: vrid kamerans uppåt runt blickriktningen mot världens uppåt – vägen vänder sig, kameran inte
+      const d = this.fixD.subVectors(this.look, this.pos).normalize();
+      const a = this.fixA.copy(cam.up).addScaledVector(d, -cam.up.dot(d)).normalize();
+      const b = this.fixB.set(0, 1, 0).addScaledVector(d, -d.y);
+      if (b.lengthSq() > 1e-4) {
+        b.normalize();
+        const ang = Math.atan2(this.fixC.crossVectors(a, b).dot(d), a.dot(b));
+        cam.up.copy(a).applyAxisAngle(d, ang * cm.fixed);
+      }
+    }
     cam.lookAt(this.look);
 
     // skak

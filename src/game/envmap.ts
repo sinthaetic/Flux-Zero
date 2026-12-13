@@ -13,6 +13,7 @@ interface EnvPal {
 
 const PALS: Record<Theme, EnvPal> = {
   night: { top: 0x070320, mid: 0x2a0c58, hor: 0xff2bd6, bot: 0x04020c, panels: [0x19e6ff, 0xff2bd6, 0xb6ff2a], sun: null, k: 5 },
+  tokyo: { top: 0x0a0322, mid: 0x3a0e5a, hor: 0xff3aa8, bot: 0x05020e, panels: [0xff4fd8, 0x29e8ff, 0xc6ff3a], sun: null, k: 5 },
   cyber: { top: 0x02080e, mid: 0x0c3a44, hor: 0xff7a2a, bot: 0x03060a, panels: [0xff9a1f, 0x2affd0, 0xff2bd6], sun: null, k: 5 },
   mecha: { top: 0x0a0c10, mid: 0x2a2f38, hor: 0xff6a1a, bot: 0x050506, panels: [0xffffff, 0xff6a1a, 0x7ad0ff], sun: null, k: 5 },
   water: { top: 0x021428, mid: 0x06507a, hor: 0x2affd0, bot: 0x01060e, panels: [0x2affd0, 0xff2bd6, 0x19e6ff], sun: null, k: 5 },

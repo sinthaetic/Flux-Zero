@@ -134,7 +134,7 @@ export function turtle() {
   return api;
 }
 
-const SCALE = { neon: 1.6, cyber: 1.45, sun: 1.7, abyss: 1.1, cryo: 1.1 };
+const SCALE = { neon: 1.6, cyber: 1.45, sun: 1.7, abyss: 1.1, cryo: 1.1, kaiten: 1.2 };
 
 type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[]; spire?: [number, number]; loops?: Array<[number, number]> };
 
@@ -626,6 +626,77 @@ export function cryoControl(v: Variant = { d: [1, 1, 1, 1, 1, -1], r: 110, lead:
   };
 }
 
+/** Kaiten Tokyo: neo-Tokyo om natten – hopp, två loopar, spiraler, en tunnroll där världen snurrar och två sträckor upp och ner med rättvänd kamera. */
+export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, -1], a: [90, 90], r: 110, lead: 300, e: [0, 200, 200] }): Built & { ok: boolean; r: ReturnType<ReturnType<typeof turtle>['end']>; camFixed: Array<[number, number]>; camFollow: Array<[number, number]> } {
+  const t = turtle();
+  const [d1, d2, d3, d4, d5] = v.d as Array<1 | -1>;
+  const [a2, a5] = v.a ?? [70, 90];
+  const [e0, e1, e2] = v.e ?? [0, 0, 0];
+  t.fwd(460)
+    .jump(85, 'j1')
+    .fwd(110)
+    .turn(d1, 90, 110, 12)
+    .fwd(60)
+    .mark('w1a')
+    .fwd(150)
+    .mark('r1a')
+    .fwd(280)
+    .mark('r1b')
+    .fwd(150)
+    .mark('w1b')
+    .turn(d2, a2, 130)
+    .fwd(80 + e0)
+    .loop(56, 36, 'L1')
+    .fwd(230)
+    .turn(d3, 360, 80, 110) // spiral uppåt
+    .fwd(70)
+    .jump(95, 'j2') // hopp från toppen
+    .fwd(140, -40)
+    .mark('c1a')
+    .fwd(260, -20)
+    .mark('c1b')
+    .narrowFrom('n1')
+    .turn(1, 40, 75)
+    .turn(-1, 80, 75)
+    .turn(1, 40, 75)
+    .mark('n1b')
+    .fwd(90 + e1)
+    .hole(130, 'h1')
+    .fwd(70)
+    .loop(52, -36, 'L2')
+    .fwd(220)
+    .turn(d4, 540, 85, -80) // nedåtspiral, ett och ett halvt varv
+    .fwd(90)
+    .mark('w2a')
+    .fwd(150)
+    .mark('r2a')
+    .fwd(220)
+    .mark('r2b')
+    .fwd(150)
+    .mark('w2b')
+    .turn(d5, a5, 100)
+    .fwd(100 + e2)
+    .jump(80, 'j3')
+    .fwd(120)
+    .mark('cl');
+  const ok = t.closeLoop(v.r, v.lead);
+  const r = t.end();
+  const m = r.marks;
+  return {
+    ok,
+    r,
+    control: r.pts.slice(0, -1),
+    jumps: [[m.j1a, m.j1b], [m.j2a, m.j2b], [m.j3a, m.j3b]],
+    holes: [[m.h1a, m.h1b, -1]],
+    narrows: [[m.n1a, m.n1b, 0.64]],
+    skips: [],
+    rolls: [[m.r1a, m.r1b, Math.PI, 120], [m.c1a, m.c1b, Math.PI * 2], [m.r2a, m.r2b, -Math.PI, 120]],
+    loops: [[m.L1a, m.L1b], [m.L2a, m.L2b]],
+    camFixed: [[m.w1a, m.w1b], [m.w2a, m.w2b]],
+    camFollow: [[m.c1a, m.c1b]],
+  };
+}
+
 const DUSK = duskControl();
 const NEON = neonControl();
 const CYBER = cyberControl();
@@ -633,6 +704,7 @@ const MECHA = mechaControl();
 const SUN = sunControl();
 const ABYSS = abyssControl();
 const CRYO = cryoControl();
+const KAITEN = kaitenControl();
 
 export const TRACKS: TrackDef[] = [
   { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips, rolls: NEON.rolls, forks: NEON.forks },
@@ -642,6 +714,7 @@ export const TRACKS: TrackDef[] = [
   { id: 'abyss', nameKey: 'trackAbyss', subKey: 'trackAbyssSub', theme: 'water', scale: SCALE.abyss, control: ABYSS.control, tunnel: ABYSS.tunnel, jumps: ABYSS.jumps, holes: ABYSS.holes, narrows: ABYSS.narrows, skips: ABYSS.skips, forks: ABYSS.forks },
   { id: 'cryo', nameKey: 'trackCryo', subKey: 'trackCryoSub', theme: 'ice', scale: SCALE.cryo, control: CRYO.control, tunnel: CRYO.tunnel, jumps: CRYO.jumps, holes: CRYO.holes, narrows: CRYO.narrows, skips: CRYO.skips, rolls: CRYO.rolls, forks: CRYO.forks },
   { id: 'mecha', nameKey: 'trackMecha', subKey: 'trackMechaSub', theme: 'mecha', scale: 1.1, control: MECHA.control, jumps: MECHA.jumps, holes: MECHA.holes, narrows: MECHA.narrows, skips: MECHA.skips, rolls: MECHA.rolls, loops: MECHA.loops },
+  { id: 'kaiten', nameKey: 'trackKaiten', subKey: 'trackKaitenSub', theme: 'tokyo', scale: SCALE.kaiten, control: KAITEN.control, jumps: KAITEN.jumps, holes: KAITEN.holes, narrows: KAITEN.narrows, skips: KAITEN.skips, rolls: KAITEN.rolls, loops: KAITEN.loops, camFixed: KAITEN.camFixed, camFollow: KAITEN.camFollow },
 ];
 
 export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];

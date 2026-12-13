@@ -59,7 +59,72 @@ function hazeTexture(): THREE.Texture {
 }
 
 /** Påhittade skyltar (inga riktiga varumärken). */
-const SIGNS: { text: string; sub: string; col: string; vertical: boolean }[] = [
+type Sign = { text: string; sub: string; col: string; vertical: boolean; cat?: 'face' | 'wave' | 'sleep' };
+/** Kaiten Tokyo: egna, påhittade skyltar – neonkatter och japansk text (stående skyltar läses uppifrån och ned). */
+const SIGNS_TOKYO: Sign[] = [
+  { text: 'ネコ', sub: 'NEKO CAFÉ · 24H', col: '#ff4fd8', vertical: false, cat: 'face' },
+  { text: 'カイテン', sub: 'KAITEN SUSHI', col: '#29e8ff', vertical: false, cat: 'wave' },
+  { text: '光', sub: 'HIKARI ARCADE', col: '#c6ff3a', vertical: false, cat: 'sleep' },
+  { text: 'ラーメン', sub: '麺', col: '#ffa22a', vertical: true },
+  { text: '夜の街', sub: '夜', col: '#9a6bff', vertical: true },
+  { text: 'ネオ東京', sub: '東', col: '#ff3a5a', vertical: true },
+];
+
+/** Söt neonkatt (egen design): rundat huvud, öron, ögon, ω-mun och morrhår. */
+function drawCat(g: CanvasRenderingContext2D, cx: number, cy: number, R: number, kind: 'face' | 'wave' | 'sleep'): void {
+  g.save();
+  g.lineWidth = Math.max(4, R * 0.09);
+  g.lineCap = g.lineJoin = 'round';
+  // huvud + öron i ett drag
+  g.beginPath();
+  g.moveTo(cx - R * 0.95, cy + R * 0.1);
+  g.quadraticCurveTo(cx - R, cy - R * 0.55, cx - R * 0.72, cy - R * 0.72);
+  g.lineTo(cx - R * 0.78, cy - R * 1.28);
+  g.lineTo(cx - R * 0.3, cy - R * 0.9);
+  g.quadraticCurveTo(cx, cy - R * 0.98, cx + R * 0.3, cy - R * 0.9);
+  g.lineTo(cx + R * 0.78, cy - R * 1.28);
+  g.lineTo(cx + R * 0.72, cy - R * 0.72);
+  g.quadraticCurveTo(cx + R, cy - R * 0.55, cx + R * 0.95, cy + R * 0.1);
+  g.quadraticCurveTo(cx + R * 0.9, cy + R * 0.85, cx, cy + R * 0.88);
+  g.quadraticCurveTo(cx - R * 0.9, cy + R * 0.85, cx - R * 0.95, cy + R * 0.1);
+  g.stroke();
+  // ögon
+  const ey = cy - R * 0.12, ex = R * 0.4;
+  if (kind === 'sleep') {
+    for (const sx of [-1, 1]) { g.beginPath(); g.arc(cx + sx * ex, ey - R * 0.05, R * 0.16, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); }
+  } else if (kind === 'wave') {
+    for (const sx of [-1, 1]) { g.beginPath(); g.arc(cx + sx * ex, ey + R * 0.08, R * 0.16, 1.15 * Math.PI, 1.85 * Math.PI); g.stroke(); }
+  } else {
+    for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(cx + sx * ex, ey, R * 0.11, R * 0.17, 0, 0, Math.PI * 2); g.fill(); }
+  }
+  // ω-mun och nos
+  g.beginPath();
+  g.arc(cx - R * 0.1, cy + R * 0.25, R * 0.1, 0, Math.PI);
+  g.arc(cx + R * 0.1, cy + R * 0.25, R * 0.1, 0, Math.PI);
+  g.stroke();
+  // morrhår
+  for (const sx of [-1, 1]) for (const k of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(cx + sx * R * 0.55, cy + R * 0.2 + k * R * 0.08);
+    g.lineTo(cx + sx * R * 1.15, cy + R * 0.12 + k * R * 0.2);
+    g.stroke();
+  }
+  // vinkande tass / sovande z
+  if (kind === 'wave') {
+    g.beginPath();
+    g.arc(cx + R * 1.25, cy - R * 0.45, R * 0.22, 0, Math.PI * 2);
+    g.stroke();
+  }
+  if (kind === 'sleep') {
+    g.font = `900 ${Math.floor(R * 0.45)}px Arial, sans-serif`;
+    g.fillText('z', cx + R * 1.1, cy - R * 0.95);
+    g.font = `900 ${Math.floor(R * 0.3)}px Arial, sans-serif`;
+    g.fillText('z', cx + R * 1.4, cy - R * 1.3);
+  }
+  g.restore();
+}
+
+const SIGNS_DEFAULT: Sign[] = [
   { text: 'KUMO', sub: 'NUDLAR · 24H', col: '#ff2bd6', vertical: false },
   { text: 'NEXA', sub: 'SYNAPS-LÅN', col: '#19e6ff', vertical: false },
   { text: 'ZERO‑G', sub: 'GRAVBANA 7', col: '#b6ff2a', vertical: false },
@@ -69,7 +134,8 @@ const SIGNS: { text: string; sub: string; col: string; vertical: boolean }[] = [
 ];
 
 /** Atlas 1024x1024: översta raden tre liggande skyltar (341x256), resten tre stående (341x768) med staplade bokstäver. */
-function signAtlas(): THREE.Texture {
+function signAtlas(SIGNS: Sign[]): THREE.Texture {
+  const JP = `"Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", Meiryo, "WenQuanYi Zen Hei", sans-serif`;
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
   const g = c.getContext('2d')!;
@@ -88,6 +154,17 @@ function signAtlas(): THREE.Texture {
       const x0 = land * cw, y0 = 0, w = cw, h = 256;
       land++;
       g.strokeRect(x0 + 10, y0 + 10, w - 20, h - 20);
+      if (s.cat) {
+        // katt till vänster, japansk text till höger
+        drawCat(g, x0 + w * 0.27, y0 + h * 0.5, h * 0.26, s.cat);
+        g.font = `900 ${Math.floor(h * (s.text.length > 2 ? 0.2 : 0.36))}px ${JP}`;
+        g.fillText(s.text, x0 + w * 0.68, y0 + h * 0.42, w * 0.55);
+        g.font = `700 ${Math.floor(h * 0.1)}px Rajdhani, Arial, sans-serif`;
+        g.fillStyle = '#ffffff';
+        g.fillText(s.sub, x0 + w * 0.68, y0 + h * 0.74, w * 0.55);
+        g.restore();
+        continue;
+      }
       g.font = `900 ${Math.floor(h * 0.36)}px Orbitron, Arial, sans-serif`;
       g.fillText(s.text, x0 + w / 2, y0 + h * 0.42, w - 40);
       g.font = `700 ${Math.floor(h * 0.14)}px Rajdhani, Arial, sans-serif`;
@@ -99,9 +176,9 @@ function signAtlas(): THREE.Texture {
       g.strokeRect(x0 + 40, y0 + 10, w - 80, h - 20);
       const letters = [...s.text];
       const step = (h - 120) / letters.length;
-      g.font = `900 ${Math.floor(Math.min(step * 0.85, w * 0.6))}px Orbitron, Arial, sans-serif`;
+      g.font = `900 ${Math.floor(Math.min(step * 0.85, w * 0.6))}px ${/[^\x00-\x7f]/.test(s.text) ? JP : 'Orbitron, Arial, sans-serif'}`;
       letters.forEach((ch, k) => g.fillText(ch, x0 + w / 2, y0 + 40 + step * (k + 0.5)));
-      g.font = `700 34px Rajdhani, Arial, sans-serif`;
+      g.font = `700 34px Rajdhani, ${JP}`;
       g.fillStyle = '#ffffff';
       g.fillText(s.sub.split(' ')[0], x0 + w / 2, y0 + h - 50, w - 90);
     }
@@ -246,9 +323,12 @@ export class CityLife {
     }
 
     // --- holografiska skyltar på fasader som vetter mot banan ---
-    const atlas = signAtlas();
+    const tokyo = theme === 'tokyo';
+    const SIGNS = tokyo ? SIGNS_TOKYO : SIGNS_DEFAULT;
+    const atlas = signAtlas(SIGNS);
     const holoMat = new THREE.MeshBasicMaterial({ map: atlas, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     holoMat.color.setScalar(1.6);
+    if (theme === 'tokyo') holoMat.color.setScalar(2.4);
     const ht2 = this.holoTime;
     holoMat.onBeforeCompile = (sh) => {
       sh.uniforms.pvTime = ht2;
@@ -265,11 +345,11 @@ export class CityLife {
       .map((s) => ({ s, d: Math.hypot(s.x - s.tx, s.z - s.tz) }))
       .filter((e) => e.d < 260)
       .sort((a, b) => a.d - b.d);
-    const maxHolo = quality === 'high' ? 34 : 18;
+    const maxHolo = (quality === 'high' ? 34 : 18) * (tokyo ? 2 : 1);
     let n = 0;
     for (const { s } of cand) {
       if (n >= maxHolo) break;
-      if (r() < 0.35) continue;
+      if (r() < (tokyo ? 0.1 : 0.35)) continue;
       const i = Math.floor(r() * SIGNS.length);
       const sg = SIGNS[i];
       // ansiktet som vetter mest mot banan
@@ -278,7 +358,7 @@ export class CityLife {
       const nx = ax ? Math.sign(vx) : 0, nz = ax ? 0 : Math.sign(vz);
       const face = ax ? s.d : s.w;
       const half = ax ? s.w / 2 : s.d / 2;
-      const ww = Math.min(face * 0.8, sg.vertical ? 16 : 40);
+      const ww = Math.min(face * 0.85, (sg.vertical ? 16 : 40) * (tokyo ? 1.5 : 1));
       const hh = sg.vertical ? ww * 2.25 : ww * 0.75;
       const geo = new THREE.PlaneGeometry(ww, hh);
       const slot = SIGNS.filter((q, k) => k < i && q.vertical === sg.vertical).length;

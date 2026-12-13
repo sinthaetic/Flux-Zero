@@ -34,7 +34,7 @@ void main() {
 
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
-uniform float strength; uniform float aberr; uniform float vignette;
+uniform float strength; uniform float halo; uniform float aberr; uniform float vignette;
 uniform float mblur; uniform vec4 drops[32]; uniform vec4 dropV[32]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
 varying vec2 vUv;
 void main() {
@@ -100,6 +100,22 @@ void main() {
   col += clamp(col - nb * 0.25, -0.15, 0.15) * 0.55 * grade;
   if (!(dot(col, vec3(1.0)) < 1.0e5)) col = vec3(0.0); // NaN/oändligt från scenen
   col += texture2D(tBloom, uv).rgb * strength;
+  // linshalo (Kaiten Tokyo): anamorfa strimmor, en ljusring kring starka ljus och ett spöke mittemot
+  if (halo > 0.001) {
+    vec3 st = vec3(0.0);
+    for (int i = 1; i <= 8; i++) {
+      float o = float(i) * 0.03;
+      float w = 1.0 - float(i) / 9.0;
+      st += (texture2D(tBloom, uv + vec2(o, 0.0)).rgb + texture2D(tBloom, uv - vec2(o, 0.0)).rgb) * w;
+    }
+    col += st * vec3(0.5, 0.72, 1.0) * 0.07 * halo;
+    vec2 hv = (vec2(0.5) - uv) * vec2(aspect, 1.0);
+    vec2 hd = normalize(hv + 1e-5) * 0.26 / vec2(aspect, 1.0);
+    vec3 hr = vec3(texture2D(tBloom, uv + hd * 1.04).r, texture2D(tBloom, uv + hd).g, texture2D(tBloom, uv + hd * 0.96).b);
+    col += hr * 0.3 * halo;
+    vec2 gu = vec2(1.0) - uv;
+    col += texture2D(tBloom, 0.5 + (gu - 0.5) * 0.7).rgb * vec3(1.0, 0.5, 0.9) * 0.12 * halo;
+  }
   // solstrålar (skärmrymd): ljusa delar av himlen smetas mot solen, hinder blockerar
   if (sunU.z > 0.01) {
     vec2 sd = (sunU.xy - uv) * 0.5 / 10.0;
@@ -178,6 +194,8 @@ export class Post {
 
   /** Bloomstyrka (dagljus behöver mindre). */
   bloomK = 1;
+  /** Linshalo (0–1). */
+  halo = 0;
 
   setDay(day: boolean): void {
     this.bloomK = day ? 0.3 : 1;
@@ -198,6 +216,7 @@ export class Post {
       tScene: { value: null },
       tBloom: { value: null },
       strength: { value: 0.85 },
+      halo: { value: 0 },
       aberr: { value: 0.002 },
       vignette: { value: 0.55 },
       drops: { value: Array.from({ length: 32 }, () => new THREE.Vector4()) },
@@ -294,6 +313,7 @@ export class Post {
     this.comp.uniforms.tBloom.value = this.a.texture;
     this.comp.uniforms.aberr.value = 0.0015 + boost * 0.012;
     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
+    this.comp.uniforms.halo.value = this.halo;
     this.comp.uniforms.mblur.value = this.motionBlur;
     this.comp.uniforms.under.value = this.underwater;
     const su = this.comp.uniforms.sunU.value as THREE.Vector3;

@@ -4,10 +4,10 @@ export const TRACK_WIDTH = 26;
 const SAMPLES = 2000;
 import type { StringKey } from '../strings';
 
-export type TrackId = 'neon' | 'sun' | 'dusk' | 'cyber' | 'mecha' | 'abyss' | 'cryo';
-export type Theme = 'night' | 'day' | 'dusk' | 'cyber' | 'mecha' | 'water' | 'ice';
+export type TrackId = 'neon' | 'sun' | 'dusk' | 'cyber' | 'mecha' | 'abyss' | 'cryo' | 'kaiten';
+export type Theme = 'night' | 'day' | 'dusk' | 'cyber' | 'mecha' | 'water' | 'ice' | 'tokyo';
 /** Stadsteman (mörkt, lysande skyltar) – resten är utomhusmiljöer med kust/himmel. */
-export const isNight = (t: Theme): boolean => t === 'night' || t === 'cyber' || t === 'mecha' || t === 'water' || t === 'ice';
+export const isNight = (t: Theme): boolean => t === 'night' || t === 'tokyo' || t === 'cyber' || t === 'mecha' || t === 'water' || t === 'ice';
 
 export interface TrackDef {
   id: TrackId;
@@ -40,6 +40,10 @@ export interface TrackDef {
   spire?: [number, number];
   /** Vertikala loopar: kontrollpunkter [a, b] (in/ut). Ramen bärs då genom loopen i stället för att utgå från världens uppåt. */
   loops?: Array<[number, number]>;
+  /** Kamerazoner [a, b]: kameran håller sig rättvänd mot världen (man ser att man kör upp och ner). */
+  camFixed?: Array<[number, number]>;
+  /** Kamerazoner [a, b]: kameran rullar helt med vägen (hela världen verkar snurra). */
+  camFollow?: Array<[number, number]>;
 }
 
 export interface ForkDef {
@@ -163,6 +167,21 @@ export class Track {
   }
   /** Sträckor [s0, s1] där banan går i en vertikal loop. */
   readonly loops: Array<{ s0: number; s1: number }> = [];
+  /** Kamerazoner (se TrackDef.camFixed/camFollow). */
+  readonly camZones: Array<{ s0: number; s1: number; fixed: boolean }> = [];
+  /** Kamerans läge vid s: fixed = 0–1 rättvänd mot världen, follow = 0–1 rullar helt med vägen. */
+  camModeAt(s: number): { fixed: number; follow: number } {
+    let fixed = 0, follow = 0;
+    const E = 70;
+    for (const z of this.camZones) {
+      let d = s;
+      if (!this.open) { const L = this.length; d = ((s - z.s0) % L + L) % L + z.s0; if (d > z.s1 + E) d -= L; }
+      const sm = (u: number) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
+      const w = sm((d - z.s0) / E) * (1 - sm((d - z.s1) / E));
+      if (z.fixed) fixed = Math.max(fixed, w); else follow = Math.max(follow, w);
+    }
+    return { fixed, follow };
+  }
   /** Halv vägbredd per sampling. */
   readonly half: Float32Array;
 
@@ -198,6 +217,8 @@ export class Track {
     }
     for (const [a, b, angle, ease] of def.rolls ?? []) this.rolls.push({ s0: nearest(a), s1: nearest(b), angle, ease: ease ?? 140 });
     for (const [a, b] of def.skips ?? []) this.skips.push({ s0: nearest(a), s1: nearest(b) });
+    for (const [a, b] of def.camFixed ?? []) this.camZones.push({ s0: nearest(a), s1: nearest(b), fixed: true });
+    for (const [a, b] of def.camFollow ?? []) this.camZones.push({ s0: nearest(a), s1: nearest(b), fixed: false });
     for (const [a, b, side] of def.holes ?? []) this.holes.push({ s0: nearest(a), s1: nearest(b), side });
     this.half = new Float32Array(n).fill(TRACK_WIDTH / 2);
     if (def.taper) {

@@ -245,6 +245,7 @@ export class Game {
     this.sunLight.intensity = th.sunI;
     this.sunLight.position.set(...th.sunPos);
     this.post.setDay(!isNight(this.track.def.theme));
+    this.post.halo = PREVIEW && this.track.def.theme === 'tokyo' ? 1 : 0;
     this.base.fog.setHex(th.fog);
     this.base.near = th.near;
     this.base.far = th.far;
@@ -279,10 +280,10 @@ export class Game {
     if (PREVIEW) {
       const RC: Record<string, [number, number, number]> = {
         day: [0x19e6ff, 0xff2bd6, 0x2c2f38], dusk: [0xff3a6a, 0xffb020, 0x2a2328], water: [0x2affd0, 0xff2bd6, 0x10262c],
-        ice: [0x19e6ff, 0xff5ae0, 0x5d6e82], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
+        ice: [0x19e6ff, 0xff5ae0, 0x5d6e82], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
       };
       const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
-      this.world.previewRoad([rc[0], rc[1]], rc[2]);
+      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length);
       this.world.previewBarriers([rc[0], rc[1]]);
       this.world.previewGate(this.pvGate, rc[0]);
       this.world.previewArches(this.pvArch);
@@ -536,8 +537,9 @@ export class Game {
     }
     const e = 1 - Math.pow(1 - this.popT, 3);
     st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight);
-    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK;
+    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK, hl = this.post.halo;
     this.post.bloomK = 0.45;
+    this.post.halo = 0;
     this.post.sunDir = null;
     this.post.underwater = 0;
     this.post.motionBlur = 0;
@@ -547,6 +549,7 @@ export class Game {
     this.post.underwater = under;
     this.post.motionBlur = mb;
     this.post.bloomK = bk;
+    this.post.halo = hl;
     this.onFrame(dt);
   }
   private leaveStudio(): void {
