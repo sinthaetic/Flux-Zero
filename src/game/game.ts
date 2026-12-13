@@ -341,6 +341,8 @@ export class Game {
     }
     this.cam.camera.clearViewOffset();
     this.ship.group.scale.setScalar(1);
+    // fartstrecken uppdateras inte i skeppsvalet: göm dem, annars fryser de fast runt skeppet
+    if (on) this.streaks.mesh.visible = false;
     if (on) {
       this.showT = 0;
       this.ship.reset(this.track.length * 0.02, 0);
