@@ -545,6 +545,8 @@ export class World {
   private rockSpots: Array<{ x: number; z: number; rad: number; h: number; baseY: number; seaY: number }> = [];
   private coastRocks: THREE.Mesh | null = null;
   private pillarsMesh: THREE.InstancedMesh | null = null;
+  private citySpots: { x: number; z: number; base: number; w: number; d: number; h: number; c: THREE.Color }[] = [];
+  private cityMesh: THREE.Mesh | null = null;
 
   /** Förhandsversion: byt de kantiga klipporna mot Blender-klippor (instansierade, slumpvis vridna). */
   previewRocks(rocks: Map<string, THREE.Mesh[]>): void {
@@ -582,6 +584,53 @@ export class World {
         mats.forEach((m4, i) => im.setMatrixAt(i, m4));
         im.frustumCulled = false;
         im.receiveShadow = true;
+        this.group.add(im);
+      }
+    }
+  }
+
+  /** Förhandsversion: Blender-skyskrapor på stadens platser i stället för lådorna. */
+  previewCity(kit: Map<string, THREE.Mesh[]>, facade: THREE.Material): void {
+    if (!this.cityMesh || this.group.userData.pvCity) return;
+    this.group.userData.pvCity = true;
+    this.cityMesh.visible = false;
+    const r = rng(4242);
+    const pick = (a: number): string => {
+      if (a < 2.6) return 'bld_c';
+      if (a > 9) return r() < 0.6 ? 'bld_b' : 'bld_e';
+      const m = ['bld_a', 'bld_d', 'bld_e', 'bld_f', 'bld_a', 'bld_b'];
+      return m[Math.floor(r() * m.length)];
+    };
+    const assign = new Map<string, { m: THREE.Matrix4; c: THREE.Color }[]>();
+    const q = new THREE.Quaternion();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    const neonBoost = new THREE.Color();
+    for (const sp of this.citySpots) {
+      const key = pick(sp.h / Math.max(sp.w, sp.d));
+      const ms = kit.get(key);
+      if (!ms) continue;
+      const bb = new THREE.Box3();
+      for (const m of ms) bb.union(m.geometry.boundingBox!);
+      const sz = bb.getSize(new THREE.Vector3());
+      const rot = Math.floor(r() * 4);
+      const [w, d] = rot % 2 ? [sp.d, sp.w] : [sp.w, sp.d];
+      q.setFromAxisAngle(yAxis, (rot * Math.PI) / 2);
+      // höjden räknas utan antenn/spira (~12 % av satsens höjd)
+      const sy = sp.h / (sz.y * 0.88);
+      const m4 = new THREE.Matrix4().compose(new THREE.Vector3(sp.x, sp.base, sp.z), q, new THREE.Vector3(w / sz.x, sy, d / sz.z));
+      if (!assign.has(key)) assign.set(key, []);
+      assign.get(key)!.push({ m: m4, c: sp.c });
+    }
+    const neonMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.2, 2.2) });
+    for (const [key, list] of assign) {
+      for (const src of kit.get(key)!) {
+        const isNeon = (src.material as THREE.Material).name === 'neon';
+        const im = new THREE.InstancedMesh(src.geometry, isNeon ? neonMat : facade, list.length);
+        list.forEach((e, i) => {
+          im.setMatrixAt(i, e.m);
+          im.setColorAt(i, isNeon ? neonBoost.copy(e.c).multiplyScalar(1 / Math.max(e.c.r, e.c.g, e.c.b, 0.01)) : e.c);
+        });
+        im.frustumCulled = false;
         this.group.add(im);
       }
     }
@@ -2193,6 +2242,7 @@ export class World {
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       parts.push(geo);
+      this.citySpots.push({ x, z, base, w, d, h, c: c.clone() });
       if (h > 330) beacons.push(x, base + h + 2, z);
       placed++;
     }
@@ -2200,6 +2250,7 @@ export class World {
     parts.forEach((p) => p.dispose());
     const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ map: windowTexture(), vertexColors: true }));
     mesh.frustumCulled = false;
+    this.cityMesh = mesh;
     this.beacons = new THREE.Points(
       new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(beacons, 3)),
       new THREE.PointsMaterial({ color: 0xff3b5c, size: 7, sizeAttenuation: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, map: beaconTexture() }),

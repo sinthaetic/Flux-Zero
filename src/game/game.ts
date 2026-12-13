@@ -19,7 +19,7 @@ import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, loadPreviewRocks, neonEdges, type PreviewSky, type PreviewRocks } from './preview';
+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, facadeMaterial, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -100,6 +100,8 @@ export class Game {
   private mirror = new RoadMirror();
   private mirrorHide: THREE.Object3D[] = [];
   private pvOn = false;
+  private pvCity: PreviewCity | null = null;
+  private pvFacade: THREE.MeshStandardMaterial | null = null;
   private pvDir = new THREE.Vector3();
   private underK = 0;
   private underCol = new THREE.Color(0x06607a);
@@ -192,9 +194,10 @@ export class Game {
       sc.normalBias = 0.06;
       this.scene.add(this.sunLight.target);
       (window as unknown as { __g: unknown }).__g = this;
-      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks()]).then(([s, r]) => {
+      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity()]).then(([s, r, c]) => {
         this.pvSky = s;
         this.pvRocks = r;
+        this.pvCity = c;
         this.applyPreview();
       });
     }
@@ -258,6 +261,11 @@ export class Game {
     const sky = this.pvSky;
     this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
     this.sunLight.castShadow = this.pvOn;
+    if (PREVIEW && this.pvCity && this.track.def.id === 'neon') {
+      this.pvFacade ??= facadeMaterial();
+      this.pvFacade.envMap = this.env ?? null;
+      this.world.previewCity(this.pvCity, this.pvFacade);
+    }
     if (!this.pvOn || !sky) return;
     // kväll: himlen lite mörkare så att neonet bär stämningen
     const K = 0.55;

@@ -21,42 +21,105 @@ const SKY_FILE = 'evening_1k.hdr.json';
 /** Klippformationer byggda i Blender: tre havsstaplar och en udde (bakade texturer). Namn → delmeshar (en per material). */
 export type PreviewRocks = Map<string, THREE.Mesh[]>;
 let rocksP: Promise<PreviewRocks | null> | null = null;
-export function loadPreviewRocks(): Promise<PreviewRocks | null> {
-  if (rocksP) return rocksP;
-  rocksP = (async () => {
+async function loadKit(file: string, prep: (m: THREE.Mesh) => void): Promise<Map<string, THREE.Mesh[]> | null> {
+  try {
+    const base = import.meta.env.BASE_URL;
+    const text = await (await fetch(`${base}models/${file}`)).text();
+    const w = window as unknown as { createImageBitmap?: unknown };
+    const cib = w.createImageBitmap;
+    w.createImageBitmap = undefined;
+    let gltf: { scene: THREE.Object3D };
     try {
-      const base = import.meta.env.BASE_URL;
-      const text = await (await fetch(`${base}models/rocks.gltf.json`)).text();
-      const w = window as unknown as { createImageBitmap?: unknown };
-      const cib = w.createImageBitmap;
-      w.createImageBitmap = undefined;
-      let gltf: { scene: THREE.Object3D };
-      try {
-        gltf = await new Promise((ok, no) => new GLTFLoader().parse(jsonToGlb(text), base, ok as never, no));
-      } finally {
-        w.createImageBitmap = cib;
-      }
-      gltf.scene.updateMatrixWorld(true);
-      const res: PreviewRocks = new Map();
-      for (const obj of gltf.scene.children) {
-        const meshes: THREE.Mesh[] = [];
-        obj.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!m.isMesh) return;
-          m.geometry.applyMatrix4(m.matrixWorld);
-          m.geometry.computeBoundingBox();
-          (m.material as THREE.MeshStandardMaterial).envMapIntensity = 0.5;
-          meshes.push(m);
-        });
-        if (meshes.length) res.set(obj.name, meshes);
-      }
-      return res;
-    } catch (e) {
-      console.warn('preview rocks', e);
-      return null;
+      gltf = await new Promise((ok, no) => new GLTFLoader().parse(jsonToGlb(text), base, ok as never, no));
+    } finally {
+      w.createImageBitmap = cib;
     }
-  })();
+    gltf.scene.updateMatrixWorld(true);
+    const res = new Map<string, THREE.Mesh[]>();
+    for (const obj of gltf.scene.children) {
+      const meshes: THREE.Mesh[] = [];
+      obj.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        m.geometry.applyMatrix4(m.matrixWorld);
+        m.geometry.computeBoundingBox();
+        prep(m);
+        meshes.push(m);
+      });
+      if (meshes.length) res.set(obj.name, meshes);
+    }
+    return res;
+  } catch (e) {
+    console.warn('preview kit', file, e);
+    return null;
+  }
+}
+
+export function loadPreviewRocks(): Promise<PreviewRocks | null> {
+  if (!rocksP) rocksP = loadKit('rocks.gltf.json', (m) => { (m.material as THREE.MeshStandardMaterial).envMapIntensity = 0.5; });
   return rocksP;
+}
+
+/** Skyskrapssats (Blender) för Neonstaden: namn → delmeshar ('facade' / 'neon'). */
+export type PreviewCity = Map<string, THREE.Mesh[]>;
+let cityP: Promise<PreviewCity | null> | null = null;
+export function loadPreviewCity(): Promise<PreviewCity | null> {
+  if (!cityP) cityP = loadKit('city.gltf.json', () => {});
+  return cityP;
+}
+
+/** Mörk glas/metallfasad där fönstren ritas utifrån världskoordinater (rätt skala oavsett byggnadens storlek). */
+export function facadeMaterial(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: 0x151a26, metalness: 0.6, roughness: 0.34, envMapIntensity: 0.9 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 pvW = vec4(transformed, 1.0);
+        mat3 pvM = mat3(modelMatrix);
+        vPvId = 0.0;
+        #ifdef USE_INSTANCING
+          pvW = instanceMatrix * pvW;
+          pvM = pvM * mat3(instanceMatrix);
+          vPvId = float(gl_InstanceID);
+        #endif
+        vPvPos = (modelMatrix * pvW).xyz;
+        vPvN = pvM * objectNormal;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vPvPos;
+        varying vec3 vPvN;
+        varying float vPvId;
+        float pvHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+      .replace('#include <color_fragment>', '')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          vec3 pn = normalize(vPvN);
+          if (abs(pn.y) < 0.6) {
+            vec3 tg = normalize(cross(vec3(0.0, 1.0, 0.0), pn));
+            vec2 q = vec2(dot(vPvPos, tg) / 3.4, vPvPos.y / 4.2);
+            vec2 cell = floor(q);
+            vec2 fq = fract(q);
+            float win = smoothstep(0.1, 0.2, fq.x) * smoothstep(0.9, 0.8, fq.x) * smoothstep(0.16, 0.26, fq.y) * smoothstep(0.86, 0.76, fq.y);
+            float seed = vPvId * 7.31 + dot(pn.xz, vec2(3.1, 5.7));
+            float h = pvHash(cell + seed);
+            float floorOn = step(0.38, pvHash(vec2(cell.y * 0.37, seed)));
+            float lit = step(0.6, h) * floorOn;
+            vec3 tint = vec3(1.0);
+            #ifdef USE_COLOR
+              tint = vColor.rgb;
+            #endif
+            float kind = fract(h * 13.7);
+            vec3 wc = kind < 0.62 ? vec3(1.0, 0.76, 0.48) : kind < 0.88 ? vec3(0.62, 0.84, 1.0) : tint * 1.1 + 0.1;
+            wc *= 0.6 + 0.4 * fract(h * 31.3);
+            float aa = clamp(max(fwidth(q.x), fwidth(q.y)), 0.0, 1.0);
+            float pat = mix(win * lit, 0.085, smoothstep(0.14, 0.45, aa));
+            totalEmissiveRadiance += wc * pat * 1.1;
+          }
+        }`);
+  };
+  m.customProgramCacheKey = () => 'pvfacade';
+  return m;
 }
 
 /** Riktig molnhimmel (Poly Haven, CC0) som bakgrund och reflektionsmiljö. Solens topp klipps så bloom inte exploderar. */
