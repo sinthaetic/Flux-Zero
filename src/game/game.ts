@@ -19,7 +19,7 @@ import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -103,6 +103,7 @@ export class Game {
   private pvCity: PreviewCity | null = null;
   private pvEmber: PreviewRocks | null = null;
   private pvMech: Map<string, THREE.Mesh[]> | null = null;
+  private pvPillars: Map<string, THREE.Mesh[]> | null = null;
   private pvFacade: THREE.MeshStandardMaterial | null = null;
   private pvDir = new THREE.Vector3();
   private underK = 0;
@@ -196,8 +197,9 @@ export class Game {
       sc.normalBias = 0.06;
       this.scene.add(this.sunLight.target);
       (window as unknown as { __g: unknown }).__g = this;
-      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech()]).then(([s, r, c, e, mk]) => {
+      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars()]).then(([s, r, c, e, mk, pl]) => {
         this.pvMech = mk;
+        this.pvPillars = pl;
         this.pvEmber = e;
         this.pvSky = s;
         this.pvRocks = r;
@@ -266,6 +268,7 @@ export class Game {
     this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
     this.sunLight.castShadow = this.pvOn;
     const th = this.track.def.theme;
+    this.world.setPillarKit(this.pvPillars);
     if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
       this.pvFacade ??= facadeMaterial();
       this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
@@ -277,6 +280,7 @@ export class Game {
     }
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
       this.world.previewDusk(this.pvEmber);
+      this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
       if (!this.world.group.userData.neon) {
         this.world.group.userData.neon = true;
         for (const t of [this.track, ...this.track.forks.map((fk) => fk.track)]) this.world.group.add(neonEdges(t, [0xff3a6a, 0xffb020]));

@@ -108,6 +108,12 @@ export function loadPreviewMech(): Promise<Map<string, THREE.Mesh[]> | null> {
   return mechP;
 }
 
+let pillarP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
+export function loadPreviewPillars(): Promise<Map<string, THREE.Mesh[]> | null> {
+  if (!pillarP) pillarP = loadKit('pillar.gltf.json', () => {});
+  return pillarP;
+}
+
 /** Skyskrapssats (Blender) för Neonstaden: namn → delmeshar ('facade' / 'neon'). */
 export type PreviewCity = Map<string, THREE.Mesh[]>;
 let cityP: Promise<PreviewCity | null> | null = null;

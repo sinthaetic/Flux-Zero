@@ -547,6 +547,8 @@ export class World {
   private rockSpots: Array<{ x: number; z: number; rad: number; h: number; baseY: number; seaY: number }> = [];
   private coastRocks: THREE.Mesh | null = null;
   private pillarsMesh: THREE.InstancedMesh | null = null;
+  private pillarYaw: number[] = [];
+  private pillarSeaY = 0;
   private citySpots: CitySpot[] = [];
   private cityLife: CityLife | null = null;
   private spireBody: THREE.Mesh | null = null;
@@ -756,8 +758,64 @@ export class World {
     }
   }
 
+  /** Förhandsversion: brostöttor från Blender (fundament + pelare + brohuvud) i stället för lådor. */
+  private pvPillarKit: Map<string, THREE.Mesh[]> | null = null;
+  setPillarKit(kit: Map<string, THREE.Mesh[]> | null): void {
+    this.pvPillarKit = kit;
+  }
+  private previewPillars(cols: number[]): boolean {
+    const p = this.pillarsMesh, kit = this.pvPillarKit;
+    if (!p || !kit || p.userData.pv) return !!p?.userData.pv;
+    const foot = kit.get('pil_foot'), shaft = kit.get('pil_shaft'), cap = kit.get('pil_cap');
+    if (!foot || !shaft || !cap) return false;
+    p.userData.pv = true;
+    p.visible = false;
+    const env = this.pbr.find((m) => m.envMap)?.envMap ?? null;
+    const concrete = new THREE.MeshStandardMaterial({ color: 0x7d838c, roughness: 0.72, metalness: 0.05, envMap: env, envMapIntensity: 0.6 });
+    const metal = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.38, metalness: 0.75, envMap: env, envMapIntensity: 1.1 });
+    const neon = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    this.pbr.push(concrete, metal);
+    const n = p.count, sea = this.pillarSeaY;
+    const mats: Record<string, THREE.Matrix4[]> = { foot: [], shaft: [], cap: [] };
+    const m = new THREE.Matrix4(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    const Y = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < n; i++) {
+      p.getMatrixAt(i, m);
+      m.decompose(pos, q, sc);
+      const top = pos.y + sc.y / 2;
+      const yaw = this.pillarYaw[i] ?? 0;
+      const qq = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
+      const capH = Math.min(1, Math.max(0.3, (top - sea - 6) / 6.5));
+      mats.foot.push(new THREE.Matrix4().compose(new THREE.Vector3(pos.x, sea - 1.2, pos.z), qq, new THREE.Vector3(1, 1, 1)));
+      const s0 = sea + 2, s1 = top - 6.5 * capH + 0.3;
+      if (s1 > s0) mats.shaft.push(new THREE.Matrix4().compose(new THREE.Vector3(pos.x, s0, pos.z), qq, new THREE.Vector3(1, s1 - s0, 1)));
+      mats.cap.push(new THREE.Matrix4().compose(new THREE.Vector3(pos.x, top, pos.z), qq, new THREE.Vector3(1, capH, 1)));
+    }
+    const c0 = new THREE.Color(cols[0]).multiplyScalar(2.4), c1 = new THREE.Color(cols[1]).multiplyScalar(2.4);
+    const add = (parts: THREE.Mesh[], list: THREE.Matrix4[]) => {
+      for (const src of parts) {
+        const name = (src.material as THREE.Material).name;
+        const mat = name === 'neon' ? neon : name === 'metal' ? metal : concrete;
+        const im = new THREE.InstancedMesh(src.geometry, mat, list.length);
+        list.forEach((mm, i) => {
+          im.setMatrixAt(i, mm);
+          if (mat === neon) im.setColorAt(i, i % 2 ? c1 : c0);
+        });
+        im.castShadow = mat !== neon;
+        im.receiveShadow = mat !== neon;
+        im.computeBoundingSphere();
+        this.group.add(im);
+      }
+    };
+    add(foot, mats.foot);
+    add(shaft, mats.shaft);
+    add(cap, mats.cap);
+    return true;
+  }
+
   /** Förhandsversion: neonringar högst upp på pelarna under vägen. */
   private previewPillarNeon(cols = [0x19e6ff, 0xff2bd6]): void {
+    if (this.previewPillars(cols)) return;
     const p = this.pillarsMesh;
     if (!p) return;
     const geo = new THREE.BoxGeometry(3.7, 0.35, 3.7);
@@ -797,8 +855,66 @@ export class World {
       // klippor: lite dämpade i det starkare solljuset
       if ((mat as THREE.MeshLambertMaterial).isMeshLambertMaterial && (mat as THREE.MeshLambertMaterial).vertexColors) (mat as THREE.MeshLambertMaterial).color.setScalar(0.74);
     });
-    // havet: djupare blått som passar himlen
-    if (this.sea) (this.sea.material as THREE.MeshBasicMaterial).color.setRGB(0.62, 0.74, 0.82);
+    this.previewSea(0x03141e, 0.11);
+  }
+
+  /** Förhandsversion: riktigt hav – PBR-yta som speglar himlen, vågor i shadern, solglitter. */
+  previewSea(deep: number, rough: number, env: THREE.Texture | null | false = null, tint = 0x05171a): void {
+    const sea = this.sea;
+    if (!sea || sea.userData.pv) return;
+    sea.userData.pv = true;
+    const mat = new THREE.MeshStandardMaterial({ color: deep, roughness: rough, metalness: 0, envMap: env === false ? null : env ?? this.pbr.find((m) => m.envMap)?.envMap ?? null, envMapIntensity: 0.65 });
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.pvT = emberTime;
+      sh.uniforms.pvSeaTint = { value: new THREE.Color(tint) };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSeaW;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSeaW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vSeaW;
+uniform float pvT;
+uniform vec3 pvSeaTint;
+// summa av riktade vågor: lutning (dh/dx, dh/dz); korta vågor tonas ut på avstånd så de inte flimrar
+vec2 seaGrad(vec2 p, float fade) {
+  vec2 g = vec2(0.0);
+  float a = 1.0, f = 0.035;
+  for (int i = 0; i < 9; i++) {
+    float fi = float(i);
+    float an = fi * 2.39996 + 0.4 + sin(fi * 7.3) * 0.5;
+    vec2 d = vec2(cos(an), sin(an));
+    float ph = dot(d, p) * f + pvT * (0.9 + fi * 0.35) + fi * 1.7;
+    float w = a * f * (i < 3 ? 1.0 : fade);
+    // skarpare toppar: lutningen av en spetsigare våg
+    float c = cos(ph), sn = sin(ph);
+    g += d * c * w * (1.0 + 0.6 * sn);
+    a *= 0.7; f *= 1.47;
+  }
+  return g;
+}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  float dist = length(vSeaW - cameraPosition);
+  float fade = 1.0 - smoothstep(120.0, 900.0, dist);
+  vec2 sg = seaGrad(vSeaW.xz, fade) * 6.5 * (0.35 + 0.65 * fade);
+  vec3 nW = normalize(vec3(-sg.x, 1.0, -sg.y));
+  normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vSeaW - cameraPosition)));`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{
+  // ljuset som tränger in i vågtopparna: svag turkos ton när man ser snett mot vattnet
+  vec3 vdir = normalize(cameraPosition - vSeaW);
+  float glance = 1.0 - clamp(vdir.y, 0.0, 1.0);
+  totalEmissiveRadiance += pvSeaTint * (0.3 + 0.7 * glance * glance);
+}`);
+    };
+    mat.customProgramCacheKey = () => 'pvsea';
+    (sea.material as THREE.Material).dispose();
+    sea.material = mat;
+    sea.receiveShadow = false;
+    this.pbr.push(mat);
   }
 
   /** Miljöreflektioner för vägen och barriärerna. */
@@ -1626,6 +1742,8 @@ export class World {
       }
       if (blocked) continue;
       cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
+      this.pillarYaw.push(Math.atan2(f.tan.x, f.tan.z));
+      this.pillarSeaY = seaY;
     }
     const pillars = new THREE.InstancedMesh(col, new THREE.MeshLambertMaterial({ color: 0xe6dccb }), cols.length);
     this.pillarsMesh = pillars;
