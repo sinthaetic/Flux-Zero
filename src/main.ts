@@ -1,3 +1,4 @@
+import { PREVIEW as PREVIEW_SFX } from './game/preview';
 import '@fontsource/orbitron/latin-700.css';
 import '@fontsource/orbitron/latin-900.css';
 import '@fontsource/rajdhani/latin-600.css';
@@ -456,40 +457,40 @@ game.events = {
     music.play('lastlap', 0.8);
   },
   hitWall: () => {
-    audio.hitSfx();
+    audio.impactSfx(1);
     buzz(45);
   },
   knockout: () => {
-    audio.hitSfx();
+    audio.explodeSfx(1.1);
     buzz([90, 40, 140]);
     ui.banner(t('knockedOut'), 'hot');
   },
   land: () => {
-    audio.hitSfx();
+    audio.landSfx();
     buzz(30);
   },
   itemGot: () => {
     audio.pickupSfx();
     buzz(12);
   },
-  itemUsed: () => {
-    audio.fireSfx();
+  itemUsed: (id) => {
+    audio.fireSfx(id);
     buzz(22);
   },
   itemHit: (id) => {
-    audio.hitSfx();
+    audio.hitSfx(id);
     buzz([60, 30, 90]);
     ui.banner(t(id === 'missile' ? 'hitMissile' : id === 'mine' ? 'hitMine' : 'hitPulse'), 'hot');
   },
   itemScored: (id) => {
-    audio.boostSfx();
+    audio.hitSfx(id);
     ui.banner(t(id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
   },
   route: (onSide, fk) => {
     ui.banner(t(onSide ? fk.sideKey : fk.mainKey), onSide ? 'gold' : undefined);
   },
   fell: () => {
-    audio.hitSfx();
+    audio.impactSfx(0.8);
     ui.banner(t('fellOff'), 'hot');
   },
   respawn: () => {
@@ -501,7 +502,7 @@ game.events = {
     buzz([14, 30, 28]);
   },
   bump: () => {
-    audio.hitSfx();
+    audio.impactSfx(0.6);
     buzz(22);
   },
   finish: (total, laps, place) => void (challenge ? onChallengeFinish(challenge, total) : onFinish(total, laps, place)),
@@ -640,3 +641,29 @@ else showMenu();
 
 // Felsökning/test (påverkar inte spelet)
 (window as unknown as { __fz: unknown }).__fz = { game, input, music, audio, SHIPS, trackDef };
+
+// förhandsversion: ljudpanel för att provlyssna effekterna
+if (PREVIEW_SFX) {
+  const btn = document.createElement('button');
+  btn.textContent = '🔊 Ljud';
+  btn.style.cssText = 'position:fixed;left:max(10px,env(safe-area-inset-left));bottom:10px;z-index:9999;font:600 13px system-ui;padding:8px 12px;border-radius:10px;border:1px solid #3ff;background:#0a1220cc;color:#bff;';
+  const panel = document.createElement('div');
+  panel.style.cssText = 'position:fixed;left:max(10px,env(safe-area-inset-left));bottom:52px;z-index:9999;display:none;grid-template-columns:repeat(3,auto);gap:6px;padding:10px;border-radius:12px;background:#0a1220ee;border:1px solid #3ff4;';
+  const list: [string, () => void][] = [
+    ['Missil skjuts', () => audio.fireSfx('missile')], ['Missilträff', () => audio.hitSfx('missile')], ['Puls skjuts', () => audio.fireSfx('pulse')],
+    ['Pulsträff', () => audio.hitSfx('pulse')], ['Mina släpps', () => audio.fireSfx('mine')], ['Minträff', () => audio.hitSfx('mine')],
+    ['Sköld', () => audio.fireSfx('shield')], ['Väggkrock', () => audio.impactSfx(1)], ['Knuff', () => audio.impactSfx(0.6)],
+    ['Landning', () => audio.landSfx()], ['Utslagen', () => audio.explodeSfx(1.1)], ['Boost', () => audio.boostSfx()],
+    ['Plock', () => audio.pickupSfx()], ['Nedräkn.', () => audio.beep(false)], ['Start', () => audio.beep(true)],
+    ['Varv', () => audio.lapSfx()], ['Mål', () => audio.finishSfx()], ['Rekord', () => audio.recordSfx()],
+  ];
+  for (const [label, fn] of list) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.style.cssText = 'font:500 12px system-ui;padding:8px 6px;border-radius:8px;border:1px solid #3ff6;background:#102030;color:#dff;';
+    b.onclick = (e) => { e.stopPropagation(); audio.unlock(); fn(); };
+    panel.appendChild(b);
+  }
+  btn.onclick = (e) => { e.stopPropagation(); audio.unlock(); panel.style.display = panel.style.display === 'grid' ? 'none' : 'grid'; };
+  document.body.append(panel, btn);
+}

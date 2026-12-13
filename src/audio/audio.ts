@@ -187,46 +187,6 @@ export class AudioEngine {
   }
 
   // ---- effekter ----
-  private tone(freq: number, dur: number, type: OscillatorType, vol: number, when = 0, slideTo?: number): void {
-    const c = this.ctx;
-    if (!c) return;
-    const t = c.currentTime + when;
-    const o = c.createOscillator();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g);
-    g.connect(this.sfxBus);
-    o.start(t);
-    o.stop(t + dur + 0.05);
-  }
-
-  private noise(dur: number, f0: number, f1: number, vol: number, q = 1): void {
-    const c = this.ctx;
-    if (!c) return;
-    const t = c.currentTime;
-    const s = c.createBufferSource();
-    s.buffer = this.noiseBuf;
-    const bp = c.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = q;
-    bp.frequency.setValueAtTime(f0, t);
-    bp.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.2);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(bp);
-    bp.connect(g);
-    g.connect(this.sfxBus);
-    s.start(t);
-    s.stop(t + dur + 0.05);
-  }
-
   // ---- regn & åska ----
   private rainWash: { g: GainNode; lfoG: GainNode } | null = null;
   private lastDrop = 0;
@@ -321,32 +281,239 @@ export class AudioEngine {
     s.stop(t + 4.2);
   }
 
+  // ---- modern effektkedja: kompressor + kort rumsklang + lätt dist ----
+  private fx: { in: GainNode; verb: GainNode; grit: GainNode } | null = null;
+  private chain(): { in: GainNode; verb: GainNode; grit: GainNode } | null {
+    const c = this.ctx;
+    if (!c) return null;
+    if (this.fx) return this.fx;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 8;
+    comp.ratio.value = 5;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.12;
+    comp.connect(this.sfxBus);
+    const inp = c.createGain();
+    inp.connect(comp);
+    // syntetisk impuls: kort, mörk, metallisk hall
+    const len = Math.floor(c.sampleRate * 0.9);
+    const ir = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const k = i / len;
+        lp += ((Math.random() * 2 - 1) - lp) * (0.55 - k * 0.4);
+        d[i] = lp * Math.pow(1 - k, 2.6);
+      }
+    }
+    const conv = c.createConvolver();
+    conv.buffer = ir;
+    const verb = c.createGain();
+    verb.gain.value = 0.32;
+    verb.connect(conv);
+    conv.connect(comp);
+    const shaper = c.createWaveShaper();
+    const n = 1024, curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * 3.2) / Math.tanh(3.2);
+    }
+    shaper.curve = curve;
+    shaper.oversample = '2x';
+    const grit = c.createGain();
+    grit.connect(shaper);
+    shaper.connect(inp);
+    shaper.connect(verb);
+    this.fx = { in: inp, verb, grit };
+    return this.fx;
+  }
+
+  private env(g: GainNode, t: number, vol: number, att: number, dur: number): void {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + Math.max(0.001, att));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  }
+  private route(g: GainNode, wet: number, grit = false): void {
+    const f = this.fx!;
+    g.connect(grit ? f.grit : f.in);
+    if (wet > 0 && !grit) {
+      const w = this.ctx!.createGain();
+      w.gain.value = wet;
+      g.connect(w);
+      w.connect(f.verb);
+    }
+  }
+  /** oscillator med tonhöjdsfall och valfritt lågpass */
+  private osc(o: {
+    f: number; f1?: number; dur: number; vol: number; type?: OscillatorType; when?: number; att?: number;
+    drop?: number; lp?: number; lp1?: number; wet?: number; grit?: boolean; detune?: number;
+  }): void {
+    const c = this.ctx;
+    if (!c || !this.chain()) return;
+    const t = c.currentTime + (o.when ?? 0);
+    const s = c.createOscillator();
+    s.type = o.type ?? 'sine';
+    if (o.detune) s.detune.value = o.detune;
+    s.frequency.setValueAtTime(o.f, t);
+    if (o.f1) s.frequency.exponentialRampToValueAtTime(o.f1, t + (o.drop ?? o.dur));
+    const g = c.createGain();
+    this.env(g, t, o.vol, o.att ?? 0.003, o.dur);
+    let node: AudioNode = s;
+    if (o.lp) {
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.Q.value = 0.8;
+      f.frequency.setValueAtTime(o.lp, t);
+      if (o.lp1) f.frequency.exponentialRampToValueAtTime(o.lp1, t + o.dur);
+      node.connect(f);
+      node = f;
+    }
+    node.connect(g);
+    this.route(g, o.wet ?? 0.2, o.grit);
+    s.start(t);
+    s.stop(t + o.dur + 0.05);
+  }
+  /** filtrerat brus */
+  private nz(o: {
+    dur: number; vol: number; f: number; f1?: number; type?: BiquadFilterType; q?: number; when?: number; att?: number;
+    wet?: number; grit?: boolean; rate?: number;
+  }): void {
+    const c = this.ctx;
+    if (!c || !this.chain()) return;
+    const t = c.currentTime + (o.when ?? 0);
+    const s = c.createBufferSource();
+    s.buffer = this.noiseBuf;
+    s.playbackRate.value = o.rate ?? 1;
+    const f = c.createBiquadFilter();
+    f.type = o.type ?? 'bandpass';
+    f.Q.value = o.q ?? 0.9;
+    f.frequency.setValueAtTime(o.f, t);
+    if (o.f1) f.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur);
+    const g = c.createGain();
+    this.env(g, t, o.vol, o.att ?? 0.002, o.dur);
+    s.connect(f);
+    f.connect(g);
+    this.route(g, o.wet ?? 0.25, o.grit);
+    s.start(t, Math.random() * 1.5);
+    s.stop(t + o.dur + 0.05);
+  }
+  /** FM-ton: elektriska/metalliska klanger */
+  private fm(o: { f: number; f1?: number; ratio: number; index: number; dur: number; vol: number; when?: number; wet?: number; att?: number }): void {
+    const c = this.ctx;
+    if (!c || !this.chain()) return;
+    const t = c.currentTime + (o.when ?? 0);
+    const car = c.createOscillator();
+    const mod = c.createOscillator();
+    const mg = c.createGain();
+    car.frequency.setValueAtTime(o.f, t);
+    mod.frequency.setValueAtTime(o.f * o.ratio, t);
+    if (o.f1) {
+      car.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur);
+      mod.frequency.exponentialRampToValueAtTime(o.f1 * o.ratio, t + o.dur);
+    }
+    mg.gain.setValueAtTime(o.f * o.index, t);
+    mg.gain.exponentialRampToValueAtTime(o.f * o.index * 0.05 + 1, t + o.dur);
+    mod.connect(mg);
+    mg.connect(car.frequency);
+    const g = c.createGain();
+    this.env(g, t, o.vol, o.att ?? 0.002, o.dur);
+    car.connect(g);
+    this.route(g, o.wet ?? 0.3);
+    car.start(t);
+    mod.start(t);
+    car.stop(t + o.dur + 0.05);
+    mod.stop(t + o.dur + 0.05);
+  }
+  /** kort slag i bröstet: sinus med snabbt tonhöjdsfall */
+  private kick(f0: number, f1: number, dur: number, vol: number, when = 0): void {
+    this.osc({ f: f0, f1, drop: dur * 0.45, dur, vol, when, att: 0.001, wet: 0.05 });
+  }
+
   boostSfx(): void {
-    this.noise(1.1, 300, 5200, 0.35, 0.9);
-    this.tone(180, 0.7, 'sawtooth', 0.08, 0, 700);
+    // turbinsug: brus som sveper upp + tjock, filtrerad dubbelsåg
+    this.nz({ dur: 0.9, vol: 0.32, f: 500, f1: 6500, q: 1.4, att: 0.08, wet: 0.35 });
+    this.nz({ dur: 0.35, vol: 0.18, f: 9000, type: 'highpass', att: 0.01, wet: 0.2 });
+    for (const d of [-14, 14]) this.osc({ f: 110, f1: 330, dur: 0.75, vol: 0.09, type: 'sawtooth', detune: d, lp: 500, lp1: 3800, att: 0.05, wet: 0.3 });
+    this.kick(140, 50, 0.18, 0.35);
   }
   beep(final = false): void {
-    this.tone(final ? 880 : 440, final ? 0.5 : 0.18, 'square', 0.12);
+    // mjuk, glasig nedräkningston
+    const f = final ? 1046.5 : 523.25;
+    this.fm({ f, ratio: 2, index: 0.9, dur: final ? 0.9 : 0.35, vol: 0.16, wet: 0.45, att: 0.004 });
+    this.osc({ f: f / 2, dur: final ? 0.7 : 0.25, vol: 0.08, type: 'triangle', wet: 0.3 });
+    if (final) this.osc({ f: f * 1.5, dur: 0.8, vol: 0.06, wet: 0.5, when: 0.02 });
   }
   lapSfx(): void {
-    [660, 880].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.16, i * 0.09));
+    [783.99, 1174.66].forEach((f, i) => this.fm({ f, ratio: 3.01, index: 0.6, dur: 0.5, vol: 0.12, when: i * 0.08, wet: 0.5 }));
   }
   finishSfx(): void {
-    [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.35, 'triangle', 0.16, i * 0.11));
-    this.tone(262, 1.1, 'sawtooth', 0.06, 0.3);
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.fm({ f, ratio: 2, index: 0.7, dur: 0.9, vol: 0.11, when: i * 0.1, wet: 0.55 }));
+    for (const d of [-10, 10]) this.osc({ f: 130.8, dur: 1.6, vol: 0.06, type: 'sawtooth', detune: d, lp: 600, lp1: 2400, att: 0.3, when: 0.3, wet: 0.5 });
   }
   recordSfx(): void {
-    [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => this.tone(f, 0.22, 'square', 0.09, i * 0.09));
+    [783.99, 987.77, 1174.66, 1567.98].forEach((f, i) => this.fm({ f, ratio: 3.01, index: 0.8, dur: 0.7, vol: 0.1, when: i * 0.09, wet: 0.55 }));
+    this.nz({ dur: 1.2, vol: 0.06, f: 7000, type: 'highpass', att: 0.3, when: 0.2, wet: 0.6 });
   }
   pickupSfx(): void {
-    [880, 1320].forEach((f, i) => this.tone(f, 0.12, 'square', 0.1, i * 0.07));
+    // laddning: kort digitalt "lås" + glittrig klang
+    this.fm({ f: 1318.5, ratio: 1.5, index: 1.2, dur: 0.22, vol: 0.1, wet: 0.35 });
+    this.fm({ f: 1975.5, ratio: 1.5, index: 0.8, dur: 0.35, vol: 0.08, when: 0.06, wet: 0.45 });
+    this.nz({ dur: 0.08, vol: 0.08, f: 6000, type: 'highpass', wet: 0.2 });
   }
-  fireSfx(): void {
-    this.noise(0.4, 2400, 300, 0.3, 1.2);
-    this.tone(500, 0.25, 'sawtooth', 0.07, 0, 150);
+  fireSfx(item?: string): void {
+    if (item === 'pulse') {
+      // elektrisk urladdning: knäpp + fallande FM-zap + tryck
+      this.nz({ dur: 0.04, vol: 0.4, f: 5000, type: 'highpass', wet: 0.1 });
+      this.fm({ f: 1600, f1: 140, ratio: 1.41, index: 6, dur: 0.28, vol: 0.18, wet: 0.35 });
+      this.nz({ dur: 0.3, vol: 0.2, f: 3200, f1: 800, q: 2.5, wet: 0.35 });
+      this.kick(160, 45, 0.16, 0.45);
+    } else if (item === 'mine') {
+      // metalliskt klonk när minan släpps
+      [412, 1093, 1817, 2911].forEach((f, i) => this.osc({ f, dur: 0.35 - i * 0.05, vol: 0.08 - i * 0.012, wet: 0.35 }));
+      this.nz({ dur: 0.06, vol: 0.25, f: 2500, q: 1.5, wet: 0.2 });
+      this.kick(110, 50, 0.14, 0.35);
+    } else if (item === 'shield') {
+      // sköld: stigande skimmer
+      for (const d of [-12, 0, 12]) this.osc({ f: 220, f1: 440, dur: 0.7, vol: 0.06, type: 'sawtooth', detune: d, lp: 400, lp1: 5000, att: 0.06, wet: 0.5 });
+      this.fm({ f: 880, f1: 1760, ratio: 2.01, index: 1.5, dur: 0.6, vol: 0.06, att: 0.05, wet: 0.6 });
+    } else {
+      // missil: tändknall + raketsug som drar iväg
+      this.nz({ dur: 0.05, vol: 0.45, f: 3000, type: 'highpass', wet: 0.1 });
+      this.kick(150, 42, 0.2, 0.6);
+      this.nz({ dur: 0.75, vol: 0.32, f: 2400, f1: 500, type: 'lowpass', q: 0.7, att: 0.02, wet: 0.35, grit: true });
+      this.nz({ dur: 0.6, vol: 0.14, f: 5000, f1: 1500, q: 1.2, att: 0.04, wet: 0.4 });
+    }
   }
-  hitSfx(): void {
-    this.noise(0.28, 900, 120, 0.5, 0.6);
-    this.tone(90, 0.25, 'sine', 0.3, 0, 40);
+  /** explosion: knäck + djupt slag + mullrande, lätt distat brus + hall */
+  explodeSfx(size = 1): void {
+    this.nz({ dur: 0.05, vol: 0.55 * size, f: 2200, type: 'highpass', wet: 0.15 });
+    this.kick(120, 34, 0.32, 0.85 * size);
+    this.nz({ dur: 0.9, vol: 0.5 * size, f: 1600, f1: 120, type: 'lowpass', q: 0.6, att: 0.004, wet: 0.45, grit: true, rate: 0.6 });
+    this.nz({ dur: 0.5, vol: 0.18 * size, f: 4000, f1: 900, q: 0.8, wet: 0.4, when: 0.02 });
+  }
+  /** pulsträff: elektrisk stöt med sprakande svans */
+  shockSfx(): void {
+    this.nz({ dur: 0.035, vol: 0.5, f: 4500, type: 'highpass', wet: 0.1 });
+    this.kick(130, 40, 0.22, 0.6);
+    for (let i = 0; i < 6; i++) this.nz({ dur: 0.05, vol: 0.22 - i * 0.025, f: 2500 + Math.random() * 3500, q: 4, when: 0.03 + i * 0.045 + Math.random() * 0.02, wet: 0.3 });
+    this.fm({ f: 900, f1: 120, ratio: 2.76, index: 8, dur: 0.4, vol: 0.12, wet: 0.4 });
+  }
+  /** vägg/krock: metallsmäll, inga tonhöjdssvep */
+  impactSfx(hard = 1): void {
+    this.nz({ dur: 0.03, vol: 0.4 * hard, f: 3000, type: 'highpass', wet: 0.08 });
+    this.kick(95, 40, 0.12, 0.55 * hard);
+    this.nz({ dur: 0.18, vol: 0.28 * hard, f: 1400, f1: 600, q: 1.8, wet: 0.3, grit: true });
+    [517, 1340, 2210].forEach((f, i) => this.osc({ f, dur: 0.18 - i * 0.03, vol: (0.05 - i * 0.012) * hard, wet: 0.35 }));
+  }
+  /** landning: dovt, kort tryck */
+  landSfx(): void {
+    this.kick(80, 38, 0.12, 0.45);
+    this.nz({ dur: 0.12, vol: 0.18, f: 700, f1: 200, type: 'lowpass', wet: 0.1 });
+  }
+  hitSfx(item?: string): void {
+    if (item === 'pulse') this.shockSfx();
+    else this.explodeSfx(item === 'mine' ? 0.9 : 1);
   }
 }

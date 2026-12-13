@@ -196,7 +196,7 @@ export class Game {
       sc.normalBias = 0.06;
       this.scene.add(this.sunLight.target);
       (window as unknown as { __g: unknown }).__g = this;
-      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech()]).then(([s, r, c, e, mk]) => {
+      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech()]).then(([s, r, c, e, mk]) => {
         this.pvMech = mk;
         this.pvEmber = e;
         this.pvSky = s;

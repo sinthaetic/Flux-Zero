@@ -585,13 +585,25 @@ export class World {
       if (!assign.has(key)) assign.set(key, []);
       assign.get(key)!.push(m4);
     }
+    // uppdelat i rutor om 700 m så att klippor utanför bild inte ritas
+    const CELL = 700;
+    const pos = new THREE.Vector3();
     for (const [key, mats] of assign) {
-      for (const src of rocks.get(key)!) {
-        const im = new THREE.InstancedMesh(src.geometry, src.material, mats.length);
-        mats.forEach((m4, i) => im.setMatrixAt(i, m4));
-        im.frustumCulled = false;
-        im.receiveShadow = true;
-        this.group.add(im);
+      const cells = new Map<string, THREE.Matrix4[]>();
+      for (const m4 of mats) {
+        pos.setFromMatrixPosition(m4);
+        const ck = `${Math.floor(pos.x / CELL)},${Math.floor(pos.z / CELL)}`;
+        if (!cells.has(ck)) cells.set(ck, []);
+        cells.get(ck)!.push(m4);
+      }
+      for (const list of cells.values()) {
+        for (const src of rocks.get(key)!) {
+          const im = new THREE.InstancedMesh(src.geometry, src.material, list.length);
+          list.forEach((m4, i) => im.setMatrixAt(i, m4));
+          im.computeBoundingSphere();
+          im.receiveShadow = true;
+          this.group.add(im);
+        }
       }
     }
   }
