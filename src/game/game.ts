@@ -19,7 +19,7 @@ import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, facadeMaterial, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -270,6 +270,7 @@ export class Game {
       this.pvFacade ??= facadeMaterial();
       this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
       this.pvFacade.roughness = th === 'ice' ? 0.22 : 0.34;
+      facadeSnow.value = th === 'ice' ? 1 : 0;
       this.pvFacade.envMap = this.env ?? null;
       if (th === 'mecha' && this.pvMech) this.world.previewMecha(this.pvMech, this.env ?? null);
       this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');

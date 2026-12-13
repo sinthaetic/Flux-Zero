@@ -192,6 +192,28 @@ export class CityLife {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    if (theme === 'water') {
+      // under ytan: uppstigande bubbelpelare i stället för lyktor (samma shader, rörelse uppåt)
+      const bs: number[] = [], bd: number[] = [], bp: number[] = [], bc: number[] = [];
+      const cols = quality === 'high' ? 70 : 40;
+      for (let k = 0; k < cols; k++) {
+        const sp = spots[Math.floor(r() * spots.length)];
+        const a = r() * Math.PI * 2, dd = 30 + r() * 160;
+        const x = sp.tx + Math.cos(a) * dd, z = sp.tz + Math.sin(a) * dd;
+        const len = 260 + r() * 160;
+        for (let q = 0; q < 26; q++) {
+          bs.push(x + (r() - 0.5) * 4, sp.ty - 220, z + (r() - 0.5) * 4);
+          bd.push((r() - 0.5) * 0.05, 1, (r() - 0.5) * 0.05);
+          bp.push(r() * len, 6 + r() * 8, len);
+          const w = 0.5 + r() * 0.4;
+          bc.push(w * 0.7, w, w);
+        }
+      }
+      tg.setAttribute('position', new THREE.Float32BufferAttribute(bs, 3));
+      tg.setAttribute('dir', new THREE.Float32BufferAttribute(bd, 3));
+      tg.setAttribute('prm', new THREE.Float32BufferAttribute(bp, 3));
+      tg.setAttribute('color', new THREE.Float32BufferAttribute(bc, 3));
+    }
     const traffic = new THREE.Points(tg, this.trafficMat);
     traffic.frustumCulled = false;
     this.group.add(traffic);

@@ -117,9 +117,11 @@ export function loadPreviewCity(): Promise<PreviewCity | null> {
 }
 
 /** Mörk glas/metallfasad där fönstren ritas utifrån världskoordinater (rätt skala oavsett byggnadens storlek). */
+export const facadeSnow = { value: 0 };
 export function facadeMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0x151a26, metalness: 0.6, roughness: 0.34, envMapIntensity: 0.9 });
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.pvSnow = facadeSnow;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -138,12 +140,17 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
         varying vec3 vPvPos;
         varying vec3 vPvN;
         varying float vPvId;
+        uniform float pvSnow;
         float pvHash(vec2 p) {
           vec3 p3 = fract(vec3(mod(p.xyx, 4096.0)) * 0.1031);
           p3 += dot(p3, p3.yzx + 33.33);
           return fract((p3.x + p3.y) * p3.z);
         }`)
-      .replace('#include <color_fragment>', '')
+      .replace('#include <color_fragment>', `
+        float pvSnowK = pvSnow * smoothstep(0.5, 0.75, normalize(vPvN).y);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.88, 0.96), pvSnowK);`)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n        metalnessFactor = mix(metalnessFactor, 0.0, pvSnowK);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.75, pvSnowK);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           vec3 pn = normalize(vPvN);
