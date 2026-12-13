@@ -12,7 +12,7 @@ const SFX_FILE: Partial<Record<SfxSlot, string>> = {
   missileHit: 'explosionCrunch_000',
   shield: 'teleport_02',
 };
-const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.26, boostPad: 0.24, wall: 0.32, pulseFire: 0.35, pulseHit: 0.38, missileFire: 0.35, missileHit: 0.42, mineHit: 0.5, shield: 0.35 };
+const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.2, boostPad: 0.18, wall: 0.32, pulseFire: 0.35, pulseHit: 0.38, missileFire: 0.35, missileHit: 0.42, mineHit: 0.5, shield: 0.35 };
 
 /** Genererat ljud (motor + effekter) via Web Audio. Startar först efter unlock() från ett tryck. */
 /** Motorkaraktär per skepp: lätta svävare vinande och luftiga, tunga skepp mullrande och dova. */
@@ -116,7 +116,8 @@ export class AudioEngine {
     const pad = slot === 'boostPad';
     const t = c.currentTime;
     const r = () => 0.92 + Math.random() * 0.16;
-    const dur = b.duration;
+    // kort: bara uppsvepet, inte ett långt sus
+    const dur = Math.min(b.duration, pad ? 0.55 : 0.75);
     const s = c.createBufferSource();
     s.buffer = b;
     const r0 = (pad ? 0.95 : 0.82) * r();
@@ -286,10 +287,15 @@ export class AudioEngine {
     e.g.gain.setTargetAtTime(vol, t, rise ? 0.05 : 0.12);
     e.subG.gain.setTargetAtTime(p.sub * 1.4 * (0.7 + load * 0.4), t, 0.1);
     e.whG.gain.setTargetAtTime(p.whine * (0.15 + Math.min(1.2, speed) * 0.5 + boost * 0.4) * 0.6 * (0.35 + load * 0.75), t, 0.1);
-    e.windF.frequency.setTargetAtTime((450 + speed * 1500) * p.windF, t, 0.12);
-    e.wind.gain.setTargetAtTime((Math.min(1.2, speed) * 0.022 + boost * 0.04) * p.wind, t, 0.12);
+    // fartvind: mörkare och svagare än förut, med långsamma byar så det inte blir ett jämnt hårtorksbrus
+    this.gust += (Math.random() - 0.5) * 0.08 - (this.gust - 1) * 0.02;
+    this.gust = Math.max(0.55, Math.min(1.45, this.gust));
+    const gust = this.gust * (1 + 0.15 * Math.sin(t * 0.7) + 0.1 * Math.sin(t * 1.9));
+    e.windF.frequency.setTargetAtTime((260 + speed * 650 + boost * 250) * p.windF * (0.75 + gust * 0.3), t, 0.25);
+    e.wind.gain.setTargetAtTime((Math.min(1.2, speed) * 0.011 + boost * 0.008) * p.wind * gust, t, 0.25);
   }
   private lastThr = 0.7;
+  private gust = 1;
 
   stopEngine(): void {
     this.killEngine(false);
