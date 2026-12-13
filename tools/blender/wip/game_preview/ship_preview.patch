@@ -611,10 +611,10 @@ index 1656668..e1dd6af 100644
      // skak
 diff --git a/src/game/citylife.ts b/src/game/citylife.ts
 new file mode 100644
-index 0000000..7088c66
+index 0000000..5b9f5b3
 --- /dev/null
 +++ b/src/game/citylife.ts
-@@ -0,0 +1,450 @@
+@@ -0,0 +1,488 @@
 +import * as THREE from 'three';
 +
 +/** Förhandsversion: liv i Neonstaden – flygande trafik, dis mellan husen och holografiska skyltar. */
@@ -875,7 +875,7 @@ index 0000000..7088c66
 +  private holoTime = { value: 0 };
 +  private holos: THREE.Mesh[] = [];
 +
-+  constructor(spots: CitySpot[], quality: 'high' | 'low', theme = 'night') {
++  constructor(spots: CitySpot[], quality: 'high' | 'low', theme = 'night', egg?: THREE.Vector3) {
 +    const r = rng(2026);
 +    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, ty = 0;
 +    for (const s of spots) {
@@ -1028,7 +1028,9 @@ index 0000000..7088c66
 +    for (const { s } of cand) {
 +      if (n >= maxHolo) break;
 +      if (r() < (tokyo ? 0.1 : 0.35)) continue;
-+      const i = Math.floor(r() * SIGNS.length);
++      // techskyltarna (påskägget) placeras bara på ett ställe, se nedan
++      const pool = SIGNS.map((_, k) => k).filter((k) => !SIGNS[k].tech);
++      const i = pool[Math.floor(r() * pool.length)];
 +      const sg = SIGNS[i];
 +      // ansiktet som vetter mest mot banan
 +      const vx = s.tx - s.x, vz = s.tz - s.z;
@@ -1050,6 +1052,42 @@ index 0000000..7088c66
 +      this.holos.push(m);
 +      this.group.add(m);
 +      n++;
++    }
++    // påskägg (Kaiten Tokyo): de två techskyltarna sitter bara på husen närmast Techkvarterets bro
++    if (tokyo && egg) {
++      const used = new Set<CitySpot>();
++      SIGNS.forEach((sg, i) => {
++        if (!sg.tech) return;
++        let best: CitySpot | null = null, bd = Infinity;
++        for (const s of spots) {
++          if (used.has(s) || s.base + s.h < egg.y + 20) continue;
++          if ([...used].some((u) => Math.hypot(u.x - s.x, u.z - s.z) < 60)) continue;
++          const d = Math.hypot(s.x - egg.x, s.z - egg.z) - Math.max(s.w, s.d) / 2;
++          if (d < 14 || d > 140) continue;
++          if (d < bd) { bd = d; best = s; }
++        }
++        if (!best) return;
++        used.add(best);
++        const s = best;
++        const vx = egg.x - s.x, vz = egg.z - s.z;
++        const ax = Math.abs(vx) / (s.w / 2) > Math.abs(vz) / (s.d / 2);
++        const nx = ax ? Math.sign(vx) : 0, nz = ax ? 0 : Math.sign(vz);
++        const face = ax ? s.d : s.w;
++        const half = ax ? s.w / 2 : s.d / 2;
++        const ww = Math.min(face * 0.7, sg.vertical ? 14 : 34);
++        const hh = ww * (sg.vertical ? 768 : 256) / (1024 / cols);
++        const geo = new THREE.PlaneGeometry(ww, hh);
++        const slot = SIGNS.filter((q, k) => k < i && q.vertical === sg.vertical).length;
++        const u0 = slot / cols, v0 = sg.vertical ? 0 : 0.75, vh = sg.vertical ? 0.75 : 0.25;
++        const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
++        for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / cols, v0 + uv.getY(k) * vh);
++        const m = new THREE.Mesh(geo, holoMat);
++        const y = egg.y + (sg.vertical ? 14 : 6);
++        m.position.set(s.x + nx * (half + 1.5), y, s.z + nz * (half + 1.5));
++        m.lookAt(m.position.x + nx, y, m.position.z + nz);
++        this.holos.push(m);
++        this.group.add(m);
++      });
 +    }
 +  }
 +
@@ -3409,7 +3447,7 @@ index bb59204..9d7aa07 100644
      // blixtens ljus: två-tre snabba blinkningar
      this.flash = Math.max(0, this.flash - dt * 3.2);
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 21e262f..a5b4248 100644
+index 21e262f..45df2b6 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -1,6 +1,8 @@
@@ -3437,7 +3475,7 @@ index 21e262f..a5b4248 100644
  
    readonly theme: Theme;
    private skyFollow: THREE.Object3D[] = [];
-@@ -541,6 +545,135 @@ export class World {
+@@ -541,6 +545,143 @@ export class World {
    private wallTex: Array<[THREE.CanvasTexture, THREE.CanvasTexture]> = [];
    private roadBase = { rough: 0.85, env: 0.5 };
    private skyBase = new THREE.Color(0xffffff);
@@ -3563,7 +3601,15 @@ index 21e262f..a5b4248 100644
 +      }
 +    }
 +    if (this.spireBody) this.spireBody.material = facade;
-+    this.cityLife = new CityLife(this.citySpots, quality, this.theme);
++    // påskägget i Techkvarteret: mitt på den sidoväg som heter så
++    const techFork = this.track.forks.find((f) => f.sideKey === 'routeTech');
++    let egg: THREE.Vector3 | undefined;
++    if (techFork) {
++      const fr = makeFrame();
++      techFork.track.frameAt(techFork.track.length / 2, fr);
++      egg = fr.pos.clone();
++    }
++    this.cityLife = new CityLife(this.citySpots, quality, this.theme, egg);
 +    this.group.add(this.cityLife.group);
 +  }
 +
@@ -3573,7 +3619,7 @@ index 21e262f..a5b4248 100644
  
    /** Blöt väg: blankare, mer reflektion och mörkare asfalt. */
    setWet(w: number): void {
-@@ -558,6 +691,608 @@ export class World {
+@@ -558,6 +699,608 @@ export class World {
      m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
    }
  
@@ -4182,7 +4228,7 @@ index 21e262f..a5b4248 100644
    /** Miljöreflektioner för vägen och barriärerna. */
    setEnv(tex: THREE.Texture): void {
      for (const m of this.pbr) {
-@@ -736,6 +1471,8 @@ export class World {
+@@ -736,6 +1479,8 @@ export class World {
            envMapIntensity: 0.9,
          });
          this.pbr.push(mat);
@@ -4191,7 +4237,7 @@ index 21e262f..a5b4248 100644
          const m = new THREE.Mesh(mergeGeometries(parts)!, mat);
          m.frustumCulled = false;
          g.add(m);
-@@ -773,6 +1510,7 @@ export class World {
+@@ -773,6 +1518,7 @@ export class World {
      }
      arches.frustumCulled = false;
      g.add(arches);
@@ -4199,7 +4245,7 @@ index 21e262f..a5b4248 100644
  
      // start/mål
      track.frameAt(0, f);
-@@ -780,6 +1518,7 @@ export class World {
+@@ -780,6 +1526,7 @@ export class World {
      gate.matrixAutoUpdate = false;
      gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
      g.add(gate);
@@ -4207,7 +4253,7 @@ index 21e262f..a5b4248 100644
      // varningsportar före vridna partier (tre vita bågar som tätnar)
      for (const r of track.rolls) {
        const start = r.s0 - (Math.abs(r.angle) >= Math.PI * 2 - 0.01 ? 0 : r.ease);
-@@ -789,6 +1528,7 @@ export class World {
+@@ -789,6 +1536,7 @@ export class World {
          wg.matrixAutoUpdate = false;
          wg.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
          g.add(wg);
@@ -4215,7 +4261,7 @@ index 21e262f..a5b4248 100644
        }
      }
      track.frameAt(0, f);
-@@ -814,6 +1554,7 @@ export class World {
+@@ -814,6 +1562,7 @@ export class World {
          beam.matrixAutoUpdate = false;
          beam.matrix.makeBasis(f.right, f.up, f.tan).setPosition(f.pos.clone().addScaledVector(f.right, sx * (HALF + 0.9)).addScaledVector(f.up, 23));
          g.add(beam);
@@ -4223,7 +4269,7 @@ index 21e262f..a5b4248 100644
        }
        const bannerTex = canvasTex(1024, 160, (c) => {
          c.fillStyle = '#05060f';
-@@ -834,6 +1575,7 @@ export class World {
+@@ -834,6 +1583,7 @@ export class World {
        bn.matrixAutoUpdate = false;
        bn.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos.clone().addScaledVector(f.up, 14.5));
        g.add(bn);
@@ -4231,7 +4277,7 @@ index 21e262f..a5b4248 100644
      }
  
      // brytpunkter: röda tavlor (3-2-1 streck) vid ytterkanten före skarpa kurvor
-@@ -937,6 +1679,7 @@ export class World {
+@@ -937,6 +1687,7 @@ export class World {
        polygonOffsetFactor: -3,
      });
      const padGeo = new THREE.PlaneGeometry(8, 16);
@@ -4239,7 +4285,7 @@ index 21e262f..a5b4248 100644
      // ljus väg (is): additiv gul syns inte mot vitt/blått, så lägg en mörk botten under plattan
      const padUnder = ic
        ? new THREE.MeshBasicMaterial({ color: 0x0a1426, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
-@@ -1383,8 +2126,11 @@ export class World {
+@@ -1383,8 +2134,11 @@ export class World {
        }
        if (blocked) continue;
        cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
@@ -4251,7 +4297,7 @@ index 21e262f..a5b4248 100644
      cols.forEach((m, i) => pillars.setMatrixAt(i, m));
      pillars.frustumCulled = false;
      g.add(pillars);
-@@ -1396,6 +2142,8 @@ export class World {
+@@ -1396,6 +2150,8 @@ export class World {
        sz.push(rd.pos[i * 3 + 2]);
      }
      const parts: THREE.BufferGeometry[] = [];
@@ -4260,7 +4306,7 @@ index 21e262f..a5b4248 100644
      const rock = pal.rock.map((c) => new THREE.Color(c));
      const green = new THREE.Color(pal.cap);
      const count = quality === 'high' ? 110 : 60;
-@@ -1417,6 +2165,7 @@ export class World {
+@@ -1417,6 +2173,7 @@ export class World {
        const h = 30 + r() * 150;
        const c = rock[Math.floor(r() * rock.length)];
        const baseY = seaY - 6;
@@ -4268,7 +4314,7 @@ index 21e262f..a5b4248 100644
        // deterministisk skakning av hörnen (samma position → samma förskjutning så ytan hänger ihop)
        const jit = (vx: number, vy: number, vz: number, k: number) => {
          const n = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + x * 0.013 + z * 0.017) * 43758.5453;
-@@ -1437,7 +2186,7 @@ export class World {
+@@ -1437,7 +2194,7 @@ export class World {
            }
          }
          g2.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -4277,7 +4323,7 @@ index 21e262f..a5b4248 100644
        };
        // klippkropp: avsmalnande, skrovlig, med mörkare bas och ljusare topp
        const body = new THREE.CylinderGeometry(rad * (0.55 + r() * 0.2), rad, h, 8, 3, true).toNonIndexed();
-@@ -1514,7 +2263,9 @@ export class World {
+@@ -1514,7 +2271,9 @@ export class World {
        foam.translate(x, seaY + 0.25, z);
        const fp = foam.getAttribute('position');
        for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
@@ -4287,7 +4333,7 @@ index 21e262f..a5b4248 100644
        placed++;
      }
      if (parts.length) {
-@@ -1523,6 +2274,13 @@ export class World {
+@@ -1523,6 +2282,13 @@ export class World {
        const rocks = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
        rocks.frustumCulled = false;
        g.add(rocks);
@@ -4301,7 +4347,7 @@ index 21e262f..a5b4248 100644
      }
  
      // sol, berg och moln fäst vid himlen (följer kameran)
-@@ -1546,6 +2304,7 @@ export class World {
+@@ -1546,6 +2312,7 @@ export class World {
      }
      const mt = new THREE.Mesh(mergeGeometries(hills)!, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
      mt.frustumCulled = false;
@@ -4309,7 +4355,7 @@ index 21e262f..a5b4248 100644
      this.skyFollow.push(mt);
      const cloudMat = new THREE.SpriteMaterial({ map: beaconTexture(), color: pal.cloud, opacity: 0.8, depthWrite: false, fog: false, transparent: true });
      for (let i = 0; i < 26; i++) {
-@@ -1762,6 +2521,7 @@ export class World {
+@@ -1762,6 +2529,7 @@ export class World {
          }
        }
        mech(m);
@@ -4317,7 +4363,7 @@ index 21e262f..a5b4248 100644
        return true;
      };
  
-@@ -1807,9 +2567,11 @@ export class World {
+@@ -1807,9 +2575,11 @@ export class World {
        const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.38, emissive: 0x39414f, emissiveIntensity: 1, envMapIntensity: 1.4 }));
        mesh.frustumCulled = false;
        g.add(mesh);
@@ -4329,7 +4375,7 @@ index 21e262f..a5b4248 100644
      }
      // kugghjul i mitten av varje loop (snurrar sakta)
      for (const lp of track.loops) {
-@@ -1887,6 +2649,7 @@ export class World {
+@@ -1887,6 +2657,7 @@ export class World {
      const body = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, H, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x07161a }));
      body.position.set(cx, bottom + H / 2, cz);
      g.add(body);
@@ -4337,7 +4383,7 @@ index 21e262f..a5b4248 100644
      const rAt = (y: number) => rBot + (rTop - rBot) * ((y - bottom) / H);
      const teal = new THREE.MeshBasicMaterial({ color: 0x2affd0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
      const amber = new THREE.MeshBasicMaterial({ color: 0xff7a1a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-@@ -1927,6 +2690,7 @@ export class World {
+@@ -1927,6 +2698,7 @@ export class World {
      const i1 = Math.ceil(s1 / track.ds);
      const pos: number[] = [];
      const col: number[] = [];
@@ -4345,7 +4391,7 @@ index 21e262f..a5b4248 100644
      const idx: number[] = [];
      const lp: number[][] = [[], []];
      const luv: number[] = [];
-@@ -1947,6 +2711,7 @@ export class World {
+@@ -1947,6 +2719,7 @@ export class World {
          const phi = (Math.PI * k) / K;
          tmp.copy(f.pos).addScaledVector(f.right, Math.cos(phi) * A).addScaledVector(f.up, Math.sin(phi) * B);
          pos.push(tmp.x, tmp.y, tmp.z);
@@ -4353,7 +4399,7 @@ index 21e262f..a5b4248 100644
          const c = c0.clone().lerp(c1, Math.sin(phi) * 0.8 + (((i >> 1) & 1) ? 0.08 : 0));
          if (wtn) {
            // glastunnel: lysande ribbor var 8:e tvärsnitt, rosa ribba var 32:a
-@@ -1979,11 +2744,13 @@ export class World {
+@@ -1979,11 +2752,13 @@ export class World {
      const shell = new THREE.BufferGeometry();
      shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
      shell.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -4367,7 +4413,7 @@ index 21e262f..a5b4248 100644
  
      // lysremsor (varje sida: två punkter per tvärsnitt, interleavad i lp[sd])
      const rows = i1 - i0 + 1;
-@@ -2033,6 +2800,7 @@ export class World {
+@@ -2033,6 +2808,7 @@ export class World {
        m.matrixAutoUpdate = false;
        m.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
        g.add(m);
@@ -4375,7 +4421,7 @@ index 21e262f..a5b4248 100644
      }
    }
  
-@@ -2085,6 +2853,7 @@ export class World {
+@@ -2085,6 +2861,7 @@ export class World {
        }
        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
        parts.push(geo);
@@ -4383,7 +4429,7 @@ index 21e262f..a5b4248 100644
        if (h > 330) beacons.push(x, base + h + 2, z);
        placed++;
      }
-@@ -2092,6 +2861,7 @@ export class World {
+@@ -2092,6 +2869,7 @@ export class World {
      parts.forEach((p) => p.dispose());
      const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ map: windowTexture(), vertexColors: true }));
      mesh.frustumCulled = false;
@@ -4391,7 +4437,7 @@ index 21e262f..a5b4248 100644
      this.beacons = new THREE.Points(
        new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(beacons, 3)),
        new THREE.PointsMaterial({ color: 0xff3b5c, size: 7, sizeAttenuation: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, map: beaconTexture() }),
-@@ -2133,6 +2903,8 @@ export class World {
+@@ -2133,6 +2911,8 @@ export class World {
      if (this.finishBeam) this.finishBeam.opacity = 0.4 + 0.25 * Math.sin(this.t * 3);
      if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
      for (const gr of this.gears) gr.o.rotation.z += dt * gr.w;
