@@ -258,7 +258,7 @@ export class CityLife {
   private holoTime = { value: 0 };
   private holos: THREE.Mesh[] = [];
 
-  constructor(spots: CitySpot[], quality: 'high' | 'low', theme = 'night') {
+  constructor(spots: CitySpot[], quality: 'high' | 'low', theme = 'night', egg?: THREE.Vector3) {
     const r = rng(2026);
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, ty = 0;
     for (const s of spots) {
@@ -411,7 +411,9 @@ export class CityLife {
     for (const { s } of cand) {
       if (n >= maxHolo) break;
       if (r() < (tokyo ? 0.1 : 0.35)) continue;
-      const i = Math.floor(r() * SIGNS.length);
+      // techskyltarna (påskägget) placeras bara på ett ställe, se nedan
+      const pool = SIGNS.map((_, k) => k).filter((k) => !SIGNS[k].tech);
+      const i = pool[Math.floor(r() * pool.length)];
       const sg = SIGNS[i];
       // ansiktet som vetter mest mot banan
       const vx = s.tx - s.x, vz = s.tz - s.z;
@@ -433,6 +435,42 @@ export class CityLife {
       this.holos.push(m);
       this.group.add(m);
       n++;
+    }
+    // påskägg (Kaiten Tokyo): de två techskyltarna sitter bara på husen närmast Techkvarterets bro
+    if (tokyo && egg) {
+      const used = new Set<CitySpot>();
+      SIGNS.forEach((sg, i) => {
+        if (!sg.tech) return;
+        let best: CitySpot | null = null, bd = Infinity;
+        for (const s of spots) {
+          if (used.has(s) || s.base + s.h < egg.y + 20) continue;
+          if ([...used].some((u) => Math.hypot(u.x - s.x, u.z - s.z) < 60)) continue;
+          const d = Math.hypot(s.x - egg.x, s.z - egg.z) - Math.max(s.w, s.d) / 2;
+          if (d < 14 || d > 140) continue;
+          if (d < bd) { bd = d; best = s; }
+        }
+        if (!best) return;
+        used.add(best);
+        const s = best;
+        const vx = egg.x - s.x, vz = egg.z - s.z;
+        const ax = Math.abs(vx) / (s.w / 2) > Math.abs(vz) / (s.d / 2);
+        const nx = ax ? Math.sign(vx) : 0, nz = ax ? 0 : Math.sign(vz);
+        const face = ax ? s.d : s.w;
+        const half = ax ? s.w / 2 : s.d / 2;
+        const ww = Math.min(face * 0.7, sg.vertical ? 14 : 34);
+        const hh = ww * (sg.vertical ? 768 : 256) / (1024 / cols);
+        const geo = new THREE.PlaneGeometry(ww, hh);
+        const slot = SIGNS.filter((q, k) => k < i && q.vertical === sg.vertical).length;
+        const u0 = slot / cols, v0 = sg.vertical ? 0 : 0.75, vh = sg.vertical ? 0.75 : 0.25;
+        const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+        for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / cols, v0 + uv.getY(k) * vh);
+        const m = new THREE.Mesh(geo, holoMat);
+        const y = egg.y + (sg.vertical ? 14 : 6);
+        m.position.set(s.x + nx * (half + 1.5), y, s.z + nz * (half + 1.5));
+        m.lookAt(m.position.x + nx, y, m.position.z + nz);
+        this.holos.push(m);
+        this.group.add(m);
+      });
     }
   }
 

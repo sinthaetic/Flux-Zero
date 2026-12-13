@@ -667,7 +667,15 @@ export class World {
       }
     }
     if (this.spireBody) this.spireBody.material = facade;
-    this.cityLife = new CityLife(this.citySpots, quality, this.theme);
+    // påskägget i Techkvarteret: mitt på den sidoväg som heter så
+    const techFork = this.track.forks.find((f) => f.sideKey === 'routeTech');
+    let egg: THREE.Vector3 | undefined;
+    if (techFork) {
+      const fr = makeFrame();
+      techFork.track.frameAt(techFork.track.length / 2, fr);
+      egg = fr.pos.clone();
+    }
+    this.cityLife = new CityLife(this.citySpots, quality, this.theme, egg);
     this.group.add(this.cityLife.group);
   }
 
