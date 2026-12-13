@@ -572,12 +572,49 @@ index 0f9f86a..4cefe2a 100644
    }
  
    private buildHolos(theme: Theme, n: number): void {
+diff --git a/src/game/camera.ts b/src/game/camera.ts
+index 1656668..e1dd6af 100644
+--- a/src/game/camera.ts
++++ b/src/game/camera.ts
+@@ -12,6 +12,10 @@ export class ChaseCam {
+   private look = new THREE.Vector3();
+   private tmp = new THREE.Vector3();
+   private rollSm = 0;
++  private fixD = new THREE.Vector3();
++  private fixA = new THREE.Vector3();
++  private fixB = new THREE.Vector3();
++  private fixC = new THREE.Vector3();
+   private back = 5;
+   private height = 3;
+   private lat = 0;
+@@ -153,7 +157,20 @@ export class ChaseCam {
+     }
+     const cam = this.camera;
+     cam.position.copy(this.pos);
+-    cam.up.copy(this.f.up).lerp(this.tmp.set(0, 1, 0), 0.25 + 0.75 * this.flightK).normalize();
++    const cm = track.camModeAt(ship.s);
++    // follow-zon: rulla helt med vägen; annars en fjärdedel mot världens uppåt (som förut)
++    cam.up.copy(this.f.up).lerp(this.tmp.set(0, 1, 0), 0.25 * (1 - cm.follow) + 0.75 * this.flightK).normalize();
++    if (cm.fixed > 0.001 && this.flightK < 0.5) {
++      // fast zon: vrid kamerans uppåt runt blickriktningen mot världens uppåt – vägen vänder sig, kameran inte
++      const d = this.fixD.subVectors(this.look, this.pos).normalize();
++      const a = this.fixA.copy(cam.up).addScaledVector(d, -cam.up.dot(d)).normalize();
++      const b = this.fixB.set(0, 1, 0).addScaledVector(d, -d.y);
++      if (b.lengthSq() > 1e-4) {
++        b.normalize();
++        const ang = Math.atan2(this.fixC.crossVectors(a, b).dot(d), a.dot(b));
++        cam.up.copy(a).applyAxisAngle(d, ang * cm.fixed);
++      }
++    }
+     cam.lookAt(this.look);
+ 
+     // skak
 diff --git a/src/game/citylife.ts b/src/game/citylife.ts
 new file mode 100644
-index 0000000..d9ebb72
+index 0000000..7304449
 --- /dev/null
 +++ b/src/game/citylife.ts
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,389 @@
 +import * as THREE from 'three';
 +
 +/** Förhandsversion: liv i Neonstaden – flygande trafik, dis mellan husen och holografiska skyltar. */
@@ -639,7 +676,72 @@ index 0000000..d9ebb72
 +}
 +
 +/** Påhittade skyltar (inga riktiga varumärken). */
-+const SIGNS: { text: string; sub: string; col: string; vertical: boolean }[] = [
++type Sign = { text: string; sub: string; col: string; vertical: boolean; cat?: 'face' | 'wave' | 'sleep' };
++/** Kaiten Tokyo: egna, påhittade skyltar – neonkatter och japansk text (stående skyltar läses uppifrån och ned). */
++const SIGNS_TOKYO: Sign[] = [
++  { text: 'ネコ', sub: 'NEKO CAFÉ · 24H', col: '#ff4fd8', vertical: false, cat: 'face' },
++  { text: 'カイテン', sub: 'KAITEN SUSHI', col: '#29e8ff', vertical: false, cat: 'wave' },
++  { text: '光', sub: 'HIKARI ARCADE', col: '#c6ff3a', vertical: false, cat: 'sleep' },
++  { text: 'ラーメン', sub: '麺', col: '#ffa22a', vertical: true },
++  { text: '夜の街', sub: '夜', col: '#9a6bff', vertical: true },
++  { text: 'ネオ東京', sub: '東', col: '#ff3a5a', vertical: true },
++];
++
++/** Söt neonkatt (egen design): rundat huvud, öron, ögon, ω-mun och morrhår. */
++function drawCat(g: CanvasRenderingContext2D, cx: number, cy: number, R: number, kind: 'face' | 'wave' | 'sleep'): void {
++  g.save();
++  g.lineWidth = Math.max(4, R * 0.09);
++  g.lineCap = g.lineJoin = 'round';
++  // huvud + öron i ett drag
++  g.beginPath();
++  g.moveTo(cx - R * 0.95, cy + R * 0.1);
++  g.quadraticCurveTo(cx - R, cy - R * 0.55, cx - R * 0.72, cy - R * 0.72);
++  g.lineTo(cx - R * 0.78, cy - R * 1.28);
++  g.lineTo(cx - R * 0.3, cy - R * 0.9);
++  g.quadraticCurveTo(cx, cy - R * 0.98, cx + R * 0.3, cy - R * 0.9);
++  g.lineTo(cx + R * 0.78, cy - R * 1.28);
++  g.lineTo(cx + R * 0.72, cy - R * 0.72);
++  g.quadraticCurveTo(cx + R, cy - R * 0.55, cx + R * 0.95, cy + R * 0.1);
++  g.quadraticCurveTo(cx + R * 0.9, cy + R * 0.85, cx, cy + R * 0.88);
++  g.quadraticCurveTo(cx - R * 0.9, cy + R * 0.85, cx - R * 0.95, cy + R * 0.1);
++  g.stroke();
++  // ögon
++  const ey = cy - R * 0.12, ex = R * 0.4;
++  if (kind === 'sleep') {
++    for (const sx of [-1, 1]) { g.beginPath(); g.arc(cx + sx * ex, ey - R * 0.05, R * 0.16, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); }
++  } else if (kind === 'wave') {
++    for (const sx of [-1, 1]) { g.beginPath(); g.arc(cx + sx * ex, ey + R * 0.08, R * 0.16, 1.15 * Math.PI, 1.85 * Math.PI); g.stroke(); }
++  } else {
++    for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(cx + sx * ex, ey, R * 0.11, R * 0.17, 0, 0, Math.PI * 2); g.fill(); }
++  }
++  // ω-mun och nos
++  g.beginPath();
++  g.arc(cx - R * 0.1, cy + R * 0.25, R * 0.1, 0, Math.PI);
++  g.arc(cx + R * 0.1, cy + R * 0.25, R * 0.1, 0, Math.PI);
++  g.stroke();
++  // morrhår
++  for (const sx of [-1, 1]) for (const k of [-1, 1]) {
++    g.beginPath();
++    g.moveTo(cx + sx * R * 0.55, cy + R * 0.2 + k * R * 0.08);
++    g.lineTo(cx + sx * R * 1.15, cy + R * 0.12 + k * R * 0.2);
++    g.stroke();
++  }
++  // vinkande tass / sovande z
++  if (kind === 'wave') {
++    g.beginPath();
++    g.arc(cx + R * 1.25, cy - R * 0.45, R * 0.22, 0, Math.PI * 2);
++    g.stroke();
++  }
++  if (kind === 'sleep') {
++    g.font = `900 ${Math.floor(R * 0.45)}px Arial, sans-serif`;
++    g.fillText('z', cx + R * 1.1, cy - R * 0.95);
++    g.font = `900 ${Math.floor(R * 0.3)}px Arial, sans-serif`;
++    g.fillText('z', cx + R * 1.4, cy - R * 1.3);
++  }
++  g.restore();
++}
++
++const SIGNS_DEFAULT: Sign[] = [
 +  { text: 'KUMO', sub: 'NUDLAR · 24H', col: '#ff2bd6', vertical: false },
 +  { text: 'NEXA', sub: 'SYNAPS-LÅN', col: '#19e6ff', vertical: false },
 +  { text: 'ZERO‑G', sub: 'GRAVBANA 7', col: '#b6ff2a', vertical: false },
@@ -649,7 +751,8 @@ index 0000000..d9ebb72
 +];
 +
 +/** Atlas 1024x1024: översta raden tre liggande skyltar (341x256), resten tre stående (341x768) med staplade bokstäver. */
-+function signAtlas(): THREE.Texture {
++function signAtlas(SIGNS: Sign[]): THREE.Texture {
++  const JP = `"Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", Meiryo, "WenQuanYi Zen Hei", sans-serif`;
 +  const c = document.createElement('canvas');
 +  c.width = c.height = 1024;
 +  const g = c.getContext('2d')!;
@@ -668,6 +771,17 @@ index 0000000..d9ebb72
 +      const x0 = land * cw, y0 = 0, w = cw, h = 256;
 +      land++;
 +      g.strokeRect(x0 + 10, y0 + 10, w - 20, h - 20);
++      if (s.cat) {
++        // katt till vänster, japansk text till höger
++        drawCat(g, x0 + w * 0.27, y0 + h * 0.5, h * 0.26, s.cat);
++        g.font = `900 ${Math.floor(h * (s.text.length > 2 ? 0.2 : 0.36))}px ${JP}`;
++        g.fillText(s.text, x0 + w * 0.68, y0 + h * 0.42, w * 0.55);
++        g.font = `700 ${Math.floor(h * 0.1)}px Rajdhani, Arial, sans-serif`;
++        g.fillStyle = '#ffffff';
++        g.fillText(s.sub, x0 + w * 0.68, y0 + h * 0.74, w * 0.55);
++        g.restore();
++        continue;
++      }
 +      g.font = `900 ${Math.floor(h * 0.36)}px Orbitron, Arial, sans-serif`;
 +      g.fillText(s.text, x0 + w / 2, y0 + h * 0.42, w - 40);
 +      g.font = `700 ${Math.floor(h * 0.14)}px Rajdhani, Arial, sans-serif`;
@@ -679,9 +793,9 @@ index 0000000..d9ebb72
 +      g.strokeRect(x0 + 40, y0 + 10, w - 80, h - 20);
 +      const letters = [...s.text];
 +      const step = (h - 120) / letters.length;
-+      g.font = `900 ${Math.floor(Math.min(step * 0.85, w * 0.6))}px Orbitron, Arial, sans-serif`;
++      g.font = `900 ${Math.floor(Math.min(step * 0.85, w * 0.6))}px ${/[^\x00-\x7f]/.test(s.text) ? JP : 'Orbitron, Arial, sans-serif'}`;
 +      letters.forEach((ch, k) => g.fillText(ch, x0 + w / 2, y0 + 40 + step * (k + 0.5)));
-+      g.font = `700 34px Rajdhani, Arial, sans-serif`;
++      g.font = `700 34px Rajdhani, ${JP}`;
 +      g.fillStyle = '#ffffff';
 +      g.fillText(s.sub.split(' ')[0], x0 + w / 2, y0 + h - 50, w - 90);
 +    }
@@ -826,9 +940,12 @@ index 0000000..d9ebb72
 +    }
 +
 +    // --- holografiska skyltar på fasader som vetter mot banan ---
-+    const atlas = signAtlas();
++    const tokyo = theme === 'tokyo';
++    const SIGNS = tokyo ? SIGNS_TOKYO : SIGNS_DEFAULT;
++    const atlas = signAtlas(SIGNS);
 +    const holoMat = new THREE.MeshBasicMaterial({ map: atlas, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
 +    holoMat.color.setScalar(1.6);
++    if (theme === 'tokyo') holoMat.color.setScalar(2.4);
 +    const ht2 = this.holoTime;
 +    holoMat.onBeforeCompile = (sh) => {
 +      sh.uniforms.pvTime = ht2;
@@ -845,11 +962,11 @@ index 0000000..d9ebb72
 +      .map((s) => ({ s, d: Math.hypot(s.x - s.tx, s.z - s.tz) }))
 +      .filter((e) => e.d < 260)
 +      .sort((a, b) => a.d - b.d);
-+    const maxHolo = quality === 'high' ? 34 : 18;
++    const maxHolo = (quality === 'high' ? 34 : 18) * (tokyo ? 2 : 1);
 +    let n = 0;
 +    for (const { s } of cand) {
 +      if (n >= maxHolo) break;
-+      if (r() < 0.35) continue;
++      if (r() < (tokyo ? 0.1 : 0.35)) continue;
 +      const i = Math.floor(r() * SIGNS.length);
 +      const sg = SIGNS[i];
 +      // ansiktet som vetter mest mot banan
@@ -858,7 +975,7 @@ index 0000000..d9ebb72
 +      const nx = ax ? Math.sign(vx) : 0, nz = ax ? 0 : Math.sign(vz);
 +      const face = ax ? s.d : s.w;
 +      const half = ax ? s.w / 2 : s.d / 2;
-+      const ww = Math.min(face * 0.8, sg.vertical ? 16 : 40);
++      const ww = Math.min(face * 0.85, (sg.vertical ? 16 : 40) * (tokyo ? 1.5 : 1));
 +      const hh = sg.vertical ? ww * 2.25 : ww * 0.75;
 +      const geo = new THREE.PlaneGeometry(ww, hh);
 +      const slot = SIGNS.filter((q, k) => k < i && q.vertical === sg.vertical).length;
@@ -887,8 +1004,20 @@ index 0000000..d9ebb72
 +    });
 +  }
 +}
+diff --git a/src/game/envmap.ts b/src/game/envmap.ts
+index 5eca4ec..675197e 100644
+--- a/src/game/envmap.ts
++++ b/src/game/envmap.ts
+@@ -13,6 +13,7 @@ interface EnvPal {
+ 
+ const PALS: Record<Theme, EnvPal> = {
+   night: { top: 0x070320, mid: 0x2a0c58, hor: 0xff2bd6, bot: 0x04020c, panels: [0x19e6ff, 0xff2bd6, 0xb6ff2a], sun: null, k: 5 },
++  tokyo: { top: 0x0a0322, mid: 0x3a0e5a, hor: 0xff3aa8, bot: 0x05020e, panels: [0xff4fd8, 0x29e8ff, 0xc6ff3a], sun: null, k: 5 },
+   cyber: { top: 0x02080e, mid: 0x0c3a44, hor: 0xff7a2a, bot: 0x03060a, panels: [0xff9a1f, 0x2affd0, 0xff2bd6], sun: null, k: 5 },
+   mecha: { top: 0x0a0c10, mid: 0x2a2f38, hor: 0xff6a1a, bot: 0x050506, panels: [0xffffff, 0xff6a1a, 0x7ad0ff], sun: null, k: 5 },
+   water: { top: 0x021428, mid: 0x06507a, hor: 0x2affd0, bot: 0x01060e, panels: [0x2affd0, 0xff2bd6, 0x19e6ff], sun: null, k: 5 },
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..3d6dfe1 100644
+index 411ad68..85beb28 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -8,7 +8,8 @@ const BARRIERS_ON = false;
@@ -995,10 +1124,11 @@ index 411ad68..3d6dfe1 100644
  
      this.scene.add(this.ship.group);
      this.scene.add(this.ship.underglow);
-@@ -197,6 +245,11 @@ export class Game {
+@@ -197,6 +245,12 @@ export class Game {
      this.sunLight.intensity = th.sunI;
      this.sunLight.position.set(...th.sunPos);
      this.post.setDay(!isNight(this.track.def.theme));
++    this.post.halo = PREVIEW && this.track.def.theme === 'tokyo' ? 1 : 0;
 +    this.base.fog.setHex(th.fog);
 +    this.base.near = th.near;
 +    this.base.far = th.far;
@@ -1007,7 +1137,7 @@ index 411ad68..3d6dfe1 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -211,14 +264,118 @@ export class Game {
+@@ -211,14 +265,118 @@ export class Game {
      this.world.setEnv(this.env);
      this.weather.begin(this.track.def.theme, true);
      if (this.ambient) this.scene.remove(this.ambient.group);
@@ -1027,10 +1157,10 @@ index 411ad68..3d6dfe1 100644
 +    if (PREVIEW) {
 +      const RC: Record<string, [number, number, number]> = {
 +        day: [0x19e6ff, 0xff2bd6, 0x2c2f38], dusk: [0xff3a6a, 0xffb020, 0x2a2328], water: [0x2affd0, 0xff2bd6, 0x10262c],
-+        ice: [0x19e6ff, 0xff5ae0, 0x5d6e82], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
++        ice: [0x19e6ff, 0xff5ae0, 0x5d6e82], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
 +      };
 +      const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
-+      this.world.previewRoad([rc[0], rc[1]], rc[2]);
++      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length);
 +      this.world.previewBarriers([rc[0], rc[1]]);
 +      this.world.previewGate(this.pvGate, rc[0]);
 +      this.world.previewArches(this.pvArch);
@@ -1127,7 +1257,7 @@ index 411ad68..3d6dfe1 100644
      this.items.events = {
        pickup: (s, id) => s === this.ship && this.events.itemGot?.(id),
        used: (s, id) => s === this.ship && this.events.itemUsed?.(id),
-@@ -253,6 +410,7 @@ export class Game {
+@@ -253,6 +411,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -1135,7 +1265,7 @@ index 411ad68..3d6dfe1 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -262,12 +420,13 @@ export class Game {
+@@ -262,12 +421,13 @@ export class Game {
    setQuality(q: Quality): void {
      this.quality = q;
      // Max flyt: lättare värld (färre byggnader och sökljus) – byggs om direkt i menyn, annars vid nästa banbyte
@@ -1150,7 +1280,7 @@ index 411ad68..3d6dfe1 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -275,8 +434,41 @@ export class Game {
+@@ -275,8 +435,41 @@ export class Game {
      this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
      // TV: börja på ca 480p och höj bara om det finns marginal (hellre mjukt än hackigt)
      if (isTV) this.pixelRatio = Math.min(this.pixelRatioCap, 480 / Math.max(360, window.innerHeight));
@@ -1192,7 +1322,7 @@ index 411ad68..3d6dfe1 100644
  
    resize(): void {
      const w = window.innerWidth;
-@@ -285,6 +477,7 @@ export class Game {
+@@ -285,6 +478,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -1200,7 +1330,7 @@ index 411ad68..3d6dfe1 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -311,11 +504,16 @@ export class Game {
+@@ -311,11 +505,16 @@ export class Game {
      }
      this.cam.camera.clearViewOffset();
      this.ship.group.scale.setScalar(1);
@@ -1218,7 +1348,7 @@ index 411ad68..3d6dfe1 100644
    }
  
    /** Liten "pop" när ett skepp byts i showcase. */
-@@ -325,9 +523,40 @@ export class Game {
+@@ -325,9 +524,42 @@ export class Game {
    }
    private popT = 1;
  
@@ -1235,8 +1365,9 @@ index 411ad68..3d6dfe1 100644
 +    }
 +    const e = 1 - Math.pow(1 - this.popT, 3);
 +    st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight);
-+    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK;
++    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK, hl = this.post.halo;
 +    this.post.bloomK = 0.45;
++    this.post.halo = 0;
 +    this.post.sunDir = null;
 +    this.post.underwater = 0;
 +    this.post.motionBlur = 0;
@@ -1246,6 +1377,7 @@ index 411ad68..3d6dfe1 100644
 +    this.post.underwater = under;
 +    this.post.motionBlur = mb;
 +    this.post.bloomK = bk;
++    this.post.halo = hl;
 +    this.onFrame(dt);
 +  }
 +  private leaveStudio(): void {
@@ -1259,7 +1391,7 @@ index 411ad68..3d6dfe1 100644
      const ship = this.ship;
      ship.update(dt, this.track, 0, false, this.world.pads, { cruise: 0 });
      const e = 1 - Math.pow(1 - this.popT, 3);
-@@ -351,6 +580,8 @@ export class Game {
+@@ -351,6 +583,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -1268,7 +1400,7 @@ index 411ad68..3d6dfe1 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -478,7 +709,7 @@ export class Game {
+@@ -478,7 +712,7 @@ export class Game {
  
    // ---- huvudloop ----
    private tick(dt: number): void {
@@ -1277,7 +1409,7 @@ index 411ad68..3d6dfe1 100644
      if (this.showcase) {
        this.tickShowcase(dt);
        return;
-@@ -489,6 +720,10 @@ export class Game {
+@@ -489,6 +723,10 @@ export class Game {
        this.render(0);
        return;
      }
@@ -1288,7 +1420,7 @@ index 411ad68..3d6dfe1 100644
  
      if (this.state === 'countdown' && this.introT > 0) {
        // intro: kameran svepar över startfältet innan nedräkningen
-@@ -517,7 +752,7 @@ export class Game {
+@@ -517,7 +755,7 @@ export class Game {
          this.events.hitWall?.();
        }
        if (r.padHit || r.boostStarted) {
@@ -1297,7 +1429,7 @@ index 411ad68..3d6dfe1 100644
          this.weather.splash(2);
        }
        if (r.knockedOut) {
-@@ -784,6 +1019,8 @@ export class Game {
+@@ -784,6 +1022,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -1306,7 +1438,7 @@ index 411ad68..3d6dfe1 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,26 +1034,26 @@ export class Game {
+@@ -797,26 +1037,26 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -1342,7 +1474,7 @@ index 411ad68..3d6dfe1 100644
    }
  
    setWeatherMode(m: WeatherMode): void {
-@@ -830,7 +1067,10 @@ export class Game {
+@@ -830,7 +1070,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -1354,7 +1486,7 @@ index 411ad68..3d6dfe1 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +1079,23 @@ export class Game {
+@@ -839,15 +1082,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -1383,7 +1515,7 @@ index 411ad68..3d6dfe1 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +1103,7 @@ export class Game {
+@@ -855,6 +1106,7 @@ export class Game {
      }
    }
  
@@ -1592,7 +1724,7 @@ index 0000000..2554bdf
 +  }
 +}
 diff --git a/src/game/post.ts b/src/game/post.ts
-index 4bc8a4f..40419e5 100644
+index 4bc8a4f..ec781a0 100644
 --- a/src/game/post.ts
 +++ b/src/game/post.ts
 @@ -13,7 +13,10 @@ void main() {
@@ -1606,11 +1738,13 @@ index 4bc8a4f..40419e5 100644
    gl_FragColor = vec4(c * smoothstep(threshold, threshold + 0.4, l), 1.0);
  }`;
  
-@@ -32,22 +35,50 @@ void main() {
+@@ -31,23 +34,51 @@ void main() {
+ 
  const COMPOSITE = /* glsl */ `
  uniform sampler2D tScene; uniform sampler2D tBloom;
- uniform float strength; uniform float aberr; uniform float vignette;
+-uniform float strength; uniform float aberr; uniform float vignette;
 -uniform float mblur; uniform vec4 drops[12]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
++uniform float strength; uniform float halo; uniform float aberr; uniform float vignette;
 +uniform float mblur; uniform vec4 drops[32]; uniform vec4 dropV[32]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
  varying vec2 vUv;
  void main() {
@@ -1663,15 +1797,32 @@ index 4bc8a4f..40419e5 100644
      }
    }
    vec2 dd = uv - 0.5;
-@@ -67,6 +98,7 @@ void main() {
+@@ -67,7 +98,24 @@ void main() {
    vec3 nb = texture2D(tScene, uv + vec2(px.x, 0.0)).rgb + texture2D(tScene, uv - vec2(px.x, 0.0)).rgb
            + texture2D(tScene, uv + vec2(0.0, px.y)).rgb + texture2D(tScene, uv - vec2(0.0, px.y)).rgb;
    col += clamp(col - nb * 0.25, -0.15, 0.15) * 0.55 * grade;
 +  if (!(dot(col, vec3(1.0)) < 1.0e5)) col = vec3(0.0); // NaN/oändligt från scenen
    col += texture2D(tBloom, uv).rgb * strength;
++  // linshalo (Kaiten Tokyo): anamorfa strimmor, en ljusring kring starka ljus och ett spöke mittemot
++  if (halo > 0.001) {
++    vec3 st = vec3(0.0);
++    for (int i = 1; i <= 8; i++) {
++      float o = float(i) * 0.03;
++      float w = 1.0 - float(i) / 9.0;
++      st += (texture2D(tBloom, uv + vec2(o, 0.0)).rgb + texture2D(tBloom, uv - vec2(o, 0.0)).rgb) * w;
++    }
++    col += st * vec3(0.5, 0.72, 1.0) * 0.07 * halo;
++    vec2 hv = (vec2(0.5) - uv) * vec2(aspect, 1.0);
++    vec2 hd = normalize(hv + 1e-5) * 0.26 / vec2(aspect, 1.0);
++    vec3 hr = vec3(texture2D(tBloom, uv + hd * 1.04).r, texture2D(tBloom, uv + hd).g, texture2D(tBloom, uv + hd * 0.96).b);
++    col += hr * 0.3 * halo;
++    vec2 gu = vec2(1.0) - uv;
++    col += texture2D(tBloom, 0.5 + (gu - 0.5) * 0.7).rgb * vec3(1.0, 0.5, 0.9) * 0.12 * halo;
++  }
    // solstrålar (skärmrymd): ljusa delar av himlen smetas mot solen, hinder blockerar
    if (sunU.z > 0.01) {
-@@ -82,7 +114,9 @@ void main() {
+     vec2 sd = (sunU.xy - uv) * 0.5 / 10.0;
+@@ -82,7 +130,9 @@ void main() {
      float fall = 1.0 - smoothstep(0.0, 1.1, length((uv - sunU.xy) * vec2(aspect, 1.0)));
      col += sunCol * acc * 0.36 * sunU.z * (0.35 + fall);
    }
@@ -1682,7 +1833,7 @@ index 4bc8a4f..40419e5 100644
    // regnmulet: lite avmättad och mörkare, blixt lyser upp allt
    float l = dot(col, vec3(0.299, 0.587, 0.114));
    col = mix(col, vec3(l), gloom * 0.35) * (1.0 - gloom * 0.12);
-@@ -129,6 +163,8 @@ export class Post {
+@@ -129,6 +179,8 @@ export class Post {
    enabled = true;
    /** Mjuk kantutjämning utan bloom (används när enabled=false, t.ex. på TV). */
    lite = false;
@@ -1691,8 +1842,20 @@ index 4bc8a4f..40419e5 100644
    private liteMat: THREE.ShaderMaterial;
    private rt!: THREE.WebGLRenderTarget;
    private a!: THREE.WebGLRenderTarget;
-@@ -164,7 +200,8 @@ export class Post {
+@@ -142,6 +194,8 @@ export class Post {
+ 
+   /** Bloomstyrka (dagljus behöver mindre). */
+   bloomK = 1;
++  /** Linshalo (0–1). */
++  halo = 0;
+ 
+   setDay(day: boolean): void {
+     this.bloomK = day ? 0.3 : 1;
+@@ -162,9 +216,11 @@ export class Post {
+       tScene: { value: null },
+       tBloom: { value: null },
        strength: { value: 0.85 },
++      halo: { value: 0 },
        aberr: { value: 0.002 },
        vignette: { value: 0.55 },
 -      drops: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
@@ -1701,7 +1864,7 @@ index 4bc8a4f..40419e5 100644
        aspect: { value: 1.6 },
        flash: { value: 0 },
        gloom: { value: 0 },
-@@ -187,9 +224,10 @@ export class Post {
+@@ -187,9 +243,10 @@ export class Post {
      this.a?.dispose();
      this.b?.dispose();
      const opts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
@@ -1715,7 +1878,7 @@ index 4bc8a4f..40419e5 100644
      this.a = new THREE.WebGLRenderTarget(bw, bh, opts);
      this.b = new THREE.WebGLRenderTarget(bw, bh, opts);
      this.size.set(bw, bh);
-@@ -202,9 +240,10 @@ export class Post {
+@@ -202,9 +259,10 @@ export class Post {
    }
  
    /** Väderparametrar till slutpasset (linsdroppar, mörkare/avmättad bild, blixt). */
@@ -1727,7 +1890,7 @@ index 4bc8a4f..40419e5 100644
      u.aspect.value = aspect;
      u.flash.value = flash;
      u.gloom.value = gloom;
-@@ -245,10 +284,10 @@ export class Post {
+@@ -245,16 +303,17 @@ export class Post {
      // två blurrunder (horisontell + vertikal) i kvartsupplösning
      for (let i = 0; i < 3; i++) {
        this.blur.uniforms.tDiffuse.value = this.a.texture;
@@ -1740,6 +1903,13 @@ index 4bc8a4f..40419e5 100644
        this.pass(this.blur, this.a);
      }
      this.comp.uniforms.tScene.value = this.rt.texture;
+     this.comp.uniforms.tBloom.value = this.a.texture;
+     this.comp.uniforms.aberr.value = 0.0015 + boost * 0.012;
+     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
++    this.comp.uniforms.halo.value = this.halo;
+     this.comp.uniforms.mblur.value = this.motionBlur;
+     this.comp.uniforms.under.value = this.underwater;
+     const su = this.comp.uniforms.sunU.value as THREE.Vector3;
 diff --git a/src/game/preview.ts b/src/game/preview.ts
 new file mode 100644
 index 0000000..c40990b
@@ -2581,11 +2751,186 @@ index 0000000..fb23e6b
 +    cam.updateProjectionMatrix();
 +  }
 +}
+diff --git a/src/game/track.ts b/src/game/track.ts
+index 24579fa..9dc0d20 100644
+--- a/src/game/track.ts
++++ b/src/game/track.ts
+@@ -4,10 +4,10 @@ export const TRACK_WIDTH = 26;
+ const SAMPLES = 2000;
+ import type { StringKey } from '../strings';
+ 
+-export type TrackId = 'neon' | 'sun' | 'dusk' | 'cyber' | 'mecha' | 'abyss' | 'cryo';
+-export type Theme = 'night' | 'day' | 'dusk' | 'cyber' | 'mecha' | 'water' | 'ice';
++export type TrackId = 'neon' | 'sun' | 'dusk' | 'cyber' | 'mecha' | 'abyss' | 'cryo' | 'kaiten';
++export type Theme = 'night' | 'day' | 'dusk' | 'cyber' | 'mecha' | 'water' | 'ice' | 'tokyo';
+ /** Stadsteman (mörkt, lysande skyltar) – resten är utomhusmiljöer med kust/himmel. */
+-export const isNight = (t: Theme): boolean => t === 'night' || t === 'cyber' || t === 'mecha' || t === 'water' || t === 'ice';
++export const isNight = (t: Theme): boolean => t === 'night' || t === 'tokyo' || t === 'cyber' || t === 'mecha' || t === 'water' || t === 'ice';
+ 
+ export interface TrackDef {
+   id: TrackId;
+@@ -40,6 +40,10 @@ export interface TrackDef {
+   spire?: [number, number];
+   /** Vertikala loopar: kontrollpunkter [a, b] (in/ut). Ramen bärs då genom loopen i stället för att utgå från världens uppåt. */
+   loops?: Array<[number, number]>;
++  /** Kamerazoner [a, b]: kameran håller sig rättvänd mot världen (man ser att man kör upp och ner). */
++  camFixed?: Array<[number, number]>;
++  /** Kamerazoner [a, b]: kameran rullar helt med vägen (hela världen verkar snurra). */
++  camFollow?: Array<[number, number]>;
+ }
+ 
+ export interface ForkDef {
+@@ -163,6 +167,21 @@ export class Track {
+   }
+   /** Sträckor [s0, s1] där banan går i en vertikal loop. */
+   readonly loops: Array<{ s0: number; s1: number }> = [];
++  /** Kamerazoner (se TrackDef.camFixed/camFollow). */
++  readonly camZones: Array<{ s0: number; s1: number; fixed: boolean }> = [];
++  /** Kamerans läge vid s: fixed = 0–1 rättvänd mot världen, follow = 0–1 rullar helt med vägen. */
++  camModeAt(s: number): { fixed: number; follow: number } {
++    let fixed = 0, follow = 0;
++    const E = 70;
++    for (const z of this.camZones) {
++      let d = s;
++      if (!this.open) { const L = this.length; d = ((s - z.s0) % L + L) % L + z.s0; if (d > z.s1 + E) d -= L; }
++      const sm = (u: number) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
++      const w = sm((d - z.s0) / E) * (1 - sm((d - z.s1) / E));
++      if (z.fixed) fixed = Math.max(fixed, w); else follow = Math.max(follow, w);
++    }
++    return { fixed, follow };
++  }
+   /** Halv vägbredd per sampling. */
+   readonly half: Float32Array;
+ 
+@@ -198,6 +217,8 @@ export class Track {
+     }
+     for (const [a, b, angle, ease] of def.rolls ?? []) this.rolls.push({ s0: nearest(a), s1: nearest(b), angle, ease: ease ?? 140 });
+     for (const [a, b] of def.skips ?? []) this.skips.push({ s0: nearest(a), s1: nearest(b) });
++    for (const [a, b] of def.camFixed ?? []) this.camZones.push({ s0: nearest(a), s1: nearest(b), fixed: true });
++    for (const [a, b] of def.camFollow ?? []) this.camZones.push({ s0: nearest(a), s1: nearest(b), fixed: false });
+     for (const [a, b, side] of def.holes ?? []) this.holes.push({ s0: nearest(a), s1: nearest(b), side });
+     this.half = new Float32Array(n).fill(TRACK_WIDTH / 2);
+     if (def.taper) {
+diff --git a/src/game/tracks.ts b/src/game/tracks.ts
+index d5414f3..d50a8a2 100644
+--- a/src/game/tracks.ts
++++ b/src/game/tracks.ts
+@@ -134,7 +134,7 @@ export function turtle() {
+   return api;
+ }
+ 
+-const SCALE = { neon: 1.6, cyber: 1.45, sun: 1.7, abyss: 1.1, cryo: 1.1 };
++const SCALE = { neon: 1.6, cyber: 1.45, sun: 1.7, abyss: 1.1, cryo: 1.1, kaiten: 1.2 };
+ 
+ type Built = { control: P[]; tunnel?: [number, number]; jumps: Array<[number, number]>; holes: Array<[number, number, -1 | 1]>; narrows: Array<[number, number, number]>; skips: Array<[number, number]>; rolls?: Array<[number, number, number, number?]>; forks?: ForkDef[]; spire?: [number, number]; loops?: Array<[number, number]> };
+ 
+@@ -626,6 +626,77 @@ export function cryoControl(v: Variant = { d: [1, 1, 1, 1, 1, -1], r: 110, lead:
+   };
+ }
+ 
++/** Kaiten Tokyo: neo-Tokyo om natten – hopp, två loopar, spiraler, en tunnroll där världen snurrar och två sträckor upp och ner med rättvänd kamera. */
++export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, -1], a: [90, 90], r: 110, lead: 300, e: [0, 200, 200] }): Built & { ok: boolean; r: ReturnType<ReturnType<typeof turtle>['end']>; camFixed: Array<[number, number]>; camFollow: Array<[number, number]> } {
++  const t = turtle();
++  const [d1, d2, d3, d4, d5] = v.d as Array<1 | -1>;
++  const [a2, a5] = v.a ?? [70, 90];
++  const [e0, e1, e2] = v.e ?? [0, 0, 0];
++  t.fwd(460)
++    .jump(85, 'j1')
++    .fwd(110)
++    .turn(d1, 90, 110, 12)
++    .fwd(60)
++    .mark('w1a')
++    .fwd(150)
++    .mark('r1a')
++    .fwd(280)
++    .mark('r1b')
++    .fwd(150)
++    .mark('w1b')
++    .turn(d2, a2, 130)
++    .fwd(80 + e0)
++    .loop(56, 36, 'L1')
++    .fwd(230)
++    .turn(d3, 360, 80, 110) // spiral uppåt
++    .fwd(70)
++    .jump(95, 'j2') // hopp från toppen
++    .fwd(140, -40)
++    .mark('c1a')
++    .fwd(260, -20)
++    .mark('c1b')
++    .narrowFrom('n1')
++    .turn(1, 40, 75)
++    .turn(-1, 80, 75)
++    .turn(1, 40, 75)
++    .mark('n1b')
++    .fwd(90 + e1)
++    .hole(130, 'h1')
++    .fwd(70)
++    .loop(52, -36, 'L2')
++    .fwd(220)
++    .turn(d4, 540, 85, -80) // nedåtspiral, ett och ett halvt varv
++    .fwd(90)
++    .mark('w2a')
++    .fwd(150)
++    .mark('r2a')
++    .fwd(220)
++    .mark('r2b')
++    .fwd(150)
++    .mark('w2b')
++    .turn(d5, a5, 100)
++    .fwd(100 + e2)
++    .jump(80, 'j3')
++    .fwd(120)
++    .mark('cl');
++  const ok = t.closeLoop(v.r, v.lead);
++  const r = t.end();
++  const m = r.marks;
++  return {
++    ok,
++    r,
++    control: r.pts.slice(0, -1),
++    jumps: [[m.j1a, m.j1b], [m.j2a, m.j2b], [m.j3a, m.j3b]],
++    holes: [[m.h1a, m.h1b, -1]],
++    narrows: [[m.n1a, m.n1b, 0.64]],
++    skips: [],
++    rolls: [[m.r1a, m.r1b, Math.PI, 120], [m.c1a, m.c1b, Math.PI * 2], [m.r2a, m.r2b, -Math.PI, 120]],
++    loops: [[m.L1a, m.L1b], [m.L2a, m.L2b]],
++    camFixed: [[m.w1a, m.w1b], [m.w2a, m.w2b]],
++    camFollow: [[m.c1a, m.c1b]],
++  };
++}
++
+ const DUSK = duskControl();
+ const NEON = neonControl();
+ const CYBER = cyberControl();
+@@ -633,6 +704,7 @@ const MECHA = mechaControl();
+ const SUN = sunControl();
+ const ABYSS = abyssControl();
+ const CRYO = cryoControl();
++const KAITEN = kaitenControl();
+ 
+ export const TRACKS: TrackDef[] = [
+   { id: 'neon', nameKey: 'trackNeon', subKey: 'trackNeonSub', theme: 'night', scale: 1.6, control: NEON.control, jumps: NEON.jumps, holes: NEON.holes, narrows: NEON.narrows, skips: NEON.skips, rolls: NEON.rolls, forks: NEON.forks },
+@@ -642,6 +714,7 @@ export const TRACKS: TrackDef[] = [
+   { id: 'abyss', nameKey: 'trackAbyss', subKey: 'trackAbyssSub', theme: 'water', scale: SCALE.abyss, control: ABYSS.control, tunnel: ABYSS.tunnel, jumps: ABYSS.jumps, holes: ABYSS.holes, narrows: ABYSS.narrows, skips: ABYSS.skips, forks: ABYSS.forks },
+   { id: 'cryo', nameKey: 'trackCryo', subKey: 'trackCryoSub', theme: 'ice', scale: SCALE.cryo, control: CRYO.control, tunnel: CRYO.tunnel, jumps: CRYO.jumps, holes: CRYO.holes, narrows: CRYO.narrows, skips: CRYO.skips, rolls: CRYO.rolls, forks: CRYO.forks },
+   { id: 'mecha', nameKey: 'trackMecha', subKey: 'trackMechaSub', theme: 'mecha', scale: 1.1, control: MECHA.control, jumps: MECHA.jumps, holes: MECHA.holes, narrows: MECHA.narrows, skips: MECHA.skips, rolls: MECHA.rolls, loops: MECHA.loops },
++  { id: 'kaiten', nameKey: 'trackKaiten', subKey: 'trackKaitenSub', theme: 'tokyo', scale: SCALE.kaiten, control: KAITEN.control, jumps: KAITEN.jumps, holes: KAITEN.holes, narrows: KAITEN.narrows, skips: KAITEN.skips, rolls: KAITEN.rolls, loops: KAITEN.loops, camFixed: KAITEN.camFixed, camFollow: KAITEN.camFollow },
+ ];
+ 
+ export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];
 diff --git a/src/game/weather.ts b/src/game/weather.ts
-index bb59204..105ca96 100644
+index bb59204..9d7aa07 100644
 --- a/src/game/weather.ts
 +++ b/src/game/weather.ts
-@@ -20,7 +20,7 @@ export interface WeatherShip {
+@@ -6,6 +6,7 @@ export type WeatherMode = 'auto' | 'off' | 'rain';
+ /** Hur ofta och hur hårt det regnar på respektive miljö. */
+ const PROFILE: Record<Theme, { chance: number; max: number; storm: number }> = {
+   night: { chance: 0.4, max: 1, storm: 0.5 },
++  tokyo: { chance: 0.45, max: 0.9, storm: 0.3 },
+   mecha: { chance: 0.25, max: 0.9, storm: 0.4 },
+   cyber: { chance: 0.55, max: 1, storm: 0.55 },
+   dusk: { chance: 0.3, max: 0.9, storm: 0.35 },
+@@ -20,7 +21,7 @@ export interface WeatherShip {
    airH: number;
  }
  
@@ -2594,7 +2939,7 @@ index bb59204..105ca96 100644
  /** Regnar det under det här loppet? Avgörs en gång per lopp (inte vid varje väntetimer). */
  const rnd = (a: number, b: number) => a + Math.random() * (b - a);
  
-@@ -30,8 +30,42 @@ interface Drop {
+@@ -30,8 +31,42 @@ interface Drop {
    r: number;
    age: number;
    life: number;
@@ -2638,7 +2983,7 @@ index bb59204..105ca96 100644
  }
  
  function dotTexture(): THREE.Texture {
-@@ -64,10 +98,22 @@ export class Weather {
+@@ -64,10 +99,22 @@ export class Weather {
    flash = 0;
    onThunder: (delay: number, power: number) => void = () => {};
  
@@ -2662,7 +3007,7 @@ index bb59204..105ca96 100644
  
    private theme: Theme = 'night';
    private phase: 'clear' | 'build' | 'rain' | 'ease' = 'clear';
-@@ -103,13 +149,41 @@ export class Weather {
+@@ -103,13 +150,41 @@ export class Weather {
        // huvud ljust, svans svart (additiv blandning → osynligt)
        this.lc.set([0.62 * b, 0.74 * b, 0.95 * b, 0, 0, 0], i * 6);
      }
@@ -2708,7 +3053,7 @@ index bb59204..105ca96 100644
      this.rainLines.frustumCulled = false;
      this.rainLines.visible = false;
  
-@@ -143,7 +217,6 @@ export class Weather {
+@@ -143,7 +218,6 @@ export class Weather {
        if (theme === 'ice') this.lc.set([0.95 * b, 0.98 * b, 1.0 * b, 0.95 * b, 0.98 * b, 1.0 * b], i * 6);
        else this.lc.set([0.62 * b, 0.74 * b, 0.95 * b, 0, 0, 0], i * 6);
      }
@@ -2716,7 +3061,7 @@ index bb59204..105ca96 100644
      const p = PROFILE[theme];
      this.willRain = Math.random() < p.chance;
      this.rain = this.wet = 0;
-@@ -200,11 +273,29 @@ export class Weather {
+@@ -200,11 +274,29 @@ export class Weather {
      if (this.theme === 'ice') return; // snö blir inte vattendroppar på linsen
      if (this.visible < 0.12 && !big) return;
      for (let i = 0; i < n; i++) {
@@ -2749,7 +3094,7 @@ index bb59204..105ca96 100644
  
    update(
      dt: number,
-@@ -228,6 +319,7 @@ export class Weather {
+@@ -228,6 +320,7 @@ export class Weather {
      this.updateLines(dt, camera, speed);
      this.updateDrops(dt, speed, aspect);
      this.updateSpray(dt, ships);
@@ -2757,7 +3102,7 @@ index bb59204..105ca96 100644
      this.updateLightning(dt);
    }
  
-@@ -287,7 +379,7 @@ export class Weather {
+@@ -287,7 +380,7 @@ export class Weather {
      const on = v > 0.02;
      this.rainLines.visible = on;
      if (!on) return;
@@ -2766,7 +3111,7 @@ index bb59204..105ca96 100644
      // regnet faller mot världens "ner", oavsett kamerans lutning (korkskruv m.m.)
      camera.getWorldQuaternion(this.tmpQ).invert();
      const snow = this.theme === 'ice';
-@@ -316,47 +408,136 @@ export class Weather {
+@@ -316,47 +409,136 @@ export class Weather {
        this.lp[a + 4] = y - vy * L;
        this.lp[a + 5] = z - vz * L;
      }
@@ -2927,7 +3272,7 @@ index bb59204..105ca96 100644
    }
  
    private updateSpray(dt: number, ships: WeatherShip[]): void {
-@@ -397,6 +578,51 @@ export class Weather {
+@@ -397,6 +579,51 @@ export class Weather {
      this.spray.geometry.attributes.color.needsUpdate = true;
    }
  
@@ -2980,7 +3325,7 @@ index bb59204..105ca96 100644
      // blixtens ljus: två-tre snabba blinkningar
      this.flash = Math.max(0, this.flash - dt * 3.2);
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 21e262f..d451cb2 100644
+index 21e262f..36caff1 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -1,6 +1,8 @@
@@ -2992,7 +3337,15 @@ index 21e262f..d451cb2 100644
  import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
  
  export const WALL_H = 2.6;
-@@ -527,6 +529,7 @@ export class World {
+@@ -19,6 +21,7 @@ export interface ThemeCfg {
+ }
+ export const THEMES: Record<Theme, ThemeCfg> = {
+   night: { fog: FOG_COLOR, near: 60, far: 950, hemiSky: 0x8aa8ff, hemiGround: 0x301050, hemiI: 1.6, sun: 0xff7ad9, sunI: 1.4, sunPos: [-0.4, 0.8, 0.5] },
++  tokyo: { fog: 0x1a0830, near: 70, far: 1100, hemiSky: 0x9a8aff, hemiGround: 0x3a1050, hemiI: 1.6, sun: 0xff6ad0, sunI: 1.4, sunPos: [-0.4, 0.7, 0.5] },
+   mecha: { fog: 0x14100e, near: 70, far: 1050, hemiSky: 0xb0c4d8, hemiGround: 0x3a1a10, hemiI: 1.5, sun: 0xffa060, sunI: 1.5, sunPos: [-0.5, 0.55, 0.45] },
+   cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
+   water: { fog: 0x04243a, near: 50, far: 900, hemiSky: 0x4ad0ff, hemiGround: 0x0a2a40, hemiI: 1.7, sun: 0x7affe8, sunI: 1.4, sunPos: [-0.3, 0.9, 0.3] },
+@@ -527,6 +530,7 @@ export class World {
    private t = 0;
    private stars: THREE.Points;
    private padTex: THREE.CanvasTexture;
@@ -3000,7 +3353,7 @@ index 21e262f..d451cb2 100644
  
    readonly theme: Theme;
    private skyFollow: THREE.Object3D[] = [];
-@@ -541,6 +544,135 @@ export class World {
+@@ -541,6 +545,135 @@ export class World {
    private wallTex: Array<[THREE.CanvasTexture, THREE.CanvasTexture]> = [];
    private roadBase = { rough: 0.85, env: 0.5 };
    private skyBase = new THREE.Color(0xffffff);
@@ -3136,7 +3489,7 @@ index 21e262f..d451cb2 100644
  
    /** Blöt väg: blankare, mer reflektion och mörkare asfalt. */
    setWet(w: number): void {
-@@ -558,6 +690,517 @@ export class World {
+@@ -558,6 +691,608 @@ export class World {
      m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
    }
  
@@ -3355,7 +3708,8 @@ index 21e262f..d451cb2 100644
 +  }
 +
 +  /** Förhandsversion: futuristisk vägbana – kompositplattor med fogar, neonkanter, LED-stift och pilmarkering i mitten. */
-+  previewRoad(cols: [number, number], base: number): void {
++  previewRoad(cols: [number, number], base: number, hex = false, trackLen = 8000): void {
++    if (hex) return this.previewHexRoad(cols, base, trackLen);
 +    for (const m of this.roadMats) {
 +      if (m.userData.pvRoad) continue;
 +      m.userData.pvRoad = true;
@@ -3410,6 +3764,96 @@ index 21e262f..d451cb2 100644
 +          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;');
 +      };
 +      m.customProgramCacheKey = () => 'roadmirror_pvroad';
++      m.needsUpdate = true;
++    }
++  }
++
++  /** Förhandsversion (Kaiten Tokyo): blank sexkantsväg vars fogar tänds av vandrande ljusstreck; färgen skiftar per del av banan. */
++  previewHexRoad(cols: [number, number], base: number, trackLen: number): void {
++    const SEC = [0xff3ab4, 0x29e8ff, 0x9a5cff, 0xffc23a, 0x5aff9a, 0xff5a3a];
++    // ett helt antal färgdelar per varv, så att skarven vid mål inte syns
++    const nSec = Math.max(4, Math.round(trackLen / 1400));
++    for (const m of this.roadMats) {
++      if (m.userData.pvRoad) continue;
++      m.userData.pvRoad = true;
++      m.map = null;
++      m.emissiveMap = null;
++      m.emissive.setHex(0x000000);
++      m.roughness = 0.32;
++      m.metalness = 0.55;
++      this.roadBase = { rough: 0.32, env: Math.max(1, m.envMapIntensity) };
++      m.envMapIntensity = this.roadBase.env;
++      m.userData.metal = 0.55;
++      const prev = m.onBeforeCompile;
++      const U = {
++        pvRoadA: { value: new THREE.Color(cols[0]) },
++        pvRoadB: { value: new THREE.Color(cols[1]) },
++        pvRoadBase: { value: new THREE.Color(base) },
++        pvSec: { value: SEC.map((c) => new THREE.Color(c)) },
++        pvSecN: { value: nSec },
++        pvLen: { value: trackLen },
++        pvT: emberTime,
++      };
++      m.onBeforeCompile = (sh, r) => {
++        prev.call(m, sh, r);
++        Object.assign(sh.uniforms, U);
++        sh.vertexShader = sh.vertexShader
++          .replace('#include <common>', '#include <common>\nvarying vec2 vRoadUv;')
++          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvRoadUv = uv;');
++        sh.fragmentShader = sh.fragmentShader
++          .replace('#include <common>', `#include <common>
++varying vec2 vRoadUv;
++uniform vec3 pvRoadA, pvRoadB, pvRoadBase;
++uniform vec3 pvSec[6];
++uniform float pvSecN, pvLen, pvT;
++float hH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
++float hLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }
++vec3 secCol(float s) {
++  float u = fract(s / pvLen) * pvSecN;
++  float i = floor(u), f = smoothstep(0.82, 1.0, fract(u));
++  int a = int(mod(i, 6.0)), b = int(mod(i + 1.0, 6.0));
++  vec3 ca = pvSec[0], cb = pvSec[0];
++  for (int k = 0; k < 6; k++) { if (k == a) ca = pvSec[k]; if (k == b) cb = pvSec[k]; }
++  return mix(ca, cb, f);
++}`)
++          .replace('#include <map_fragment>', `#include <map_fragment>
++float rx = (vRoadUv.x - 0.5) * ${TRACK_WIDTH.toFixed(1)};
++float ry = vRoadUv.y * ${TRACK_WIDTH.toFixed(1)};
++float ax = abs(rx);
++// sexkantsrutnät (flat-topp), cellstorlek ≈ 2.6 m
++vec2 hp = vec2(rx, ry) / 1.5;
++const vec2 HS = vec2(1.0, 1.7320508);
++vec2 ga = mod(hp, HS) - HS * 0.5;
++vec2 gb = mod(hp - HS * 0.5, HS) - HS * 0.5;
++vec2 gv = dot(ga, ga) < dot(gb, gb) ? ga : gb;
++vec2 cid = hp - gv;
++float hd = max(dot(abs(gv), normalize(HS)), abs(gv.x));
++float edgeD = (0.5 - hd) * 1.5; // avstånd till fogen i meter
++float seamW = hLine(edgeD, 0.045);
++float rnd = hH(cid);
++vec3 sc = secCol(ry);
++// 1) vandrande ljusstreck: en "komet" som springer runt cellens kant, bara på vissa celler åt gången
++float ang = atan(gv.y, gv.x) / 6.2831853 + 0.5;
++float slot = floor(pvT * 0.35 + rnd * 7.0);
++float live = step(0.72, hH(cid + slot));
++float head = fract(pvT * (0.55 + rnd * 0.5) + rnd);
++float tail = fract(ang - head);
++float comet = live * smoothstep(0.0, 0.03, tail) * (1.0 - smoothstep(0.03, 0.34, tail)) * hLine(edgeD, 0.07);
++// 2) våg som sveper framåt längs banan och tänder fogarna den passerar
++float wave = exp(-pow((fract((ry - pvT * 42.0) / 260.0) - 0.5) * 14.0, 2.0));
++// 3) svag grundglöd i fogarna, kraftigare mot kanterna
++float edgeFade = smoothstep(4.0, 12.0, ax);
++float aaFar = 1.0 - smoothstep(0.15, 0.7, fwidth(ry));
++float lit = (comet * 3.4 + seamW * (0.05 + 0.14 * edgeFade + 1.15 * wave * (0.3 + 0.7 * rnd))) * aaFar + seamW * 0.03;
++// ytterkanter (läsbarhet) i spelets kantfärger
++float edgeL = hLine(abs(rx + 12.25), 0.22), edgeR = hLine(abs(rx - 12.25), 0.22);
++float tint = 0.85 + 0.3 * rnd;
++diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.6 * seamW);
++diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR, 0.0, 1.0) * 0.6);
++vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
++          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;');
++      };
++      m.customProgramCacheKey = () => 'roadmirror_pvhex';
 +      m.needsUpdate = true;
 +    }
 +  }
@@ -3654,7 +4098,7 @@ index 21e262f..d451cb2 100644
    /** Miljöreflektioner för vägen och barriärerna. */
    setEnv(tex: THREE.Texture): void {
      for (const m of this.pbr) {
-@@ -736,6 +1379,8 @@ export class World {
+@@ -736,6 +1471,8 @@ export class World {
            envMapIntensity: 0.9,
          });
          this.pbr.push(mat);
@@ -3663,7 +4107,7 @@ index 21e262f..d451cb2 100644
          const m = new THREE.Mesh(mergeGeometries(parts)!, mat);
          m.frustumCulled = false;
          g.add(m);
-@@ -773,6 +1418,7 @@ export class World {
+@@ -773,6 +1510,7 @@ export class World {
      }
      arches.frustumCulled = false;
      g.add(arches);
@@ -3671,7 +4115,7 @@ index 21e262f..d451cb2 100644
  
      // start/mål
      track.frameAt(0, f);
-@@ -780,6 +1426,7 @@ export class World {
+@@ -780,6 +1518,7 @@ export class World {
      gate.matrixAutoUpdate = false;
      gate.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
      g.add(gate);
@@ -3679,7 +4123,7 @@ index 21e262f..d451cb2 100644
      // varningsportar före vridna partier (tre vita bågar som tätnar)
      for (const r of track.rolls) {
        const start = r.s0 - (Math.abs(r.angle) >= Math.PI * 2 - 0.01 ? 0 : r.ease);
-@@ -789,6 +1436,7 @@ export class World {
+@@ -789,6 +1528,7 @@ export class World {
          wg.matrixAutoUpdate = false;
          wg.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
          g.add(wg);
@@ -3687,7 +4131,7 @@ index 21e262f..d451cb2 100644
        }
      }
      track.frameAt(0, f);
-@@ -814,6 +1462,7 @@ export class World {
+@@ -814,6 +1554,7 @@ export class World {
          beam.matrixAutoUpdate = false;
          beam.matrix.makeBasis(f.right, f.up, f.tan).setPosition(f.pos.clone().addScaledVector(f.right, sx * (HALF + 0.9)).addScaledVector(f.up, 23));
          g.add(beam);
@@ -3695,7 +4139,7 @@ index 21e262f..d451cb2 100644
        }
        const bannerTex = canvasTex(1024, 160, (c) => {
          c.fillStyle = '#05060f';
-@@ -834,6 +1483,7 @@ export class World {
+@@ -834,6 +1575,7 @@ export class World {
        bn.matrixAutoUpdate = false;
        bn.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos.clone().addScaledVector(f.up, 14.5));
        g.add(bn);
@@ -3703,7 +4147,7 @@ index 21e262f..d451cb2 100644
      }
  
      // brytpunkter: röda tavlor (3-2-1 streck) vid ytterkanten före skarpa kurvor
-@@ -937,6 +1587,7 @@ export class World {
+@@ -937,6 +1679,7 @@ export class World {
        polygonOffsetFactor: -3,
      });
      const padGeo = new THREE.PlaneGeometry(8, 16);
@@ -3711,7 +4155,7 @@ index 21e262f..d451cb2 100644
      // ljus väg (is): additiv gul syns inte mot vitt/blått, så lägg en mörk botten under plattan
      const padUnder = ic
        ? new THREE.MeshBasicMaterial({ color: 0x0a1426, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
-@@ -1383,8 +2034,11 @@ export class World {
+@@ -1383,8 +2126,11 @@ export class World {
        }
        if (blocked) continue;
        cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
@@ -3723,7 +4167,7 @@ index 21e262f..d451cb2 100644
      cols.forEach((m, i) => pillars.setMatrixAt(i, m));
      pillars.frustumCulled = false;
      g.add(pillars);
-@@ -1396,6 +2050,8 @@ export class World {
+@@ -1396,6 +2142,8 @@ export class World {
        sz.push(rd.pos[i * 3 + 2]);
      }
      const parts: THREE.BufferGeometry[] = [];
@@ -3732,7 +4176,7 @@ index 21e262f..d451cb2 100644
      const rock = pal.rock.map((c) => new THREE.Color(c));
      const green = new THREE.Color(pal.cap);
      const count = quality === 'high' ? 110 : 60;
-@@ -1417,6 +2073,7 @@ export class World {
+@@ -1417,6 +2165,7 @@ export class World {
        const h = 30 + r() * 150;
        const c = rock[Math.floor(r() * rock.length)];
        const baseY = seaY - 6;
@@ -3740,7 +4184,7 @@ index 21e262f..d451cb2 100644
        // deterministisk skakning av hörnen (samma position → samma förskjutning så ytan hänger ihop)
        const jit = (vx: number, vy: number, vz: number, k: number) => {
          const n = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + x * 0.013 + z * 0.017) * 43758.5453;
-@@ -1437,7 +2094,7 @@ export class World {
+@@ -1437,7 +2186,7 @@ export class World {
            }
          }
          g2.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -3749,7 +4193,7 @@ index 21e262f..d451cb2 100644
        };
        // klippkropp: avsmalnande, skrovlig, med mörkare bas och ljusare topp
        const body = new THREE.CylinderGeometry(rad * (0.55 + r() * 0.2), rad, h, 8, 3, true).toNonIndexed();
-@@ -1514,7 +2171,9 @@ export class World {
+@@ -1514,7 +2263,9 @@ export class World {
        foam.translate(x, seaY + 0.25, z);
        const fp = foam.getAttribute('position');
        for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
@@ -3759,7 +4203,7 @@ index 21e262f..d451cb2 100644
        placed++;
      }
      if (parts.length) {
-@@ -1523,6 +2182,13 @@ export class World {
+@@ -1523,6 +2274,13 @@ export class World {
        const rocks = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
        rocks.frustumCulled = false;
        g.add(rocks);
@@ -3773,7 +4217,7 @@ index 21e262f..d451cb2 100644
      }
  
      // sol, berg och moln fäst vid himlen (följer kameran)
-@@ -1546,6 +2212,7 @@ export class World {
+@@ -1546,6 +2304,7 @@ export class World {
      }
      const mt = new THREE.Mesh(mergeGeometries(hills)!, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
      mt.frustumCulled = false;
@@ -3781,7 +4225,7 @@ index 21e262f..d451cb2 100644
      this.skyFollow.push(mt);
      const cloudMat = new THREE.SpriteMaterial({ map: beaconTexture(), color: pal.cloud, opacity: 0.8, depthWrite: false, fog: false, transparent: true });
      for (let i = 0; i < 26; i++) {
-@@ -1762,6 +2429,7 @@ export class World {
+@@ -1762,6 +2521,7 @@ export class World {
          }
        }
        mech(m);
@@ -3789,7 +4233,7 @@ index 21e262f..d451cb2 100644
        return true;
      };
  
-@@ -1807,9 +2475,11 @@ export class World {
+@@ -1807,9 +2567,11 @@ export class World {
        const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.38, emissive: 0x39414f, emissiveIntensity: 1, envMapIntensity: 1.4 }));
        mesh.frustumCulled = false;
        g.add(mesh);
@@ -3801,7 +4245,7 @@ index 21e262f..d451cb2 100644
      }
      // kugghjul i mitten av varje loop (snurrar sakta)
      for (const lp of track.loops) {
-@@ -1887,6 +2557,7 @@ export class World {
+@@ -1887,6 +2649,7 @@ export class World {
      const body = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, H, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x07161a }));
      body.position.set(cx, bottom + H / 2, cz);
      g.add(body);
@@ -3809,7 +4253,7 @@ index 21e262f..d451cb2 100644
      const rAt = (y: number) => rBot + (rTop - rBot) * ((y - bottom) / H);
      const teal = new THREE.MeshBasicMaterial({ color: 0x2affd0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
      const amber = new THREE.MeshBasicMaterial({ color: 0xff7a1a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-@@ -1927,6 +2598,7 @@ export class World {
+@@ -1927,6 +2690,7 @@ export class World {
      const i1 = Math.ceil(s1 / track.ds);
      const pos: number[] = [];
      const col: number[] = [];
@@ -3817,7 +4261,7 @@ index 21e262f..d451cb2 100644
      const idx: number[] = [];
      const lp: number[][] = [[], []];
      const luv: number[] = [];
-@@ -1947,6 +2619,7 @@ export class World {
+@@ -1947,6 +2711,7 @@ export class World {
          const phi = (Math.PI * k) / K;
          tmp.copy(f.pos).addScaledVector(f.right, Math.cos(phi) * A).addScaledVector(f.up, Math.sin(phi) * B);
          pos.push(tmp.x, tmp.y, tmp.z);
@@ -3825,7 +4269,7 @@ index 21e262f..d451cb2 100644
          const c = c0.clone().lerp(c1, Math.sin(phi) * 0.8 + (((i >> 1) & 1) ? 0.08 : 0));
          if (wtn) {
            // glastunnel: lysande ribbor var 8:e tvärsnitt, rosa ribba var 32:a
-@@ -1979,11 +2652,13 @@ export class World {
+@@ -1979,11 +2744,13 @@ export class World {
      const shell = new THREE.BufferGeometry();
      shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
      shell.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -3839,7 +4283,7 @@ index 21e262f..d451cb2 100644
  
      // lysremsor (varje sida: två punkter per tvärsnitt, interleavad i lp[sd])
      const rows = i1 - i0 + 1;
-@@ -2033,6 +2708,7 @@ export class World {
+@@ -2033,6 +2800,7 @@ export class World {
        m.matrixAutoUpdate = false;
        m.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
        g.add(m);
@@ -3847,7 +4291,7 @@ index 21e262f..d451cb2 100644
      }
    }
  
-@@ -2085,6 +2761,7 @@ export class World {
+@@ -2085,6 +2853,7 @@ export class World {
        }
        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
        parts.push(geo);
@@ -3855,7 +4299,7 @@ index 21e262f..d451cb2 100644
        if (h > 330) beacons.push(x, base + h + 2, z);
        placed++;
      }
-@@ -2092,6 +2769,7 @@ export class World {
+@@ -2092,6 +2861,7 @@ export class World {
      parts.forEach((p) => p.dispose());
      const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ map: windowTexture(), vertexColors: true }));
      mesh.frustumCulled = false;
@@ -3863,7 +4307,7 @@ index 21e262f..d451cb2 100644
      this.beacons = new THREE.Points(
        new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(beacons, 3)),
        new THREE.PointsMaterial({ color: 0xff3b5c, size: 7, sizeAttenuation: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, map: beaconTexture() }),
-@@ -2133,6 +2811,8 @@ export class World {
+@@ -2133,6 +2903,8 @@ export class World {
      if (this.finishBeam) this.finishBeam.opacity = 0.4 + 0.25 * Math.sin(this.t * 3);
      if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
      for (const gr of this.gears) gr.o.rotation.z += dt * gr.w;
@@ -3872,6 +4316,22 @@ index 21e262f..d451cb2 100644
      this.t += dt;
    }
  }
+diff --git a/src/gamepad.ts b/src/gamepad.ts
+index e873eba..2e35f97 100644
+--- a/src/gamepad.ts
++++ b/src/gamepad.ts
+@@ -140,7 +140,10 @@ export class PadNav {
+   }
+   focusDefault(): void {
+     const its = this.items();
+-    this.setFocus(its.find((e) => e.classList.contains('primary')) ?? its[0] ?? null);
++    // i huvudmenyn: börja på den valda banan, så att man kan bläddra banor direkt
++    // och markören står kvar på banan efter ett val (menyn ritas om då)
++    const pick = its.find((e) => e.classList.contains('tp') && e.classList.contains('on'));
++    this.setFocus(pick ?? its.find((e) => e.classList.contains('primary')) ?? its[0] ?? null);
+   }
+   clear(): void {
+     this.setFocus(null);
 diff --git a/src/main.ts b/src/main.ts
 index e88e03e..e4e97a1 100644
 --- a/src/main.ts
@@ -3985,7 +4445,7 @@ index e88e03e..e4e97a1 100644
 +  document.body.append(panel, btn);
 +}
 diff --git a/src/strings.ts b/src/strings.ts
-index 813a976..3ba9ed1 100644
+index 813a976..6e6d77e 100644
 --- a/src/strings.ts
 +++ b/src/strings.ts
 @@ -165,7 +165,8 @@ const sv = {
@@ -4007,7 +4467,7 @@ index 813a976..3ba9ed1 100644
    shipKestrel: 'Kestrel',
    shipBastion: 'Bastion',
    shipShard: 'Shard',
-@@ -244,17 +245,17 @@ const sv = {
+@@ -244,17 +245,19 @@ const sv = {
    scorePulse: 'PULS TRÄFF!',
    respawn: 'Tillbaka i loppet',
    track: 'Bana',
@@ -4019,6 +4479,8 @@ index 813a976..3ba9ed1 100644
 +  trackMecha: 'Titan Works',
    trackMechaSub: 'Mecha · loopar, spiraler & korkskruvar',
 -  trackAbyss: 'Djuphavet',
++  trackKaiten: 'Kaiten Tokyo',
++  trackKaitenSub: 'Neo-Tokyo · staden som vänder sig upp och ner',
 +  trackAbyss: 'The Deep',
    trackAbyssSub: 'Under ytan · dyk, spiraler & två vägval',
 -  trackCryo: 'Kryobanan',
@@ -4032,7 +4494,7 @@ index 813a976..3ba9ed1 100644
    trackDuskSub: 'Skymning · ravin, genväg & tunnel',
    trackNeonSub: 'Natt · hopp, hål & kikaner',
    trackSunSub: 'Dag · tunnel, hopp & hårnålar',
-@@ -405,13 +406,14 @@ const en: Dictionary = {
+@@ -405,13 +408,14 @@ const en: Dictionary = {
    qualityAuto: 'Balanced',
    qualityHigh: 'Pretty',
    qualityLow: 'Max smooth',
@@ -4049,6 +4511,15 @@ index 813a976..3ba9ed1 100644
    shipKestrel: 'Kestrel',
    shipBastion: 'Bastion',
    shipShard: 'Shard',
+@@ -484,6 +488,8 @@ const en: Dictionary = {
+   trackSun: 'Sun Coast',
+   trackMecha: 'Titan Works',
+   trackMechaSub: 'Mecha · loops, spirals & corkscrews',
++  trackKaiten: 'Kaiten Tokyo',
++  trackKaitenSub: 'Neo-Tokyo · the city that turns upside down',
+   trackAbyss: 'The Deep',
+   trackAbyssSub: 'Underwater · dives, spirals & two routes',
+   trackCryo: 'Cryo Circuit',
 diff --git a/src/ui/ui.ts b/src/ui/ui.ts
 index 1d77c54..e54316a 100644
 --- a/src/ui/ui.ts
