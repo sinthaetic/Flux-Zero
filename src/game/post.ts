@@ -35,7 +35,7 @@ void main() {
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float aberr; uniform float vignette;
-uniform float mblur; uniform vec4 drops[24]; uniform vec4 dropV[24]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
+uniform float mblur; uniform vec4 drops[32]; uniform vec4 dropV[32]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
@@ -45,7 +45,7 @@ void main() {
   float inDrop = 0.0;
   // regndroppar på linsen: varje droppe är en liten omvänd lins (mörk kant, blänk). Rörliga droppar dras ut
   // i rörelseriktningen (tårform: rund front, smal svans) och lämnar ett smalt, vått spår som bryter ljuset svagt.
-  for (int i = 0; i < 24; i++) {
+  for (int i = 0; i < 32; i++) {
     vec4 dr = drops[i];
     if (dr.w <= 0.0) continue;
     vec4 dv = dropV[i];
@@ -200,8 +200,8 @@ export class Post {
       strength: { value: 0.85 },
       aberr: { value: 0.002 },
       vignette: { value: 0.55 },
-      drops: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
-      dropV: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, -1, 1, 0)) },
+      drops: { value: Array.from({ length: 32 }, () => new THREE.Vector4()) },
+      dropV: { value: Array.from({ length: 32 }, () => new THREE.Vector4(0, -1, 1, 0)) },
       aspect: { value: 1.6 },
       flash: { value: 0 },
       gloom: { value: 0 },

@@ -20,7 +20,7 @@ export interface WeatherShip {
   airH: number;
 }
 
-const MAX_DROPS = 24;
+const MAX_DROPS = 32;
 /** Regnar det under det här loppet? Avgörs en gång per lopp (inte vid varje väntetimer). */
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -273,8 +273,18 @@ export class Weather {
     if (this.theme === 'ice') return; // snö blir inte vattendroppar på linsen
     if (this.visible < 0.12 && !big) return;
     for (let i = 0; i < n; i++) {
-      const r = big ? rnd(0.045, 0.085) : rnd(0.014, 0.05) * (Math.random() < 0.2 ? 1.5 : 1);
-      this.addDrop({ x: rnd(0.04, 0.96), y: rnd(0.12, 0.95), r, age: 0, life: rnd(3, 7), vx: 0, vy: 0, seed: rnd(0, 100), hold: 0, trail: 0, dx: 0, dy: -1, bead: false });
+      // varierad storlek: många små pärlor, en del mellanstora, få stora (små sitter kvar längre, stora rinner)
+      const u = Math.random();
+      const r = big ? rnd(0.035, 0.085) * (Math.random() < 0.4 ? 0.5 : 1) : u < 0.45 ? rnd(0.008, 0.017) : u < 0.87 ? rnd(0.017, 0.038) : rnd(0.038, 0.07);
+      const x = rnd(0.04, 0.96), y = rnd(0.12, 0.95);
+      this.addDrop({ x, y, r, age: 0, life: r < 0.017 ? rnd(2, 5) : rnd(3, 7), vx: 0, vy: 0, seed: rnd(0, 100), hold: 0, trail: 0, dx: 0, dy: -1, bead: false });
+      // ett plask stänker ibland några mikropärlor runt nedslaget
+      if (r > 0.03 && Math.random() < 0.5) {
+        for (let k = 0, m = 1 + ((Math.random() * 3) | 0); k < m; k++) {
+          const a = rnd(0, 6.283), dd = r * rnd(1.4, 2.6);
+          this.addDrop({ x: x + Math.cos(a) * dd * 0.56, y: y + Math.sin(a) * dd, r: rnd(0.006, 0.012), age: 0, life: rnd(1.5, 3.5), vx: 0, vy: 0, seed: 0, hold: 0, trail: 0, dx: 0, dy: -1, bead: true });
+        }
+      }
     }
   }
   private addDrop(d: Drop): void {
@@ -444,7 +454,7 @@ export class Weather {
     for (let i = ds.length - 1; i >= 0; i--) {
       const d = ds[i];
       d.age += dt;
-      if (d.age > d.life || d.r < 0.006) {
+      if (d.age > d.life || d.r < 0.004) {
         ds.splice(i, 1);
         continue;
       }
@@ -493,7 +503,7 @@ export class Weather {
         // ibland blir en liten pärla kvar i spåret
         if (Math.random() < vl * dt * 9 && d.r > 0.02) {
           d.r *= 0.96;
-          this.addDrop({ x: d.x - (d.dx * d.r * 1.6) / aspect, y: d.y - d.dy * d.r * 1.6, r: d.r * rnd(0.22, 0.35), age: 0, life: rnd(0.8, 2.5), vx: 0, vy: 0, seed: 0, hold: 0, trail: 0, dx: 0, dy: -1, bead: true });
+          this.addDrop({ x: d.x - (d.dx * d.r * 1.6) / aspect, y: d.y - d.dy * d.r * 1.6, r: d.r * rnd(0.15, 0.4), age: 0, life: rnd(0.8, 2.5), vx: 0, vy: 0, seed: 0, hold: 0, trail: 0, dx: 0, dy: -1, bead: true });
         }
       } else d.trail = Math.max(0, d.trail - dt * 0.12); // spåret torkar
       if (d.x < -0.15 || d.x > 1.15 || d.y < -0.15 || d.y > 1.15) d.age = d.life;
