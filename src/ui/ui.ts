@@ -421,6 +421,7 @@ export class UI {
        </div>`,
     );
     this.wire(s);
+    this.wireNameForm(s);
     const btns = [...s.querySelectorAll<HTMLButtonElement>('footer .btn')];
     btns.forEach((b) => (b.disabled = true));
     window.setTimeout(() => btns.forEach((b) => (b.disabled = false)), 1500);
@@ -718,19 +719,24 @@ export class UI {
       );
       s.addEventListener('fz-saved', () => (saved = true));
     }
+    this.wireNameForm(s);
+  }
+
+  /** Initialformuläret i resultatrutorna: sparar utan att sidan laddas om. */
+  private wireNameForm(s: HTMLElement): void {
     const form = s.querySelector<HTMLFormElement>('form');
-    if (form) {
-      const input = form.querySelector('input')!;
-      input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-Z0-9ÅÄÖ]/g, '').slice(0, 3)));
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const name = input.value.padEnd(3, 'A').slice(0, 3);
-        this.a.saveScore(name);
-        form.classList.add('hidden');
-        s.querySelector('[data-f=saved]')!.classList.remove('hidden');
-        s.dispatchEvent(new Event('fz-saved'));
-      });
-    }
+    if (!form) return;
+    const input = form.querySelector('input')!;
+    input.addEventListener('input', () => (input.value = input.value.toUpperCase().replace(/[^A-Z0-9ÅÄÖ]/g, '').slice(0, 3)));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      input.blur();
+      const name = input.value.padEnd(3, 'A').slice(0, 3);
+      this.a.saveScore(name);
+      form.classList.add('hidden');
+      s.querySelector('[data-f=saved]')?.classList.remove('hidden');
+      s.dispatchEvent(new Event('fz-saved'));
+    });
   }
 
   private wire(root: HTMLElement): void {
