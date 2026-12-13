@@ -611,7 +611,7 @@ index 1656668..e1dd6af 100644
      // skak
 diff --git a/src/game/citylife.ts b/src/game/citylife.ts
 new file mode 100644
-index 0000000..7304449
+index 0000000..6ef49a7
 --- /dev/null
 +++ b/src/game/citylife.ts
 @@ -0,0 +1,389 @@
@@ -920,9 +920,9 @@ index 0000000..7304449
 +      : theme === 'mecha' ? [0xff6a1a, 0xff3a2a, 0x7ad0ff]
 +      : [0xff2bd6, 0x5a3cff, 0x19b6ff];
 +    const layers = [
-+      { y: ty - 110, c: hz[0], o: 0.16 },
-+      { y: ty - 170, c: hz[1], o: theme === 'cyber' || theme === 'mecha' ? 0.14 : theme === 'ice' ? 0.12 : 0.22 },
-+      { y: ty - 230, c: hz[2], o: 0.18 },
++      { y: ty - 110, c: hz[0], o: theme === 'tokyo' ? 0.06 : 0.16 },
++      { y: ty - 170, c: hz[1], o: theme === 'cyber' || theme === 'mecha' ? 0.14 : theme === 'ice' ? 0.12 : theme === 'tokyo' ? 0.08 : 0.22 },
++      { y: ty - 230, c: hz[2], o: theme === 'tokyo' ? 0.07 : 0.18 },
 +    ];
 +    for (const L of layers) {
 +      const t = ht.clone();
@@ -1017,7 +1017,7 @@ index 5eca4ec..675197e 100644
    mecha: { top: 0x0a0c10, mid: 0x2a2f38, hor: 0xff6a1a, bot: 0x050506, panels: [0xffffff, 0xff6a1a, 0x7ad0ff], sun: null, k: 5 },
    water: { top: 0x021428, mid: 0x06507a, hor: 0x2affd0, bot: 0x01060e, panels: [0x2affd0, 0xff2bd6, 0x19e6ff], sun: null, k: 5 },
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..85beb28 100644
+index 411ad68..deec539 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -8,7 +8,8 @@ const BARRIERS_ON = false;
@@ -1124,11 +1124,16 @@ index 411ad68..85beb28 100644
  
      this.scene.add(this.ship.group);
      this.scene.add(this.ship.underglow);
-@@ -197,6 +245,12 @@ export class Game {
+@@ -197,6 +245,17 @@ export class Game {
      this.sunLight.intensity = th.sunI;
      this.sunLight.position.set(...th.sunPos);
      this.post.setDay(!isNight(this.track.def.theme));
 +    this.post.halo = PREVIEW && this.track.def.theme === 'tokyo' ? 1 : 0;
++    if (this.post.halo) {
++      // klarare luft: mindre glöd från medelljusa ytor
++      this.post.bloomK = 0.75;
++      this.post.setThreshold(0.75);
++    }
 +    this.base.fog.setHex(th.fog);
 +    this.base.near = th.near;
 +    this.base.far = th.far;
@@ -1137,7 +1142,7 @@ index 411ad68..85beb28 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -211,14 +265,118 @@ export class Game {
+@@ -211,14 +270,118 @@ export class Game {
      this.world.setEnv(this.env);
      this.weather.begin(this.track.def.theme, true);
      if (this.ambient) this.scene.remove(this.ambient.group);
@@ -1257,7 +1262,7 @@ index 411ad68..85beb28 100644
      this.items.events = {
        pickup: (s, id) => s === this.ship && this.events.itemGot?.(id),
        used: (s, id) => s === this.ship && this.events.itemUsed?.(id),
-@@ -253,6 +411,7 @@ export class Game {
+@@ -253,6 +416,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -1265,7 +1270,7 @@ index 411ad68..85beb28 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -262,12 +421,13 @@ export class Game {
+@@ -262,12 +426,13 @@ export class Game {
    setQuality(q: Quality): void {
      this.quality = q;
      // Max flyt: lättare värld (färre byggnader och sökljus) – byggs om direkt i menyn, annars vid nästa banbyte
@@ -1280,7 +1285,7 @@ index 411ad68..85beb28 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -275,8 +435,41 @@ export class Game {
+@@ -275,8 +440,41 @@ export class Game {
      this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
      // TV: börja på ca 480p och höj bara om det finns marginal (hellre mjukt än hackigt)
      if (isTV) this.pixelRatio = Math.min(this.pixelRatioCap, 480 / Math.max(360, window.innerHeight));
@@ -1322,7 +1327,7 @@ index 411ad68..85beb28 100644
  
    resize(): void {
      const w = window.innerWidth;
-@@ -285,6 +478,7 @@ export class Game {
+@@ -285,6 +483,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -1330,7 +1335,7 @@ index 411ad68..85beb28 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -311,11 +505,16 @@ export class Game {
+@@ -311,11 +510,16 @@ export class Game {
      }
      this.cam.camera.clearViewOffset();
      this.ship.group.scale.setScalar(1);
@@ -1348,7 +1353,7 @@ index 411ad68..85beb28 100644
    }
  
    /** Liten "pop" när ett skepp byts i showcase. */
-@@ -325,9 +524,42 @@ export class Game {
+@@ -325,9 +529,42 @@ export class Game {
    }
    private popT = 1;
  
@@ -1391,7 +1396,7 @@ index 411ad68..85beb28 100644
      const ship = this.ship;
      ship.update(dt, this.track, 0, false, this.world.pads, { cruise: 0 });
      const e = 1 - Math.pow(1 - this.popT, 3);
-@@ -351,6 +583,8 @@ export class Game {
+@@ -351,6 +588,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -1400,7 +1405,7 @@ index 411ad68..85beb28 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -478,7 +712,7 @@ export class Game {
+@@ -478,7 +717,7 @@ export class Game {
  
    // ---- huvudloop ----
    private tick(dt: number): void {
@@ -1409,7 +1414,7 @@ index 411ad68..85beb28 100644
      if (this.showcase) {
        this.tickShowcase(dt);
        return;
-@@ -489,6 +723,10 @@ export class Game {
+@@ -489,6 +728,10 @@ export class Game {
        this.render(0);
        return;
      }
@@ -1420,7 +1425,7 @@ index 411ad68..85beb28 100644
  
      if (this.state === 'countdown' && this.introT > 0) {
        // intro: kameran svepar över startfältet innan nedräkningen
-@@ -517,7 +755,7 @@ export class Game {
+@@ -517,7 +760,7 @@ export class Game {
          this.events.hitWall?.();
        }
        if (r.padHit || r.boostStarted) {
@@ -1429,7 +1434,7 @@ index 411ad68..85beb28 100644
          this.weather.splash(2);
        }
        if (r.knockedOut) {
-@@ -784,6 +1022,8 @@ export class Game {
+@@ -784,6 +1027,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -1438,7 +1443,7 @@ index 411ad68..85beb28 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,26 +1037,26 @@ export class Game {
+@@ -797,26 +1042,26 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -1474,7 +1479,7 @@ index 411ad68..85beb28 100644
    }
  
    setWeatherMode(m: WeatherMode): void {
-@@ -830,7 +1070,10 @@ export class Game {
+@@ -830,7 +1075,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -1486,7 +1491,7 @@ index 411ad68..85beb28 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +1082,23 @@ export class Game {
+@@ -839,15 +1087,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -1515,7 +1520,7 @@ index 411ad68..85beb28 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +1106,7 @@ export class Game {
+@@ -855,6 +1111,7 @@ export class Game {
      }
    }
  
@@ -1724,7 +1729,7 @@ index 0000000..2554bdf
 +  }
 +}
 diff --git a/src/game/post.ts b/src/game/post.ts
-index 4bc8a4f..ec781a0 100644
+index 4bc8a4f..13b727a 100644
 --- a/src/game/post.ts
 +++ b/src/game/post.ts
 @@ -13,7 +13,10 @@ void main() {
@@ -1803,21 +1808,21 @@ index 4bc8a4f..ec781a0 100644
    col += clamp(col - nb * 0.25, -0.15, 0.15) * 0.55 * grade;
 +  if (!(dot(col, vec3(1.0)) < 1.0e5)) col = vec3(0.0); // NaN/oändligt från scenen
    col += texture2D(tBloom, uv).rgb * strength;
-+  // linshalo (Kaiten Tokyo): anamorfa strimmor, en ljusring kring starka ljus och ett spöke mittemot
++  // linshalo (Kaiten Tokyo): bara de allra starkaste ljuspunkterna ger strimmor/ring – resten av neonet påverkar inte,
++  // så effekten dyker upp ibland (när en stark lampa hamnar i bild) i stället för att ligga som dis över allt
 +  if (halo > 0.001) {
 +    vec3 st = vec3(0.0);
 +    for (int i = 1; i <= 8; i++) {
-+      float o = float(i) * 0.03;
++      float o = float(i) * 0.028;
 +      float w = 1.0 - float(i) / 9.0;
-+      st += (texture2D(tBloom, uv + vec2(o, 0.0)).rgb + texture2D(tBloom, uv - vec2(o, 0.0)).rgb) * w;
++      vec3 a = texture2D(tBloom, uv + vec2(o, 0.0)).rgb, b = texture2D(tBloom, uv - vec2(o, 0.0)).rgb;
++      st += (max(a - 0.9, 0.0) + max(b - 0.9, 0.0)) * w;
 +    }
-+    col += st * vec3(0.5, 0.72, 1.0) * 0.07 * halo;
++    col += st * vec3(0.55, 0.75, 1.0) * 0.18 * halo;
 +    vec2 hv = (vec2(0.5) - uv) * vec2(aspect, 1.0);
 +    vec2 hd = normalize(hv + 1e-5) * 0.26 / vec2(aspect, 1.0);
 +    vec3 hr = vec3(texture2D(tBloom, uv + hd * 1.04).r, texture2D(tBloom, uv + hd).g, texture2D(tBloom, uv + hd * 0.96).b);
-+    col += hr * 0.3 * halo;
-+    vec2 gu = vec2(1.0) - uv;
-+    col += texture2D(tBloom, 0.5 + (gu - 0.5) * 0.7).rgb * vec3(1.0, 0.5, 0.9) * 0.12 * halo;
++    col += max(hr - 0.9, 0.0) * 0.5 * halo;
 +  }
    // solstrålar (skärmrymd): ljusa delar av himlen smetas mot solen, hinder blockerar
    if (sunU.z > 0.01) {
@@ -1842,16 +1847,20 @@ index 4bc8a4f..ec781a0 100644
    private liteMat: THREE.ShaderMaterial;
    private rt!: THREE.WebGLRenderTarget;
    private a!: THREE.WebGLRenderTarget;
-@@ -142,6 +194,8 @@ export class Post {
+@@ -142,6 +194,12 @@ export class Post {
  
    /** Bloomstyrka (dagljus behöver mindre). */
    bloomK = 1;
 +  /** Linshalo (0–1). */
 +  halo = 0;
++
++  setThreshold(v: number): void {
++    this.extract.uniforms.threshold.value = v;
++  }
  
    setDay(day: boolean): void {
      this.bloomK = day ? 0.3 : 1;
-@@ -162,9 +216,11 @@ export class Post {
+@@ -162,9 +220,11 @@ export class Post {
        tScene: { value: null },
        tBloom: { value: null },
        strength: { value: 0.85 },
@@ -1864,7 +1873,7 @@ index 4bc8a4f..ec781a0 100644
        aspect: { value: 1.6 },
        flash: { value: 0 },
        gloom: { value: 0 },
-@@ -187,9 +243,10 @@ export class Post {
+@@ -187,9 +247,10 @@ export class Post {
      this.a?.dispose();
      this.b?.dispose();
      const opts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
@@ -1878,7 +1887,7 @@ index 4bc8a4f..ec781a0 100644
      this.a = new THREE.WebGLRenderTarget(bw, bh, opts);
      this.b = new THREE.WebGLRenderTarget(bw, bh, opts);
      this.size.set(bw, bh);
-@@ -202,9 +259,10 @@ export class Post {
+@@ -202,9 +263,10 @@ export class Post {
    }
  
    /** Väderparametrar till slutpasset (linsdroppar, mörkare/avmättad bild, blixt). */
@@ -1890,7 +1899,7 @@ index 4bc8a4f..ec781a0 100644
      u.aspect.value = aspect;
      u.flash.value = flash;
      u.gloom.value = gloom;
-@@ -245,16 +303,17 @@ export class Post {
+@@ -245,16 +307,17 @@ export class Post {
      // två blurrunder (horisontell + vertikal) i kvartsupplösning
      for (let i = 0; i < 3; i++) {
        this.blur.uniforms.tDiffuse.value = this.a.texture;
@@ -3325,7 +3334,7 @@ index bb59204..9d7aa07 100644
      // blixtens ljus: två-tre snabba blinkningar
      this.flash = Math.max(0, this.flash - dt * 3.2);
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 21e262f..36caff1 100644
+index 21e262f..a5b4248 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -1,6 +1,8 @@
@@ -3341,7 +3350,7 @@ index 21e262f..36caff1 100644
  }
  export const THEMES: Record<Theme, ThemeCfg> = {
    night: { fog: FOG_COLOR, near: 60, far: 950, hemiSky: 0x8aa8ff, hemiGround: 0x301050, hemiI: 1.6, sun: 0xff7ad9, sunI: 1.4, sunPos: [-0.4, 0.8, 0.5] },
-+  tokyo: { fog: 0x1a0830, near: 70, far: 1100, hemiSky: 0x9a8aff, hemiGround: 0x3a1050, hemiI: 1.6, sun: 0xff6ad0, sunI: 1.4, sunPos: [-0.4, 0.7, 0.5] },
++  tokyo: { fog: 0x0c0418, near: 220, far: 2200, hemiSky: 0x8a90ff, hemiGround: 0x1a0828, hemiI: 1.0, sun: 0xc0b0ff, sunI: 0.8, sunPos: [-0.4, 0.7, 0.5] },
    mecha: { fog: 0x14100e, near: 70, far: 1050, hemiSky: 0xb0c4d8, hemiGround: 0x3a1a10, hemiI: 1.5, sun: 0xffa060, sunI: 1.5, sunPos: [-0.5, 0.55, 0.45] },
    cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
    water: { fog: 0x04243a, near: 50, far: 900, hemiSky: 0x4ad0ff, hemiGround: 0x0a2a40, hemiI: 1.7, sun: 0x7affe8, sunI: 1.4, sunPos: [-0.3, 0.9, 0.3] },
@@ -3779,11 +3788,11 @@ index 21e262f..36caff1 100644
 +      m.map = null;
 +      m.emissiveMap = null;
 +      m.emissive.setHex(0x000000);
-+      m.roughness = 0.32;
-+      m.metalness = 0.55;
-+      this.roadBase = { rough: 0.32, env: Math.max(1, m.envMapIntensity) };
++      m.roughness = 0.38;
++      m.metalness = 0.25;
++      this.roadBase = { rough: 0.38, env: 0.55 };
 +      m.envMapIntensity = this.roadBase.env;
-+      m.userData.metal = 0.55;
++      m.userData.metal = 0.25;
 +      const prev = m.onBeforeCompile;
 +      const U = {
 +        pvRoadA: { value: new THREE.Color(cols[0]) },
