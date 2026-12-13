@@ -566,8 +566,8 @@ export class World {
       const sz = bb.getSize(new THREE.Vector3());
       const wid = Math.max(sz.x, sz.z);
       const sxz = (2 * sp.rad * (big ? 1.1 : 0.85)) / wid;
-      // i Blender låg vattenytan ~31,7 m över modellens nederkant; synlig höjd = resten
-      const WL = 31.7;
+      // klipporna (tools/blender rocks2.py) har vattenytan 5 m över nederkanten
+      const WL = 5;
       const vis = Math.max(5, sz.y - WL);
       const sy = Math.min(sxz * 1.6, Math.max(sxz * 0.65, sp.h / vis));
       q.setFromAxisAngle(yAxis, r() * Math.PI * 2);
