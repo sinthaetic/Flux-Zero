@@ -14,7 +14,7 @@ const HOVER = 1.1;
 /** Motorlåga: brusande, fladdrande kon med vitglödande kärna nära munstycket och trasig spets. */
 function makeFlameMat(color: THREE.Color): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { color: { value: color }, time: { value: 0 }, boost: { value: 0 } },
+    uniforms: { color: { value: color }, time: { value: 0 }, boost: { value: 0 }, power: { value: 0.7 }, scroll: { value: 0 } },
     vertexShader: /* glsl */ `
       uniform float time;
       varying vec2 vUv; varying vec3 vN; varying vec3 vV;
@@ -33,7 +33,7 @@ function makeFlameMat(color: THREE.Color): THREE.ShaderMaterial {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 color; uniform float time; uniform float boost;
+      uniform vec3 color; uniform float time; uniform float boost; uniform float power; uniform float scroll;
       varying vec2 vUv; varying vec3 vN; varying vec3 vV;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
@@ -42,14 +42,17 @@ function makeFlameMat(color: THREE.Color): THREE.ShaderMaterial {
       }
       void main() {
         float a = vUv.y; // 0 = munstycket, 1 = spetsen
-        vec2 q = vec2(vUv.x * 10.0, a * 5.0 - time * 11.0);
+        vec2 q = vec2(vUv.x * 10.0, a * 5.0 - scroll);
         float n = noise(q) * 0.6 + noise(q * 2.3 + 7.0) * 0.4;
         float facing = abs(dot(normalize(vN), normalize(vV)));
         float body = pow(1.0 - a, 1.3) * (0.45 + 0.9 * n);
-        float core = pow(facing, 2.5) * pow(1.0 - a, 4.0);
+        // kärnan växer med gaspådraget: kort och dov vid broms, lång och vit vid boost
+        float core = pow(facing, 2.5) * pow(1.0 - a, mix(9.0, 2.6, clamp(power / 1.6, 0.0, 1.0)));
+        // stötdiamanter (efterbrännare) vid boost
+        float dia = boost * pow(max(0.0, sin(a * 28.0 - 1.2)), 10.0) * pow(1.0 - a, 1.5) * facing;
         // spetsen trasas sönder av bruset i stället för att sluta i en hård kon
         float shred = smoothstep(0.0, 0.3, n + 0.55 - a * 1.1);
-        vec3 c = color * body * (0.55 + 0.75 * facing) * shred * 1.6 + vec3(1.0, 0.96, 0.9) * core * (1.4 + boost * 1.2);
+        vec3 c = color * body * (0.55 + 0.75 * facing) * shred * (0.9 + power * 0.6) + vec3(1.0, 0.96, 0.9) * (core * (1.1 + boost * 1.4) + dia * 1.6);
         gl_FragColor = vec4(c, 1.0);
       }`,
     transparent: true,
@@ -134,6 +137,12 @@ export class Ship {
   private respawnX = 0;
   private flames: THREE.Mesh[] = [];
   private flameSeed = Math.random() * 100;
+  /** Gaspådrag för lågan: mål (från körningen), utjämnat värde och en kort extra puff när boost tänds. */
+  private thrTgt = 0.7;
+  private thr = 0.7;
+  private thrKick = 0;
+  private flameScroll = 0;
+  private lastFlameT: number | undefined;
   private flameGlow: THREE.Sprite[] = [];
   private baseGlow = 0x19e6ff;
   private flameCol = new THREE.Color(0x19e6ff);
@@ -524,6 +533,11 @@ export class Ship {
     const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : this.speed < BASE_SPEED * 0.88 ? 95 : 48) * this.accelK : braking ? 170 : 40);
     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), acc * dt);
     if (!drive && !opts.cruise) this.speed = 0;
+    // lågan: broms → nästan släckt, gas/acceleration → full, boost → längst; träff/snurr → hackar
+    const accelerating = this.speed < target - 2;
+    this.thrTgt = !drive ? 0.35 : braking ? 0.12 : this.boosting ? 1.55 : accelerating ? 1.15 : 0.72;
+    if (this.spinT > 0) this.thrTgt *= Math.random() < 0.5 ? 0.2 : 1.1;
+    if (res.boostStarted) this.thrKick = 0.7;
 
     // sidled
     if (this.inGap || this.freeAir || this.flight) steerIn *= Math.min(1, (this.freeAir ? 0.6 : 0.5) * this.traits.airSteer); // lite styrning i luften
@@ -713,17 +727,32 @@ export class Ship {
     }
 
     // motorflamma
-    const len = 1.2 + (this.speed / BASE_SPEED) * 1.3 + this.boostK * 1.6 + Math.sin(this.t * 40) * 0.15;
+    // fjädrande gaspådrag: snabbt upp, lite långsammare ner
+    const dtF = Math.min(0.05, Math.max(0, this.t - (this.lastFlameT ?? this.t)));
+    this.lastFlameT = this.t;
+    this.thr += (this.thrTgt - this.thr) * Math.min(1, dtF * (this.thrTgt > this.thr ? 9 : 4.5));
+    this.thrKick *= Math.exp(-dtF * 4);
+    const pw = this.thr + this.thrKick;
+    this.flameScroll += dtF * (5 + pw * 9);
+    // ojämnt fladder: två brusande frekvenser, kraftigare ju mer gas
+    const fl = 1 + (Math.sin(this.t * 37 + this.flameSeed) * 0.5 + Math.sin(this.t * 71.3 + this.flameSeed * 2) * 0.35 + Math.sin(this.t * 13.1) * 0.15) * 0.09 * (0.5 + pw);
+    const len = (0.35 + pw * 1.75 + (this.speed / BASE_SPEED) * 0.35) * fl;
     const col = this.flameCol;
     const fu = this.flameMat.uniforms;
     fu.time.value = this.t + this.flameSeed;
     fu.boost.value = this.boostK;
+    fu.power.value = pw;
+    fu.scroll.value = this.flameScroll;
     col.setHex(this.baseGlow).lerp(BOOST_COL, this.boostK);
     if (this.braking) col.setHex(0xff2b4a);
-    for (const fl of this.flames) fl.scale.set(1 + this.boostK * 0.4, 1 + this.boostK * 0.4, len);
+    this.flames.forEach((f2, i) => {
+      const own = 1 + Math.sin(this.t * 29 + i * 2.1 + this.flameSeed) * 0.05 * pw;
+      const w = (0.72 + pw * 0.3) * own;
+      f2.scale.set(w, w, len * own);
+    });
     for (const sp of this.flameGlow) {
       (sp.material as THREE.SpriteMaterial).color.copy(col);
-      sp.scale.setScalar((0.8 + this.boostK * 1.2) * (0.92 + 0.08 * Math.sin(this.t * 37 + this.flameSeed) + 0.05 * Math.sin(this.t * 61)));
+      sp.scale.setScalar((0.35 + pw * 0.6 + this.boostK * 0.5) * fl);
     }
 
     // ljuspöl
