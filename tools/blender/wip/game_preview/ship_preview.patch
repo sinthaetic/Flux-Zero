@@ -1,5 +1,5 @@
 diff --git a/src/audio/audio.ts b/src/audio/audio.ts
-index 28d9ce1..ab60777 100644
+index 28d9ce1..48611b5 100644
 --- a/src/audio/audio.ts
 +++ b/src/audio/audio.ts
 @@ -138,28 +138,35 @@ export class AudioEngine {
@@ -97,7 +97,7 @@ index 28d9ce1..ab60777 100644
    // ---- regn & åska ----
    private rainWash: { g: GainNode; lfoG: GainNode } | null = null;
    private lastDrop = 0;
-@@ -314,32 +281,327 @@ export class AudioEngine {
+@@ -314,32 +281,284 @@ export class AudioEngine {
      s.stop(t + 4.2);
    }
  
@@ -251,39 +251,6 @@ index 28d9ce1..ab60777 100644
 +    this.osc({ f: f0, f1, drop: dur * 0.45, dur, vol, when, att: 0.001, wet: 0.05 });
 +  }
 +
-+  /** jetsug: högpassat brus genom en svepande kamfilter-flanger, ingen bas */
-+  private jet(o: { dur: number; vol: number; d0: number; d1: number; hp: number; when?: number; att?: number; wet?: number }): void {
-+    const c = this.ctx;
-+    if (!c || !this.chain()) return;
-+    const t = c.currentTime + (o.when ?? 0);
-+    const s = c.createBufferSource();
-+    s.buffer = this.noiseBuf;
-+    const hp = c.createBiquadFilter();
-+    hp.type = 'highpass';
-+    hp.frequency.value = o.hp;
-+    hp.Q.value = 0.7;
-+    const dl = c.createDelay(0.05);
-+    dl.delayTime.setValueAtTime(o.d0, t);
-+    dl.delayTime.exponentialRampToValueAtTime(o.d1, t + o.dur);
-+    const fb = c.createGain();
-+    fb.gain.value = 0.72;
-+    const g = c.createGain();
-+    this.env(g, t, o.vol, o.att ?? 0.05, o.dur);
-+    const lp = c.createBiquadFilter();
-+    lp.type = 'lowpass';
-+    lp.frequency.value = 6500;
-+    lp.Q.value = 0.5;
-+    s.connect(lp);
-+    lp.connect(hp);
-+    hp.connect(g);
-+    hp.connect(dl);
-+    dl.connect(fb);
-+    fb.connect(dl);
-+    dl.connect(g);
-+    this.route(g, o.wet ?? 0.3);
-+    s.start(t, Math.random() * 1.5);
-+    s.stop(t + o.dur + 0.05);
-+  }
 +  /** elektriskt sprak: täta, slumpade högfrekventa knäppar */
 +  private crackle(dur: number, vol: number, rate: number, when = 0, lo = 2500, hi = 7000): void {
 +    let tt = 0;
@@ -360,54 +327,44 @@ index 28d9ce1..ab60777 100644
 +  }
 +  fireSfx(item?: string): void {
 +    if (item === 'pulse') {
-+      // plasmaskott: skarpt knäpp + stigande, ljus laddningston + sprak
-+      this.nz({ dur: 0.025, vol: 0.4, f: 4000, type: 'highpass', wet: 0.1 });
-+      this.jet({ dur: 0.35, vol: 0.24, d0: 0.004, d1: 0.0004, hp: 1500, att: 0.005, wet: 0.35 });
-+      this.nz({ dur: 0.25, vol: 0.3, f: 1200, f1: 2600, q: 1.6, att: 0.004, wet: 0.35 });
-+      this.osc({ f: 700, f1: 1800, drop: 0.12, dur: 0.22, vol: 0.08, type: 'sawtooth', lp: 5000, wet: 0.4 });
-+      this.crackle(0.3, 0.3, 70);
++      // plasmaskott: mjukt "tsjoff" som stiger, lite dovt sprak
++      this.nz({ dur: 0.24, vol: 0.38, f: 800, f1: 1900, q: 1.1, att: 0.006, wet: 0.2 });
++      this.osc({ f: 520, f1: 1040, drop: 0.14, dur: 0.22, vol: 0.09, type: 'triangle', lp: 2000, wet: 0.25 });
++      this.crackle(0.22, 0.14, 50, 0.02, 1200, 3000);
 +    } else if (item === 'mine') {
-+      // metalliskt klonk när minan släpps
-+      [412, 1093, 1817, 2911].forEach((f, i) => this.osc({ f, dur: 0.35 - i * 0.05, vol: 0.08 - i * 0.012, wet: 0.35 }));
-+      this.nz({ dur: 0.06, vol: 0.25, f: 2500, q: 1.5, wet: 0.2 });
-+      this.kick(110, 50, 0.14, 0.35);
++      // dovt metalliskt klonk när minan släpps
++      this.kick(140, 80, 0.08, 0.25);
++      [330, 870].forEach((f, i) => this.osc({ f, dur: 0.3 - i * 0.08, vol: 0.05 - i * 0.02, wet: 0.25 }));
++      this.nz({ dur: 0.08, vol: 0.1, f: 1200, type: 'lowpass', q: 0.6, wet: 0.15 });
 +    } else if (item === 'shield') {
-+      // sköld: stigande skimmer
-+      for (const d of [-12, 0, 12]) this.osc({ f: 220, f1: 440, dur: 0.7, vol: 0.06, type: 'sawtooth', detune: d, lp: 400, lp1: 5000, att: 0.06, wet: 0.5 });
-+      this.fm({ f: 880, f1: 1760, ratio: 2.01, index: 1.5, dur: 0.6, vol: 0.06, att: 0.05, wet: 0.6 });
++      // sköld: mjukt stigande skimmer
++      for (const d of [-12, 12]) this.osc({ f: 330, f1: 660, dur: 0.7, vol: 0.055, type: 'sawtooth', detune: d, lp: 500, lp1: 2200, att: 0.08, wet: 0.4 });
++      this.fm({ f: 660, f1: 1320, ratio: 2.01, index: 0.8, dur: 0.6, vol: 0.055, att: 0.06, wet: 0.45 });
 +    } else {
-+      // missil: tändknall + raketsug som drar iväg
-+      this.nz({ dur: 0.05, vol: 0.45, f: 3000, type: 'highpass', wet: 0.1 });
-+      this.kick(150, 42, 0.2, 0.6);
-+      this.nz({ dur: 0.75, vol: 0.32, f: 2400, f1: 500, type: 'lowpass', q: 0.7, att: 0.02, wet: 0.35, grit: true });
-+      this.nz({ dur: 0.6, vol: 0.14, f: 5000, f1: 1500, q: 1.2, att: 0.04, wet: 0.4 });
++      // missil: dov tändning + raketsus som drar iväg
++      this.kick(130, 70, 0.12, 0.3);
++      this.nz({ dur: 0.65, vol: 0.26, f: 800, f1: 1400, q: 0.7, att: 0.02, wet: 0.25 });
++      this.nz({ dur: 0.25, vol: 0.1, f: 1500, type: 'lowpass', q: 0.6, att: 0.004, wet: 0.15 });
 +    }
 +  }
-+  /** explosion: knäck + djupt slag + mullrande, lätt distat brus + hall */
-+explodeSfx(size = 1): void {
-+    // missil: skarp, ljus detonation + splitter
-+    this.nz({ dur: 0.04, vol: 0.6 * size, f: 1800, type: 'highpass', wet: 0.2 });
-+    this.kick(110, 45, 0.22, 0.7 * size);
-+    this.nz({ dur: 0.7, vol: 0.42 * size, f: 2600, type: 'lowpass', q: 0.5, att: 0.003, wet: 0.5, grit: true });
-+    this.nz({ dur: 0.45, vol: 0.16 * size, f: 5000, type: 'highpass', wet: 0.45, when: 0.01 });
-+    this.crackle(0.6, 0.14 * size, 45, 0.08, 1500, 6000);
++  /** missilträff: dov smäll med mullrande svans */
++  explodeSfx(size = 1): void {
++    this.kick(120, 55, 0.2, 0.55 * size);
++    this.nz({ dur: 0.6, vol: 0.45 * size, f: 1400, type: 'lowpass', q: 0.5, att: 0.003, wet: 0.35 });
++    this.crackle(0.45, 0.05 * size, 35, 0.06, 800, 2500);
 +  }
-+  /** mina: tung, djup sprängning med lång mullring och metalliskt eko */
++  /** mina: tung, djup sprängning med lång mullring och svagt metalliskt eko */
 +  mineBoomSfx(): void {
-+    this.nz({ dur: 0.02, vol: 0.3, f: 3000, type: 'highpass', wet: 0.1 });
-+    this.osc({ f: 48, dur: 0.6, vol: 0.75, att: 0.004, wet: 0.05 });
-+    this.nz({ dur: 1.5, vol: 0.55, f: 520, type: 'lowpass', q: 0.5, att: 0.01, wet: 0.55, grit: true, rate: 0.5 });
-+    this.nz({ dur: 0.9, vol: 0.14, f: 1800, q: 0.7, att: 0.02, wet: 0.6 });
-+    [311, 847, 1529, 2389].forEach((f, i) => this.osc({ f, dur: 1.1 - i * 0.2, vol: 0.035 - i * 0.007, att: 0.004, wet: 0.7, when: 0.01 }));
++    this.osc({ f: 48, dur: 0.6, vol: 0.5, att: 0.004, wet: 0.05 });
++    this.nz({ dur: 1.2, vol: 0.35, f: 500, type: 'lowpass', q: 0.5, att: 0.01, wet: 0.4, rate: 0.5 });
++    [311, 847].forEach((f, i) => this.osc({ f, dur: 0.9 - i * 0.2, vol: 0.022 - i * 0.008, att: 0.004, wet: 0.5, when: 0.01 }));
 +  }
-+  /** pulsträff: elektrisk stöt med sprakande svans */
-+shockSfx(): void {
-+    // pulsträff: kraftig ljusbåge – vit smäll, sprakande gnistregn, elektriskt surr
-+    this.nz({ dur: 0.04, vol: 0.6, f: 1500, type: 'highpass', wet: 0.2 });
-+    this.osc({ f: 55, dur: 0.22, vol: 0.4, att: 0.002, wet: 0.05 });
-+    this.crackle(0.7, 0.32, 110, 0.02, 2000, 9000);
-+    this.jet({ dur: 0.6, vol: 0.2, d0: 0.0011, d1: 0.0028, hp: 1800, att: 0.005, wet: 0.45 });
-+    this.osc({ f: 120, dur: 0.45, vol: 0.05, type: 'sawtooth', lp: 3500, lp1: 900, grit: true });
++  /** pulsträff: elektrisk stöt – dovt surr och sprak */
++  shockSfx(): void {
++    this.osc({ f: 55, dur: 0.2, vol: 0.25, att: 0.002, wet: 0.05 });
++    this.nz({ dur: 0.3, vol: 0.2, f: 1500, q: 2, att: 0.003, wet: 0.25 });
++    this.osc({ f: 220, dur: 0.4, vol: 0.07, type: 'sawtooth', lp: 1200, lp1: 500, wet: 0.2 });
++    this.crackle(0.5, 0.22, 60, 0.02, 1000, 3000);
 +  }
 +  private lastImpact = -1;
 +  /** vägg/krock: dov, kort duns med lite metall – inget gnissel */
