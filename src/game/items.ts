@@ -124,6 +124,40 @@ export class ItemSystem {
     }
   }
 
+  /** Förhandsversion: vapencell ur Blender – metallbur, lysande kristallkärna som snurrar, neonband och en ljuscirkel under. */
+  private pvCore: THREE.MeshBasicMaterial | null = null;
+  previewCells(kit: Map<string, THREE.Mesh[]> | null, env: THREE.Texture | null): void {
+    const parts = kit?.get('cell');
+    if (!parts || this.pvCore) return;
+    const frame = new THREE.MeshStandardMaterial({ color: 0x1a1e26, metalness: 0.85, roughness: 0.3, envMap: env });
+    const core = new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    const band = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x19e6ff).multiplyScalar(2.2) });
+    this.pvCore = core;
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.6, 2.2, 32).rotateX(-Math.PI / 2),
+      new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: { col: { value: new THREE.Color(0xff2bd6) } },
+        vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: 'uniform vec3 col; varying vec2 vP; void main(){ float r = length(vP); float a = smoothstep(2.2,1.2,r) * smoothstep(0.6,1.0,r) * 0.35 + smoothstep(0.06,0.0,abs(r-1.7)) * 0.5; gl_FragColor = vec4(col * a, 1.0); }',
+      }),
+    );
+    for (const p of this.pickups) {
+      p.mesh.clear();
+      const cage = new THREE.Group();
+      const gem = new THREE.Group();
+      for (const m of parts) {
+        const nm = (m.material as THREE.Material).name;
+        const mm = new THREE.Mesh(m.geometry, nm === 'frame' ? frame : nm === 'core' ? core : band);
+        (nm === 'core' ? gem : cage).add(mm);
+      }
+      const h = halo.clone();
+      h.position.y = (-(HOVER + 0.3) + 0.08) / 0.85;
+      p.mesh.add(cage, gem, h);
+      p.mesh.scale.setScalar(0.85);
+    }
+  }
+
   private blocked(s: number): boolean {
     const t = this.track;
     return (
@@ -294,13 +328,15 @@ export class ItemSystem {
     this.t += dt;
     const L = this.track.length;
     // plattor
+    if (this.pvCore) this.pvCore.color.setHex(0xff2bd6).multiplyScalar(1.3 + 0.6 * Math.sin(this.t * 4));
     for (const p of this.pickups) {
       p.cool = Math.max(0, p.cool - dt);
       p.mesh.visible = p.cool <= 0;
       if (p.cool <= 0) {
         this.place(p.mesh, p.s, p.x, HOVER + 0.3 + Math.sin(this.t * 2 + p.s) * 0.15);
         p.mesh.rotation.y = this.t * 1.8;
-        p.mesh.children[1].rotation.x = this.t * 1.2;
+        if (this.pvCore) p.mesh.children[1].rotation.y = -this.t * 3.2;
+        else p.mesh.children[1].rotation.x = this.t * 1.2;
         for (const sh of ships) {
           if (sh.item || sh.koT > 0) continue;
           if (Math.abs(wrapD(sh.s - p.s, L)) < 5 && Math.abs(sh.x - p.x) < 4.2) {

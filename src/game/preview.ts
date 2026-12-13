@@ -113,6 +113,11 @@ export function loadPreviewArch(): Promise<Map<string, THREE.Mesh[]> | null> {
   if (!archP) archP = loadKit('arch.gltf.json', () => {});
   return archP;
 }
+let cellP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
+export function loadPreviewCell(): Promise<Map<string, THREE.Mesh[]> | null> {
+  if (!cellP) cellP = loadKit('cell.gltf.json', () => {});
+  return cellP;
+}
 let gateP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
 export function loadPreviewGate(): Promise<Map<string, THREE.Mesh[]> | null> {
   if (!gateP) gateP = loadKit('gate.gltf.json', () => {});

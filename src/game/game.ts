@@ -19,7 +19,7 @@ import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -106,6 +106,7 @@ export class Game {
   private pvPillars: Map<string, THREE.Mesh[]> | null = null;
   private pvGate: Map<string, THREE.Mesh[]> | null = null;
   private pvArch: Map<string, THREE.Mesh[]> | null = null;
+  private pvCell: Map<string, THREE.Mesh[]> | null = null;
   private pvFacade: THREE.MeshStandardMaterial | null = null;
   private pvDir = new THREE.Vector3();
   private underK = 0;
@@ -199,8 +200,9 @@ export class Game {
       sc.normalBias = 0.06;
       this.scene.add(this.sunLight.target);
       (window as unknown as { __g: unknown }).__g = this;
-      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch()]).then(([s, r, c, e, mk, pl, gt, ar]) => {
+      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch(), loadPreviewCell()]).then(([s, r, c, e, mk, pl, gt, ar, ce]) => {
         this.pvArch = ar;
+        this.pvCell = ce;
         this.pvGate = gt;
         this.pvMech = mk;
         this.pvPillars = pl;
@@ -285,6 +287,7 @@ export class Game {
       this.world.previewArches(this.pvArch);
       this.world.previewTunnels(rc[0]);
       this.world.previewPads(th === 'ice' ? 0x7ad8ff : 0xffa830);
+      this.items?.previewCells(this.pvCell, this.env ?? null);
     }
     if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
       this.pvFacade ??= facadeMaterial();
@@ -371,6 +374,7 @@ export class Game {
     if (this.items) this.scene.remove(this.items.group);
     this.items = new ItemSystem(this.track);
     this.scene.add(this.items.group);
+    if (PREVIEW) this.items.previewCells(this.pvCell, this.env ?? null);
     this.items.events = {
       pickup: (s, id) => s === this.ship && this.events.itemGot?.(id),
       used: (s, id) => s === this.ship && this.events.itemUsed?.(id),
