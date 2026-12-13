@@ -28,8 +28,8 @@ function makeFlameMat(color: THREE.Color): THREE.ShaderMaterial {
         p.x += a * a * 0.05 * sin(time * 31.0);
         p.y += a * a * 0.05 * cos(time * 27.0);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        vN = normalize(normalMatrix * normal);
-        vV = normalize(-mv.xyz);
+        vN = normalMatrix * normal;
+        vV = -mv.xyz;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -41,19 +41,21 @@ function makeFlameMat(color: THREE.Color): THREE.ShaderMaterial {
         return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
       void main() {
-        float a = vUv.y; // 0 = munstycket, 1 = spetsen
+        // a hålls strikt inom 0..1: pow() med negativ bas ger NaN på t.ex. Nvidia-kort, vilket bloom sedan sprider till stora svarta block
+        float a = clamp(vUv.y, 0.0, 1.0); // 0 = munstycket, 1 = spetsen
+        float ia = max(1.0 - a, 0.0);
         vec2 q = vec2(vUv.x * 10.0, a * 5.0 - scroll);
         float n = noise(q) * 0.6 + noise(q * 2.3 + 7.0) * 0.4;
-        float facing = abs(dot(normalize(vN), normalize(vV)));
-        float body = pow(1.0 - a, 1.3) * (0.45 + 0.9 * n);
+        float facing = clamp(abs(dot(vN, vV)) * inversesqrt(max(dot(vN, vN) * dot(vV, vV), 1e-12)), 0.0, 1.0);
+        float body = pow(ia, 1.3) * (0.45 + 0.9 * n);
         // kärnan växer med gaspådraget: kort och dov vid broms, lång och vit vid boost
-        float core = pow(facing, 2.5) * pow(1.0 - a, mix(9.0, 2.6, clamp(power / 1.6, 0.0, 1.0)));
+        float core = pow(facing, 2.5) * pow(ia, mix(9.0, 2.6, clamp(power / 1.6, 0.0, 1.0)));
         // stötdiamanter (efterbrännare) vid boost
-        float dia = boost * pow(max(0.0, sin(a * 28.0 - 1.2)), 10.0) * pow(1.0 - a, 1.5) * facing;
+        float dia = boost * pow(max(0.0, sin(a * 28.0 - 1.2)), 10.0) * pow(ia, 1.5) * facing;
         // spetsen trasas sönder av bruset i stället för att sluta i en hård kon
         float shred = smoothstep(0.0, 0.3, n + 0.55 - a * 1.1);
         vec3 c = color * body * (0.55 + 0.75 * facing) * shred * (0.9 + power * 0.6) + vec3(1.0, 0.96, 0.9) * (core * (1.1 + boost * 1.4) + dia * 1.6);
-        gl_FragColor = vec4(c, 1.0);
+        gl_FragColor = vec4(clamp(c, 0.0, 16.0), 1.0);
       }`,
     transparent: true,
     blending: THREE.AdditiveBlending,
