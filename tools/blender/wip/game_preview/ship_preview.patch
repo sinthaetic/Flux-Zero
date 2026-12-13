@@ -1,5 +1,5 @@
 diff --git a/src/audio/audio.ts b/src/audio/audio.ts
-index 28d9ce1..50db6f2 100644
+index 28d9ce1..001f63b 100644
 --- a/src/audio/audio.ts
 +++ b/src/audio/audio.ts
 @@ -138,28 +138,35 @@ export class AudioEngine {
@@ -50,6 +50,365 @@ index 28d9ce1..50db6f2 100644
  
    stopEngine(): void {
      this.killEngine(false);
+@@ -180,46 +187,6 @@ export class AudioEngine {
+   }
+ 
+   // ---- effekter ----
+-  private tone(freq: number, dur: number, type: OscillatorType, vol: number, when = 0, slideTo?: number): void {
+-    const c = this.ctx;
+-    if (!c) return;
+-    const t = c.currentTime + when;
+-    const o = c.createOscillator();
+-    o.type = type;
+-    o.frequency.setValueAtTime(freq, t);
+-    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+-    const g = c.createGain();
+-    g.gain.setValueAtTime(0.0001, t);
+-    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+-    o.connect(g);
+-    g.connect(this.sfxBus);
+-    o.start(t);
+-    o.stop(t + dur + 0.05);
+-  }
+-
+-  private noise(dur: number, f0: number, f1: number, vol: number, q = 1): void {
+-    const c = this.ctx;
+-    if (!c) return;
+-    const t = c.currentTime;
+-    const s = c.createBufferSource();
+-    s.buffer = this.noiseBuf;
+-    const bp = c.createBiquadFilter();
+-    bp.type = 'bandpass';
+-    bp.Q.value = q;
+-    bp.frequency.setValueAtTime(f0, t);
+-    bp.frequency.exponentialRampToValueAtTime(f1, t + dur);
+-    const g = c.createGain();
+-    g.gain.setValueAtTime(0.0001, t);
+-    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.2);
+-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+-    s.connect(bp);
+-    bp.connect(g);
+-    g.connect(this.sfxBus);
+-    s.start(t);
+-    s.stop(t + dur + 0.05);
+-  }
+-
+   // ---- regn & åska ----
+   private rainWash: { g: GainNode; lfoG: GainNode } | null = null;
+   private lastDrop = 0;
+@@ -314,32 +281,297 @@ export class AudioEngine {
+     s.stop(t + 4.2);
+   }
+ 
++  // ---- modern effektkedja: kompressor + kort rumsklang + lätt dist ----
++  private fx: { in: GainNode; verb: GainNode; grit: GainNode } | null = null;
++  private chain(): { in: GainNode; verb: GainNode; grit: GainNode } | null {
++    const c = this.ctx;
++    if (!c) return null;
++    if (this.fx) return this.fx;
++    const comp = c.createDynamicsCompressor();
++    comp.threshold.value = -16;
++    comp.knee.value = 8;
++    comp.ratio.value = 5;
++    comp.attack.value = 0.002;
++    comp.release.value = 0.12;
++    comp.connect(this.sfxBus);
++    const inp = c.createGain();
++    inp.connect(comp);
++    // syntetisk impuls: kort, mörk, metallisk hall
++    const len = Math.floor(c.sampleRate * 0.9);
++    const ir = c.createBuffer(2, len, c.sampleRate);
++    for (let ch = 0; ch < 2; ch++) {
++      const d = ir.getChannelData(ch);
++      let lp = 0;
++      for (let i = 0; i < len; i++) {
++        const k = i / len;
++        lp += ((Math.random() * 2 - 1) - lp) * (0.55 - k * 0.4);
++        d[i] = lp * Math.pow(1 - k, 2.6);
++      }
++    }
++    const conv = c.createConvolver();
++    conv.buffer = ir;
++    const verb = c.createGain();
++    verb.gain.value = 0.32;
++    verb.connect(conv);
++    conv.connect(comp);
++    const shaper = c.createWaveShaper();
++    const n = 1024, curve = new Float32Array(n);
++    for (let i = 0; i < n; i++) {
++      const x = (i / (n - 1)) * 2 - 1;
++      curve[i] = Math.tanh(x * 3.2) / Math.tanh(3.2);
++    }
++    shaper.curve = curve;
++    shaper.oversample = '2x';
++    const grit = c.createGain();
++    grit.connect(shaper);
++    shaper.connect(inp);
++    shaper.connect(verb);
++    this.fx = { in: inp, verb, grit };
++    return this.fx;
++  }
++
++  private env(g: GainNode, t: number, vol: number, att: number, dur: number): void {
++    g.gain.setValueAtTime(0.0001, t);
++    g.gain.exponentialRampToValueAtTime(vol, t + Math.max(0.001, att));
++    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
++  }
++  private route(g: GainNode, wet: number, grit = false): void {
++    const f = this.fx!;
++    g.connect(grit ? f.grit : f.in);
++    if (wet > 0 && !grit) {
++      const w = this.ctx!.createGain();
++      w.gain.value = wet;
++      g.connect(w);
++      w.connect(f.verb);
++    }
++  }
++  /** oscillator med tonhöjdsfall och valfritt lågpass */
++  private osc(o: {
++    f: number; f1?: number; dur: number; vol: number; type?: OscillatorType; when?: number; att?: number;
++    drop?: number; lp?: number; lp1?: number; wet?: number; grit?: boolean; detune?: number;
++  }): void {
++    const c = this.ctx;
++    if (!c || !this.chain()) return;
++    const t = c.currentTime + (o.when ?? 0);
++    const s = c.createOscillator();
++    s.type = o.type ?? 'sine';
++    if (o.detune) s.detune.value = o.detune;
++    s.frequency.setValueAtTime(o.f, t);
++    if (o.f1) s.frequency.exponentialRampToValueAtTime(o.f1, t + (o.drop ?? o.dur));
++    const g = c.createGain();
++    this.env(g, t, o.vol, o.att ?? 0.003, o.dur);
++    let node: AudioNode = s;
++    if (o.lp) {
++      const f = c.createBiquadFilter();
++      f.type = 'lowpass';
++      f.Q.value = 0.8;
++      f.frequency.setValueAtTime(o.lp, t);
++      if (o.lp1) f.frequency.exponentialRampToValueAtTime(o.lp1, t + o.dur);
++      node.connect(f);
++      node = f;
++    }
++    node.connect(g);
++    this.route(g, o.wet ?? 0.2, o.grit);
++    s.start(t);
++    s.stop(t + o.dur + 0.05);
++  }
++  /** filtrerat brus */
++  private nz(o: {
++    dur: number; vol: number; f: number; f1?: number; type?: BiquadFilterType; q?: number; when?: number; att?: number;
++    wet?: number; grit?: boolean; rate?: number;
++  }): void {
++    const c = this.ctx;
++    if (!c || !this.chain()) return;
++    const t = c.currentTime + (o.when ?? 0);
++    const s = c.createBufferSource();
++    s.buffer = this.noiseBuf;
++    s.playbackRate.value = o.rate ?? 1;
++    const f = c.createBiquadFilter();
++    f.type = o.type ?? 'bandpass';
++    f.Q.value = o.q ?? 0.9;
++    f.frequency.setValueAtTime(o.f, t);
++    if (o.f1) f.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur);
++    const g = c.createGain();
++    this.env(g, t, o.vol, o.att ?? 0.002, o.dur);
++    s.connect(f);
++    f.connect(g);
++    this.route(g, o.wet ?? 0.25, o.grit);
++    s.start(t, Math.random() * 1.5);
++    s.stop(t + o.dur + 0.05);
++  }
++  /** FM-ton: elektriska/metalliska klanger */
++  private fm(o: { f: number; f1?: number; ratio: number; index: number; dur: number; vol: number; when?: number; wet?: number; att?: number }): void {
++    const c = this.ctx;
++    if (!c || !this.chain()) return;
++    const t = c.currentTime + (o.when ?? 0);
++    const car = c.createOscillator();
++    const mod = c.createOscillator();
++    const mg = c.createGain();
++    car.frequency.setValueAtTime(o.f, t);
++    mod.frequency.setValueAtTime(o.f * o.ratio, t);
++    if (o.f1) {
++      car.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur);
++      mod.frequency.exponentialRampToValueAtTime(o.f1 * o.ratio, t + o.dur);
++    }
++    mg.gain.setValueAtTime(o.f * o.index, t);
++    mg.gain.exponentialRampToValueAtTime(o.f * o.index * 0.05 + 1, t + o.dur);
++    mod.connect(mg);
++    mg.connect(car.frequency);
++    const g = c.createGain();
++    this.env(g, t, o.vol, o.att ?? 0.002, o.dur);
++    car.connect(g);
++    this.route(g, o.wet ?? 0.3);
++    car.start(t);
++    mod.start(t);
++    car.stop(t + o.dur + 0.05);
++    mod.stop(t + o.dur + 0.05);
++  }
++  /** kort slag i bröstet: sinus med snabbt tonhöjdsfall */
++  private kick(f0: number, f1: number, dur: number, vol: number, when = 0): void {
++    this.osc({ f: f0, f1, drop: dur * 0.45, dur, vol, when, att: 0.001, wet: 0.05 });
++  }
++
++  /** jetsug: högpassat brus genom en svepande kamfilter-flanger, ingen bas */
++  private jet(o: { dur: number; vol: number; d0: number; d1: number; hp: number; when?: number; att?: number; wet?: number }): void {
++    const c = this.ctx;
++    if (!c || !this.chain()) return;
++    const t = c.currentTime + (o.when ?? 0);
++    const s = c.createBufferSource();
++    s.buffer = this.noiseBuf;
++    const hp = c.createBiquadFilter();
++    hp.type = 'highpass';
++    hp.frequency.value = o.hp;
++    hp.Q.value = 0.7;
++    const dl = c.createDelay(0.05);
++    dl.delayTime.setValueAtTime(o.d0, t);
++    dl.delayTime.exponentialRampToValueAtTime(o.d1, t + o.dur);
++    const fb = c.createGain();
++    fb.gain.value = 0.72;
++    const g = c.createGain();
++    this.env(g, t, o.vol, o.att ?? 0.05, o.dur);
++    const lp = c.createBiquadFilter();
++    lp.type = 'lowpass';
++    lp.frequency.value = 6500;
++    lp.Q.value = 0.5;
++    s.connect(lp);
++    lp.connect(hp);
++    hp.connect(g);
++    hp.connect(dl);
++    dl.connect(fb);
++    fb.connect(dl);
++    dl.connect(g);
++    this.route(g, o.wet ?? 0.3);
++    s.start(t, Math.random() * 1.5);
++    s.stop(t + o.dur + 0.05);
++  }
++  /** elektriskt sprak: täta, slumpade högfrekventa knäppar */
++  private crackle(dur: number, vol: number, rate: number, when = 0, lo = 2500, hi = 7000): void {
++    let tt = 0;
++    while (tt < dur) {
++      const k = 1 - tt / dur;
++      this.nz({ dur: 0.008 + Math.random() * 0.018, vol: vol * (0.4 + Math.random() * 0.6) * k + 0.001, f: lo + Math.random() * (hi - lo), q: 3, when: when + tt, wet: 0.35 });
++      tt += (0.4 + Math.random() * 1.2) / rate;
++    }
++  }
++
+   boostSfx(): void {
+-    this.noise(1.1, 300, 5200, 0.35, 0.9);
+-    this.tone(180, 0.7, 'sawtooth', 0.08, 0, 700);
++    // jetsug som stiger: ljust och luftigt, ingen låg ton
++    this.jet({ dur: 1.0, vol: 0.26, d0: 0.009, d1: 0.0007, hp: 600, att: 0.12, wet: 0.35 });
++    this.nz({ dur: 0.9, vol: 0.3, f: 900, f1: 2800, q: 1.1, att: 0.1, wet: 0.35 });
++    this.nz({ dur: 0.7, vol: 0.05, f: 4000, f1: 8000, q: 0.8, att: 0.15, wet: 0.4 });
++    this.osc({ f: 880, f1: 1760, dur: 0.6, vol: 0.025, att: 0.15, wet: 0.6 });
++    this.osc({ f: 1320, f1: 2640, dur: 0.6, vol: 0.018, att: 0.18, wet: 0.6, detune: 7 });
+   }
+   beep(final = false): void {
+-    this.tone(final ? 880 : 440, final ? 0.5 : 0.18, 'square', 0.12);
++    // mjuk, glasig nedräkningston
++    const f = final ? 1046.5 : 523.25;
++    this.fm({ f, ratio: 2, index: 0.9, dur: final ? 0.9 : 0.35, vol: 0.16, wet: 0.45, att: 0.004 });
++    this.osc({ f: f / 2, dur: final ? 0.7 : 0.25, vol: 0.08, type: 'triangle', wet: 0.3 });
++    if (final) this.osc({ f: f * 1.5, dur: 0.8, vol: 0.06, wet: 0.5, when: 0.02 });
+   }
+   lapSfx(): void {
+-    [660, 880].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.16, i * 0.09));
++    [783.99, 1174.66].forEach((f, i) => this.fm({ f, ratio: 3.01, index: 0.6, dur: 0.5, vol: 0.12, when: i * 0.08, wet: 0.5 }));
+   }
+   finishSfx(): void {
+-    [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.35, 'triangle', 0.16, i * 0.11));
+-    this.tone(262, 1.1, 'sawtooth', 0.06, 0.3);
++    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.fm({ f, ratio: 2, index: 0.7, dur: 0.9, vol: 0.11, when: i * 0.1, wet: 0.55 }));
++    for (const d of [-10, 10]) this.osc({ f: 130.8, dur: 1.6, vol: 0.06, type: 'sawtooth', detune: d, lp: 600, lp1: 2400, att: 0.3, when: 0.3, wet: 0.5 });
+   }
+   recordSfx(): void {
+-    [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => this.tone(f, 0.22, 'square', 0.09, i * 0.09));
++    [783.99, 987.77, 1174.66, 1567.98].forEach((f, i) => this.fm({ f, ratio: 3.01, index: 0.8, dur: 0.7, vol: 0.1, when: i * 0.09, wet: 0.55 }));
++    this.nz({ dur: 1.2, vol: 0.06, f: 7000, type: 'highpass', att: 0.3, when: 0.2, wet: 0.6 });
+   }
+   pickupSfx(): void {
+-    [880, 1320].forEach((f, i) => this.tone(f, 0.12, 'square', 0.1, i * 0.07));
++    // laddning: kort digitalt "lås" + glittrig klang
++    this.fm({ f: 1318.5, ratio: 1.5, index: 1.2, dur: 0.22, vol: 0.1, wet: 0.35 });
++    this.fm({ f: 1975.5, ratio: 1.5, index: 0.8, dur: 0.35, vol: 0.08, when: 0.06, wet: 0.45 });
++    this.nz({ dur: 0.08, vol: 0.08, f: 6000, type: 'highpass', wet: 0.2 });
++  }
++  fireSfx(item?: string): void {
++    if (item === 'pulse') {
++      // plasmaskott: skarpt knäpp + stigande, ljus laddningston + sprak
++      this.nz({ dur: 0.025, vol: 0.4, f: 4000, type: 'highpass', wet: 0.1 });
++      this.jet({ dur: 0.35, vol: 0.24, d0: 0.004, d1: 0.0004, hp: 1500, att: 0.005, wet: 0.35 });
++      this.nz({ dur: 0.25, vol: 0.3, f: 1200, f1: 2600, q: 1.6, att: 0.004, wet: 0.35 });
++      this.osc({ f: 700, f1: 1800, drop: 0.12, dur: 0.22, vol: 0.08, type: 'sawtooth', lp: 5000, wet: 0.4 });
++      this.crackle(0.3, 0.3, 70);
++    } else if (item === 'mine') {
++      // metalliskt klonk när minan släpps
++      [412, 1093, 1817, 2911].forEach((f, i) => this.osc({ f, dur: 0.35 - i * 0.05, vol: 0.08 - i * 0.012, wet: 0.35 }));
++      this.nz({ dur: 0.06, vol: 0.25, f: 2500, q: 1.5, wet: 0.2 });
++      this.kick(110, 50, 0.14, 0.35);
++    } else if (item === 'shield') {
++      // sköld: stigande skimmer
++      for (const d of [-12, 0, 12]) this.osc({ f: 220, f1: 440, dur: 0.7, vol: 0.06, type: 'sawtooth', detune: d, lp: 400, lp1: 5000, att: 0.06, wet: 0.5 });
++      this.fm({ f: 880, f1: 1760, ratio: 2.01, index: 1.5, dur: 0.6, vol: 0.06, att: 0.05, wet: 0.6 });
++    } else {
++      // missil: tändknall + raketsug som drar iväg
++      this.nz({ dur: 0.05, vol: 0.45, f: 3000, type: 'highpass', wet: 0.1 });
++      this.kick(150, 42, 0.2, 0.6);
++      this.nz({ dur: 0.75, vol: 0.32, f: 2400, f1: 500, type: 'lowpass', q: 0.7, att: 0.02, wet: 0.35, grit: true });
++      this.nz({ dur: 0.6, vol: 0.14, f: 5000, f1: 1500, q: 1.2, att: 0.04, wet: 0.4 });
++    }
++  }
++  /** explosion: knäck + djupt slag + mullrande, lätt distat brus + hall */
++explodeSfx(size = 1): void {
++    // missil: skarp, ljus detonation + splitter
++    this.nz({ dur: 0.04, vol: 0.6 * size, f: 1800, type: 'highpass', wet: 0.2 });
++    this.kick(110, 45, 0.22, 0.7 * size);
++    this.nz({ dur: 0.7, vol: 0.42 * size, f: 2600, type: 'lowpass', q: 0.5, att: 0.003, wet: 0.5, grit: true });
++    this.nz({ dur: 0.45, vol: 0.16 * size, f: 5000, type: 'highpass', wet: 0.45, when: 0.01 });
++    this.crackle(0.6, 0.14 * size, 45, 0.08, 1500, 6000);
++  }
++  /** mina: tung, djup sprängning med lång mullring och metalliskt eko */
++  mineBoomSfx(): void {
++    this.nz({ dur: 0.02, vol: 0.3, f: 3000, type: 'highpass', wet: 0.1 });
++    this.osc({ f: 48, dur: 0.6, vol: 0.75, att: 0.004, wet: 0.05 });
++    this.nz({ dur: 1.5, vol: 0.55, f: 520, type: 'lowpass', q: 0.5, att: 0.01, wet: 0.55, grit: true, rate: 0.5 });
++    this.nz({ dur: 0.9, vol: 0.14, f: 1800, q: 0.7, att: 0.02, wet: 0.6 });
++    [311, 847, 1529, 2389].forEach((f, i) => this.osc({ f, dur: 1.1 - i * 0.2, vol: 0.035 - i * 0.007, att: 0.004, wet: 0.7, when: 0.01 }));
++  }
++  /** pulsträff: elektrisk stöt med sprakande svans */
++shockSfx(): void {
++    // pulsträff: kraftig ljusbåge – vit smäll, sprakande gnistregn, elektriskt surr
++    this.nz({ dur: 0.04, vol: 0.6, f: 1500, type: 'highpass', wet: 0.2 });
++    this.osc({ f: 55, dur: 0.22, vol: 0.4, att: 0.002, wet: 0.05 });
++    this.crackle(0.7, 0.32, 110, 0.02, 2000, 9000);
++    this.jet({ dur: 0.6, vol: 0.2, d0: 0.0011, d1: 0.0028, hp: 1800, att: 0.005, wet: 0.45 });
++    this.osc({ f: 120, dur: 0.45, vol: 0.05, type: 'sawtooth', lp: 3500, lp1: 900, grit: true });
++  }
++  /** vägg/krock: metallsmäll, inga tonhöjdssvep */
++  impactSfx(hard = 1): void {
++    this.nz({ dur: 0.03, vol: 0.4 * hard, f: 3000, type: 'highpass', wet: 0.08 });
++    this.kick(95, 40, 0.12, 0.55 * hard);
++    this.nz({ dur: 0.18, vol: 0.28 * hard, f: 1400, f1: 600, q: 1.8, wet: 0.3, grit: true });
++    [517, 1340, 2210].forEach((f, i) => this.osc({ f, dur: 0.18 - i * 0.03, vol: (0.05 - i * 0.012) * hard, wet: 0.35 }));
+   }
+-  fireSfx(): void {
+-    this.noise(0.4, 2400, 300, 0.3, 1.2);
+-    this.tone(500, 0.25, 'sawtooth', 0.07, 0, 150);
++  /** landning: dovt, kort tryck */
++  landSfx(): void {
++    this.kick(80, 38, 0.12, 0.45);
++    this.nz({ dur: 0.12, vol: 0.18, f: 700, f1: 200, type: 'lowpass', wet: 0.1 });
+   }
+-  hitSfx(): void {
+-    this.noise(0.28, 900, 120, 0.5, 0.6);
+-    this.tone(90, 0.25, 'sine', 0.3, 0, 40);
++hitSfx(item?: string): void {
++    if (item === 'pulse') this.shockSfx();
++    else if (item === 'mine') this.mineBoomSfx();
++    else this.explodeSfx(1);
+   }
+ }
 diff --git a/src/game/citylife.ts b/src/game/citylife.ts
 new file mode 100644
 index 0000000..d9ebb72
@@ -366,7 +725,7 @@ index 0000000..d9ebb72
 +  }
 +}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..df7d4fb 100644
+index 411ad68..7545c1b 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -18,6 +18,8 @@ import { Weather, type WeatherMode } from './weather';
@@ -374,11 +733,11 @@ index 411ad68..df7d4fb 100644
  import { Streaks } from './fx';
  import { Post } from './post';
 +import { RoadMirror } from './mirror';
-+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
++import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
  
  export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
  export type Quality = 'auto' | 'high' | 'low';
-@@ -91,6 +93,18 @@ export class Game {
+@@ -91,6 +93,19 @@ export class Game {
    weather!: Weather;
    private ambient: Ambient | null = null;
    private fogTmp = new THREE.Color();
@@ -392,12 +751,13 @@ index 411ad68..df7d4fb 100644
 +  private pvCity: PreviewCity | null = null;
 +  private pvEmber: PreviewRocks | null = null;
 +  private pvMech: Map<string, THREE.Mesh[]> | null = null;
++  private pvPillars: Map<string, THREE.Mesh[]> | null = null;
 +  private pvFacade: THREE.MeshStandardMaterial | null = null;
 +  private pvDir = new THREE.Vector3();
    private underK = 0;
    private underCol = new THREE.Color(0x06607a);
    private gloomCol = new THREE.Color(0x2c3442);
-@@ -139,6 +153,9 @@ export class Game {
+@@ -139,6 +154,9 @@ export class Game {
    private accDt = 0;
    private skipFrame = false;
    private fastFor = 0;
@@ -407,7 +767,7 @@ index 411ad68..df7d4fb 100644
    private quality: Quality = 'auto';
  
    constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
-@@ -160,12 +177,34 @@ export class Game {
+@@ -160,12 +178,35 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -430,8 +790,9 @@ index 411ad68..df7d4fb 100644
 +      sc.normalBias = 0.06;
 +      this.scene.add(this.sunLight.target);
 +      (window as unknown as { __g: unknown }).__g = this;
-+      Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech()]).then(([s, r, c, e, mk]) => {
++      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars()]).then(([s, r, c, e, mk, pl]) => {
 +        this.pvMech = mk;
++        this.pvPillars = pl;
 +        this.pvEmber = e;
 +        this.pvSky = s;
 +        this.pvRocks = r;
@@ -442,7 +803,7 @@ index 411ad68..df7d4fb 100644
  
      this.scene.add(this.ship.group);
      this.scene.add(this.ship.underglow);
-@@ -197,6 +236,11 @@ export class Game {
+@@ -197,6 +238,11 @@ export class Game {
      this.sunLight.intensity = th.sunI;
      this.sunLight.position.set(...th.sunPos);
      this.post.setDay(!isNight(this.track.def.theme));
@@ -454,7 +815,7 @@ index 411ad68..df7d4fb 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -213,6 +257,93 @@ export class Game {
+@@ -213,6 +259,95 @@ export class Game {
      if (this.ambient) this.scene.remove(this.ambient.group);
      this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
      this.scene.add(this.ambient.group);
@@ -467,6 +828,7 @@ index 411ad68..df7d4fb 100644
 +    this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
 +    this.sunLight.castShadow = this.pvOn;
 +    const th = this.track.def.theme;
++    this.world.setPillarKit(this.pvPillars);
 +    if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
 +      this.pvFacade ??= facadeMaterial();
 +      this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
@@ -478,6 +840,7 @@ index 411ad68..df7d4fb 100644
 +    }
 +    if (PREVIEW && sky && this.track.def.theme === 'dusk') {
 +      this.world.previewDusk(this.pvEmber);
++      this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
 +      if (!this.world.group.userData.neon) {
 +        this.world.group.userData.neon = true;
 +        for (const t of [this.track, ...this.track.forks.map((fk) => fk.track)]) this.world.group.add(neonEdges(t, [0xff3a6a, 0xffb020]));
@@ -548,7 +911,7 @@ index 411ad68..df7d4fb 100644
    }
  
    private makeItems(): void {
-@@ -253,6 +384,7 @@ export class Game {
+@@ -253,6 +388,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -556,7 +919,7 @@ index 411ad68..df7d4fb 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -268,6 +400,7 @@ export class Game {
+@@ -268,6 +404,7 @@ export class Game {
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
      }
      this.post.enabled = q !== 'low';
@@ -564,7 +927,7 @@ index 411ad68..df7d4fb 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -285,6 +418,7 @@ export class Game {
+@@ -285,6 +422,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -572,7 +935,7 @@ index 411ad68..df7d4fb 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -351,6 +485,8 @@ export class Game {
+@@ -351,6 +489,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -581,7 +944,7 @@ index 411ad68..df7d4fb 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -784,6 +920,8 @@ export class Game {
+@@ -784,6 +924,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -590,7 +953,7 @@ index 411ad68..df7d4fb 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,23 +935,23 @@ export class Game {
+@@ -797,23 +939,23 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -622,7 +985,7 @@ index 411ad68..df7d4fb 100644
      this.world.setWet(w.wet);
      this.world.setOvercast(v);
      this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
-@@ -830,7 +968,10 @@ export class Game {
+@@ -830,7 +972,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -634,7 +997,7 @@ index 411ad68..df7d4fb 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +980,23 @@ export class Game {
+@@ -839,15 +984,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -663,7 +1026,7 @@ index 411ad68..df7d4fb 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +1004,7 @@ export class Game {
+@@ -855,6 +1008,7 @@ export class Game {
      }
    }
  
@@ -869,10 +1232,10 @@ index 4bc8a4f..c19f0b4 100644
        gloom: { value: 0 },
 diff --git a/src/game/preview.ts b/src/game/preview.ts
 new file mode 100644
-index 0000000..c374f39
+index 0000000..5ee4f7e
 --- /dev/null
 +++ b/src/game/preview.ts
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,290 @@
 +import * as THREE from 'three';
 +import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 +import type { Track } from './track';
@@ -981,6 +1344,12 @@ index 0000000..c374f39
 +export function loadPreviewMech(): Promise<Map<string, THREE.Mesh[]> | null> {
 +  if (!mechP) mechP = loadKit('mech.gltf.json', () => {});
 +  return mechP;
++}
++
++let pillarP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
++export function loadPreviewPillars(): Promise<Map<string, THREE.Mesh[]> | null> {
++  if (!pillarP) pillarP = loadKit('pillar.gltf.json', () => {});
++  return pillarP;
 +}
 +
 +/** Skyskrapssats (Blender) för Neonstaden: namn → delmeshar ('facade' / 'neon'). */
@@ -1670,7 +2039,7 @@ index bb59204..5f5af63 100644
      // blixtens ljus: två-tre snabba blinkningar
      this.flash = Math.max(0, this.flash - dt * 3.2);
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 21e262f..c7f6600 100644
+index 21e262f..30e9a34 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -1,6 +1,8 @@
@@ -1682,7 +2051,7 @@ index 21e262f..c7f6600 100644
  import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
  
  export const WALL_H = 2.6;
-@@ -541,6 +543,112 @@ export class World {
+@@ -541,6 +543,126 @@ export class World {
    private wallTex: Array<[THREE.CanvasTexture, THREE.CanvasTexture]> = [];
    private roadBase = { rough: 0.85, env: 0.5 };
    private skyBase = new THREE.Color(0xffffff);
@@ -1690,6 +2059,8 @@ index 21e262f..c7f6600 100644
 +  private rockSpots: Array<{ x: number; z: number; rad: number; h: number; baseY: number; seaY: number }> = [];
 +  private coastRocks: THREE.Mesh | null = null;
 +  private pillarsMesh: THREE.InstancedMesh | null = null;
++  private pillarYaw: number[] = [];
++  private pillarSeaY = 0;
 +  private citySpots: CitySpot[] = [];
 +  private cityLife: CityLife | null = null;
 +  private spireBody: THREE.Mesh | null = null;
@@ -1728,13 +2099,25 @@ index 21e262f..c7f6600 100644
 +      if (!assign.has(key)) assign.set(key, []);
 +      assign.get(key)!.push(m4);
 +    }
++    // uppdelat i rutor om 700 m så att klippor utanför bild inte ritas
++    const CELL = 700;
++    const pos = new THREE.Vector3();
 +    for (const [key, mats] of assign) {
-+      for (const src of rocks.get(key)!) {
-+        const im = new THREE.InstancedMesh(src.geometry, src.material, mats.length);
-+        mats.forEach((m4, i) => im.setMatrixAt(i, m4));
-+        im.frustumCulled = false;
-+        im.receiveShadow = true;
-+        this.group.add(im);
++      const cells = new Map<string, THREE.Matrix4[]>();
++      for (const m4 of mats) {
++        pos.setFromMatrixPosition(m4);
++        const ck = `${Math.floor(pos.x / CELL)},${Math.floor(pos.z / CELL)}`;
++        if (!cells.has(ck)) cells.set(ck, []);
++        cells.get(ck)!.push(m4);
++      }
++      for (const list of cells.values()) {
++        for (const src of rocks.get(key)!) {
++          const im = new THREE.InstancedMesh(src.geometry, src.material, list.length);
++          list.forEach((m4, i) => im.setMatrixAt(i, m4));
++          im.computeBoundingSphere();
++          im.receiveShadow = true;
++          this.group.add(im);
++        }
 +      }
 +    }
 +  }
@@ -1795,7 +2178,7 @@ index 21e262f..c7f6600 100644
  
    /** Blöt väg: blankare, mer reflektion och mörkare asfalt. */
    setWet(w: number): void {
-@@ -558,6 +666,129 @@ export class World {
+@@ -558,6 +680,243 @@ export class World {
      m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
    }
  
@@ -1877,8 +2260,64 @@ index 21e262f..c7f6600 100644
 +    }
 +  }
 +
++  /** Förhandsversion: brostöttor från Blender (fundament + pelare + brohuvud) i stället för lådor. */
++  private pvPillarKit: Map<string, THREE.Mesh[]> | null = null;
++  setPillarKit(kit: Map<string, THREE.Mesh[]> | null): void {
++    this.pvPillarKit = kit;
++  }
++  private previewPillars(cols: number[]): boolean {
++    const p = this.pillarsMesh, kit = this.pvPillarKit;
++    if (!p || !kit || p.userData.pv) return !!p?.userData.pv;
++    const foot = kit.get('pil_foot'), shaft = kit.get('pil_shaft'), cap = kit.get('pil_cap');
++    if (!foot || !shaft || !cap) return false;
++    p.userData.pv = true;
++    p.visible = false;
++    const env = this.pbr.find((m) => m.envMap)?.envMap ?? null;
++    const concrete = new THREE.MeshStandardMaterial({ color: 0x7d838c, roughness: 0.72, metalness: 0.05, envMap: env, envMapIntensity: 0.6 });
++    const metal = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.38, metalness: 0.75, envMap: env, envMapIntensity: 1.1 });
++    const neon = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
++    this.pbr.push(concrete, metal);
++    const n = p.count, sea = this.pillarSeaY;
++    const mats: Record<string, THREE.Matrix4[]> = { foot: [], shaft: [], cap: [] };
++    const m = new THREE.Matrix4(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
++    const Y = new THREE.Vector3(0, 1, 0);
++    for (let i = 0; i < n; i++) {
++      p.getMatrixAt(i, m);
++      m.decompose(pos, q, sc);
++      const top = pos.y + sc.y / 2;
++      const yaw = this.pillarYaw[i] ?? 0;
++      const qq = new THREE.Quaternion().setFromAxisAngle(Y, yaw);
++      const capH = Math.min(1, Math.max(0.3, (top - sea - 6) / 6.5));
++      mats.foot.push(new THREE.Matrix4().compose(new THREE.Vector3(pos.x, sea - 1.2, pos.z), qq, new THREE.Vector3(1, 1, 1)));
++      const s0 = sea + 2, s1 = top - 6.5 * capH + 0.3;
++      if (s1 > s0) mats.shaft.push(new THREE.Matrix4().compose(new THREE.Vector3(pos.x, s0, pos.z), qq, new THREE.Vector3(1, s1 - s0, 1)));
++      mats.cap.push(new THREE.Matrix4().compose(new THREE.Vector3(pos.x, top, pos.z), qq, new THREE.Vector3(1, capH, 1)));
++    }
++    const c0 = new THREE.Color(cols[0]).multiplyScalar(2.4), c1 = new THREE.Color(cols[1]).multiplyScalar(2.4);
++    const add = (parts: THREE.Mesh[], list: THREE.Matrix4[]) => {
++      for (const src of parts) {
++        const name = (src.material as THREE.Material).name;
++        const mat = name === 'neon' ? neon : name === 'metal' ? metal : concrete;
++        const im = new THREE.InstancedMesh(src.geometry, mat, list.length);
++        list.forEach((mm, i) => {
++          im.setMatrixAt(i, mm);
++          if (mat === neon) im.setColorAt(i, i % 2 ? c1 : c0);
++        });
++        im.castShadow = mat !== neon;
++        im.receiveShadow = mat !== neon;
++        im.computeBoundingSphere();
++        this.group.add(im);
++      }
++    };
++    add(foot, mats.foot);
++    add(shaft, mats.shaft);
++    add(cap, mats.cap);
++    return true;
++  }
++
 +  /** Förhandsversion: neonringar högst upp på pelarna under vägen. */
 +  private previewPillarNeon(cols = [0x19e6ff, 0xff2bd6]): void {
++    if (this.previewPillars(cols)) return;
 +    const p = this.pillarsMesh;
 +    if (!p) return;
 +    const geo = new THREE.BoxGeometry(3.7, 0.35, 3.7);
@@ -1918,22 +2357,84 @@ index 21e262f..c7f6600 100644
 +      // klippor: lite dämpade i det starkare solljuset
 +      if ((mat as THREE.MeshLambertMaterial).isMeshLambertMaterial && (mat as THREE.MeshLambertMaterial).vertexColors) (mat as THREE.MeshLambertMaterial).color.setScalar(0.74);
 +    });
-+    // havet: djupare blått som passar himlen
-+    if (this.sea) (this.sea.material as THREE.MeshBasicMaterial).color.setRGB(0.62, 0.74, 0.82);
++    this.previewSea(0x03141e, 0.11);
++  }
++
++  /** Förhandsversion: riktigt hav – PBR-yta som speglar himlen, vågor i shadern, solglitter. */
++  previewSea(deep: number, rough: number, env: THREE.Texture | null | false = null, tint = 0x05171a): void {
++    const sea = this.sea;
++    if (!sea || sea.userData.pv) return;
++    sea.userData.pv = true;
++    const mat = new THREE.MeshStandardMaterial({ color: deep, roughness: rough, metalness: 0, envMap: env === false ? null : env ?? this.pbr.find((m) => m.envMap)?.envMap ?? null, envMapIntensity: 0.65 });
++    mat.onBeforeCompile = (sh) => {
++      sh.uniforms.pvT = emberTime;
++      sh.uniforms.pvSeaTint = { value: new THREE.Color(tint) };
++      sh.vertexShader = sh.vertexShader
++        .replace('#include <common>', '#include <common>\nvarying vec3 vSeaW;')
++        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSeaW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
++      sh.fragmentShader = sh.fragmentShader
++        .replace('#include <common>', `#include <common>
++varying vec3 vSeaW;
++uniform float pvT;
++uniform vec3 pvSeaTint;
++// summa av riktade vågor: lutning (dh/dx, dh/dz); korta vågor tonas ut på avstånd så de inte flimrar
++vec2 seaGrad(vec2 p, float fade) {
++  vec2 g = vec2(0.0);
++  float a = 1.0, f = 0.035;
++  for (int i = 0; i < 9; i++) {
++    float fi = float(i);
++    float an = fi * 2.39996 + 0.4 + sin(fi * 7.3) * 0.5;
++    vec2 d = vec2(cos(an), sin(an));
++    float ph = dot(d, p) * f + pvT * (0.9 + fi * 0.35) + fi * 1.7;
++    float w = a * f * (i < 3 ? 1.0 : fade);
++    // skarpare toppar: lutningen av en spetsigare våg
++    float c = cos(ph), sn = sin(ph);
++    g += d * c * w * (1.0 + 0.6 * sn);
++    a *= 0.7; f *= 1.47;
++  }
++  return g;
++}`)
++        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
++{
++  float dist = length(vSeaW - cameraPosition);
++  float fade = 1.0 - smoothstep(120.0, 900.0, dist);
++  vec2 sg = seaGrad(vSeaW.xz, fade) * 6.5 * (0.35 + 0.65 * fade);
++  vec3 nW = normalize(vec3(-sg.x, 1.0, -sg.y));
++  normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
++}`)
++        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
++roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vSeaW - cameraPosition)));`)
++        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
++{
++  // ljuset som tränger in i vågtopparna: svag turkos ton när man ser snett mot vattnet
++  vec3 vdir = normalize(cameraPosition - vSeaW);
++  float glance = 1.0 - clamp(vdir.y, 0.0, 1.0);
++  totalEmissiveRadiance += pvSeaTint * (0.3 + 0.7 * glance * glance);
++}`);
++    };
++    mat.customProgramCacheKey = () => 'pvsea';
++    (sea.material as THREE.Material).dispose();
++    sea.material = mat;
++    sea.receiveShadow = false;
++    this.pbr.push(mat);
 +  }
 +
    /** Miljöreflektioner för vägen och barriärerna. */
    setEnv(tex: THREE.Texture): void {
      for (const m of this.pbr) {
-@@ -1385,6 +1616,7 @@ export class World {
+@@ -1383,8 +1742,11 @@ export class World {
+       }
+       if (blocked) continue;
        cols.push(new THREE.Matrix4().compose(new THREE.Vector3(f.pos.x, seaY + h / 2, f.pos.z), new THREE.Quaternion(), new THREE.Vector3(1, h, 1)));
++      this.pillarYaw.push(Math.atan2(f.tan.x, f.tan.z));
++      this.pillarSeaY = seaY;
      }
      const pillars = new THREE.InstancedMesh(col, new THREE.MeshLambertMaterial({ color: 0xe6dccb }), cols.length);
 +    this.pillarsMesh = pillars;
      cols.forEach((m, i) => pillars.setMatrixAt(i, m));
      pillars.frustumCulled = false;
      g.add(pillars);
-@@ -1396,6 +1628,8 @@ export class World {
+@@ -1396,6 +1758,8 @@ export class World {
        sz.push(rd.pos[i * 3 + 2]);
      }
      const parts: THREE.BufferGeometry[] = [];
@@ -1942,7 +2443,7 @@ index 21e262f..c7f6600 100644
      const rock = pal.rock.map((c) => new THREE.Color(c));
      const green = new THREE.Color(pal.cap);
      const count = quality === 'high' ? 110 : 60;
-@@ -1417,6 +1651,7 @@ export class World {
+@@ -1417,6 +1781,7 @@ export class World {
        const h = 30 + r() * 150;
        const c = rock[Math.floor(r() * rock.length)];
        const baseY = seaY - 6;
@@ -1950,7 +2451,7 @@ index 21e262f..c7f6600 100644
        // deterministisk skakning av hörnen (samma position → samma förskjutning så ytan hänger ihop)
        const jit = (vx: number, vy: number, vz: number, k: number) => {
          const n = Math.sin(vx * 12.9898 + vy * 78.233 + vz * 37.719 + x * 0.013 + z * 0.017) * 43758.5453;
-@@ -1437,7 +1672,7 @@ export class World {
+@@ -1437,7 +1802,7 @@ export class World {
            }
          }
          g2.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -1959,7 +2460,7 @@ index 21e262f..c7f6600 100644
        };
        // klippkropp: avsmalnande, skrovlig, med mörkare bas och ljusare topp
        const body = new THREE.CylinderGeometry(rad * (0.55 + r() * 0.2), rad, h, 8, 3, true).toNonIndexed();
-@@ -1514,7 +1749,9 @@ export class World {
+@@ -1514,7 +1879,9 @@ export class World {
        foam.translate(x, seaY + 0.25, z);
        const fp = foam.getAttribute('position');
        for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
@@ -1969,7 +2470,7 @@ index 21e262f..c7f6600 100644
        placed++;
      }
      if (parts.length) {
-@@ -1523,6 +1760,13 @@ export class World {
+@@ -1523,6 +1890,13 @@ export class World {
        const rocks = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
        rocks.frustumCulled = false;
        g.add(rocks);
@@ -1983,7 +2484,7 @@ index 21e262f..c7f6600 100644
      }
  
      // sol, berg och moln fäst vid himlen (följer kameran)
-@@ -1546,6 +1790,7 @@ export class World {
+@@ -1546,6 +1920,7 @@ export class World {
      }
      const mt = new THREE.Mesh(mergeGeometries(hills)!, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
      mt.frustumCulled = false;
@@ -1991,7 +2492,7 @@ index 21e262f..c7f6600 100644
      this.skyFollow.push(mt);
      const cloudMat = new THREE.SpriteMaterial({ map: beaconTexture(), color: pal.cloud, opacity: 0.8, depthWrite: false, fog: false, transparent: true });
      for (let i = 0; i < 26; i++) {
-@@ -1762,6 +2007,7 @@ export class World {
+@@ -1762,6 +2137,7 @@ export class World {
          }
        }
        mech(m);
@@ -1999,7 +2500,7 @@ index 21e262f..c7f6600 100644
        return true;
      };
  
-@@ -1807,9 +2053,11 @@ export class World {
+@@ -1807,9 +2183,11 @@ export class World {
        const mesh = new THREE.Mesh(mergeGeometries(body)!, new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.38, emissive: 0x39414f, emissiveIntensity: 1, envMapIntensity: 1.4 }));
        mesh.frustumCulled = false;
        g.add(mesh);
@@ -2011,7 +2512,7 @@ index 21e262f..c7f6600 100644
      }
      // kugghjul i mitten av varje loop (snurrar sakta)
      for (const lp of track.loops) {
-@@ -1887,6 +2135,7 @@ export class World {
+@@ -1887,6 +2265,7 @@ export class World {
      const body = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, H, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x07161a }));
      body.position.set(cx, bottom + H / 2, cz);
      g.add(body);
@@ -2019,7 +2520,7 @@ index 21e262f..c7f6600 100644
      const rAt = (y: number) => rBot + (rTop - rBot) * ((y - bottom) / H);
      const teal = new THREE.MeshBasicMaterial({ color: 0x2affd0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
      const amber = new THREE.MeshBasicMaterial({ color: 0xff7a1a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-@@ -2085,6 +2334,7 @@ export class World {
+@@ -2085,6 +2464,7 @@ export class World {
        }
        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
        parts.push(geo);
@@ -2027,7 +2528,7 @@ index 21e262f..c7f6600 100644
        if (h > 330) beacons.push(x, base + h + 2, z);
        placed++;
      }
-@@ -2092,6 +2342,7 @@ export class World {
+@@ -2092,6 +2472,7 @@ export class World {
      parts.forEach((p) => p.dispose());
      const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ map: windowTexture(), vertexColors: true }));
      mesh.frustumCulled = false;
@@ -2035,7 +2536,7 @@ index 21e262f..c7f6600 100644
      this.beacons = new THREE.Points(
        new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(beacons, 3)),
        new THREE.PointsMaterial({ color: 0xff3b5c, size: 7, sizeAttenuation: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, map: beaconTexture() }),
-@@ -2133,6 +2384,8 @@ export class World {
+@@ -2133,6 +2514,8 @@ export class World {
      if (this.finishBeam) this.finishBeam.opacity = 0.4 + 0.25 * Math.sin(this.t * 3);
      if (this.spireLamp) (this.spireLamp.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(this.t * 2.4) > 0.1 ? 0xff2b3a : 0x2a0508);
      for (const gr of this.gears) gr.o.rotation.z += dt * gr.w;
@@ -2045,10 +2546,73 @@ index 21e262f..c7f6600 100644
    }
  }
 diff --git a/src/main.ts b/src/main.ts
-index e88e03e..43eeaed 100644
+index e88e03e..b101d09 100644
 --- a/src/main.ts
 +++ b/src/main.ts
-@@ -579,7 +579,7 @@ game.onFrame = () => {
+@@ -1,3 +1,4 @@
++import { PREVIEW as PREVIEW_SFX } from './game/preview';
+ import '@fontsource/orbitron/latin-700.css';
+ import '@fontsource/orbitron/latin-900.css';
+ import '@fontsource/rajdhani/latin-600.css';
+@@ -456,40 +457,40 @@ game.events = {
+     music.play('lastlap', 0.8);
+   },
+   hitWall: () => {
+-    audio.hitSfx();
++    audio.impactSfx(1);
+     buzz(45);
+   },
+   knockout: () => {
+-    audio.hitSfx();
++    audio.explodeSfx(1.1);
+     buzz([90, 40, 140]);
+     ui.banner(t('knockedOut'), 'hot');
+   },
+   land: () => {
+-    audio.hitSfx();
++    audio.landSfx();
+     buzz(30);
+   },
+   itemGot: () => {
+     audio.pickupSfx();
+     buzz(12);
+   },
+-  itemUsed: () => {
+-    audio.fireSfx();
++  itemUsed: (id) => {
++    audio.fireSfx(id);
+     buzz(22);
+   },
+   itemHit: (id) => {
+-    audio.hitSfx();
++    audio.hitSfx(id);
+     buzz([60, 30, 90]);
+     ui.banner(t(id === 'missile' ? 'hitMissile' : id === 'mine' ? 'hitMine' : 'hitPulse'), 'hot');
+   },
+   itemScored: (id) => {
+-    audio.boostSfx();
++    audio.hitSfx(id);
+     ui.banner(t(id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
+   },
+   route: (onSide, fk) => {
+     ui.banner(t(onSide ? fk.sideKey : fk.mainKey), onSide ? 'gold' : undefined);
+   },
+   fell: () => {
+-    audio.hitSfx();
++    audio.impactSfx(0.8);
+     ui.banner(t('fellOff'), 'hot');
+   },
+   respawn: () => {
+@@ -501,7 +502,7 @@ game.events = {
+     buzz([14, 30, 28]);
+   },
+   bump: () => {
+-    audio.hitSfx();
++    audio.impactSfx(0.6);
+     buzz(22);
+   },
+   finish: (total, laps, place) => void (challenge ? onChallengeFinish(challenge, total) : onFinish(total, laps, place)),
+@@ -579,7 +580,7 @@ game.onFrame = () => {
    audio.setRain(game.weather.visible);
    const active = game.state === 'racing' || game.state === 'countdown' || game.state === 'paused';
    if (game.state === 'racing' || game.state === 'finished') {
@@ -2057,6 +2621,36 @@ index e88e03e..43eeaed 100644
    }
    if (!active) return;
    // TV-dongel: uppdatera HUD/karta var tredje bildruta (sparar mycket DOM- och canvasarbete)
+@@ -640,3 +641,29 @@ else showMenu();
+ 
+ // Felsökning/test (påverkar inte spelet)
+ (window as unknown as { __fz: unknown }).__fz = { game, input, music, audio, SHIPS, trackDef };
++
++// förhandsversion: ljudpanel för att provlyssna effekterna
++if (PREVIEW_SFX) {
++  const btn = document.createElement('button');
++  btn.textContent = '🔊 Ljud';
++  btn.style.cssText = 'position:fixed;left:max(10px,env(safe-area-inset-left));bottom:10px;z-index:9999;font:600 13px system-ui;padding:8px 12px;border-radius:10px;border:1px solid #3ff;background:#0a1220cc;color:#bff;';
++  const panel = document.createElement('div');
++  panel.style.cssText = 'position:fixed;left:max(10px,env(safe-area-inset-left));bottom:52px;z-index:9999;display:none;grid-template-columns:repeat(3,auto);gap:6px;padding:10px;border-radius:12px;background:#0a1220ee;border:1px solid #3ff4;';
++  const list: [string, () => void][] = [
++    ['Missil skjuts', () => audio.fireSfx('missile')], ['Missilträff', () => audio.hitSfx('missile')], ['Puls skjuts', () => audio.fireSfx('pulse')],
++    ['Pulsträff', () => audio.hitSfx('pulse')], ['Mina släpps', () => audio.fireSfx('mine')], ['Minträff', () => audio.hitSfx('mine')],
++    ['Sköld', () => audio.fireSfx('shield')], ['Väggkrock', () => audio.impactSfx(1)], ['Knuff', () => audio.impactSfx(0.6)],
++    ['Landning', () => audio.landSfx()], ['Utslagen', () => audio.explodeSfx(1.1)], ['Boost', () => audio.boostSfx()],
++    ['Plock', () => audio.pickupSfx()], ['Nedräkn.', () => audio.beep(false)], ['Start', () => audio.beep(true)],
++    ['Varv', () => audio.lapSfx()], ['Mål', () => audio.finishSfx()], ['Rekord', () => audio.recordSfx()],
++  ];
++  for (const [label, fn] of list) {
++    const b = document.createElement('button');
++    b.textContent = label;
++    b.style.cssText = 'font:500 12px system-ui;padding:8px 6px;border-radius:8px;border:1px solid #3ff6;background:#102030;color:#dff;';
++    b.onclick = (e) => { e.stopPropagation(); audio.unlock(); fn(); };
++    panel.appendChild(b);
++  }
++  btn.onclick = (e) => { e.stopPropagation(); audio.unlock(); panel.style.display = panel.style.display === 'grid' ? 'none' : 'grid'; };
++  document.body.append(panel, btn);
++}
 diff --git a/src/strings.ts b/src/strings.ts
 index 813a976..8cc71ba 100644
 --- a/src/strings.ts
