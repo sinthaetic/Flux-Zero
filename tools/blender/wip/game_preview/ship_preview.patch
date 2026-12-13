@@ -1,5 +1,5 @@
 diff --git a/src/audio/audio.ts b/src/audio/audio.ts
-index 28d9ce1..7171b99 100644
+index 28d9ce1..471edee 100644
 --- a/src/audio/audio.ts
 +++ b/src/audio/audio.ts
 @@ -1,5 +1,19 @@
@@ -17,12 +17,12 @@ index 28d9ce1..7171b99 100644
 +  missileHit: 'explosionCrunch_000',
 +  shield: 'teleport_02',
 +};
-+const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.26, boostPad: 0.24, wall: 0.32, pulseFire: 0.35, pulseHit: 0.38, missileFire: 0.35, missileHit: 0.42, mineHit: 0.5, shield: 0.35 };
++const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.2, boostPad: 0.18, wall: 0.32, pulseFire: 0.35, pulseHit: 0.38, missileFire: 0.35, missileHit: 0.42, mineHit: 0.5, shield: 0.35 };
 +
  /** Genererat ljud (motor + effekter) via Web Audio. Startar först efter unlock() från ett tryck. */
  /** Motorkaraktär per skepp: lätta svävare vinande och luftiga, tunga skepp mullrande och dova. */
  export interface EngineProfile {
-@@ -42,6 +56,114 @@ export class AudioEngine {
+@@ -42,6 +56,115 @@ export class AudioEngine {
      wind: GainNode; windF: BiquadFilterNode; src: AudioBufferSourceNode; p: EngineProfile;
    } | null = null;
  
@@ -86,7 +86,8 @@ index 28d9ce1..7171b99 100644
 +    const pad = slot === 'boostPad';
 +    const t = c.currentTime;
 +    const r = () => 0.92 + Math.random() * 0.16;
-+    const dur = b.duration;
++    // kort: bara uppsvepet, inte ett långt sus
++    const dur = Math.min(b.duration, pad ? 0.55 : 0.75);
 +    const s = c.createBufferSource();
 +    s.buffer = b;
 +    const r0 = (pad ? 0.95 : 0.82) * r();
@@ -137,7 +138,7 @@ index 28d9ce1..7171b99 100644
    unlock(): void {
      if (!this.ctx) {
        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-@@ -62,6 +184,7 @@ export class AudioEngine {
+@@ -62,6 +185,7 @@ export class AudioEngine {
        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
      }
      void this.ctx.resume();
@@ -145,7 +146,7 @@ index 28d9ce1..7171b99 100644
    }
  
    suspend(): void {
-@@ -138,28 +261,35 @@ export class AudioEngine {
+@@ -138,28 +262,40 @@ export class AudioEngine {
      this.eng = { o1, o2, sub, wh, lfo, lp, g, subG, whG, trem, lfoG, wind, windF, src, p };
    }
  
@@ -180,20 +181,27 @@ index 28d9ce1..7171b99 100644
 -    e.g.gain.setTargetAtTime(vol, t, 0.08);
 -    e.subG.gain.setTargetAtTime(p.sub * 1.4, t, 0.1);
 -    e.whG.gain.setTargetAtTime(p.whine * (0.15 + Math.min(1.2, speed) * 0.5 + boost * 0.4) * 0.6, t, 0.1);
+-    e.windF.frequency.setTargetAtTime((450 + speed * 1500) * p.windF, t, 0.12);
+-    e.wind.gain.setTargetAtTime((Math.min(1.2, speed) * 0.022 + boost * 0.04) * p.wind, t, 0.12);
 +    // broms: dovt och dämpat (filtret stängs), gas/boost: öppet och morrande
 +    e.lp.frequency.setTargetAtTime((p.cut0 + speed * p.cutK + boost * p.cutB) * (0.4 + load * 0.75), t, rise ? 0.05 : 0.14);
 +    const vol = (0.008 + Math.min(1, speed) * 0.014 + boost * 0.016) * pulse * p.vol * (0.55 + load * 0.55);
 +    e.g.gain.setTargetAtTime(vol, t, rise ? 0.05 : 0.12);
 +    e.subG.gain.setTargetAtTime(p.sub * 1.4 * (0.7 + load * 0.4), t, 0.1);
 +    e.whG.gain.setTargetAtTime(p.whine * (0.15 + Math.min(1.2, speed) * 0.5 + boost * 0.4) * 0.6 * (0.35 + load * 0.75), t, 0.1);
-     e.windF.frequency.setTargetAtTime((450 + speed * 1500) * p.windF, t, 0.12);
-     e.wind.gain.setTargetAtTime((Math.min(1.2, speed) * 0.022 + boost * 0.04) * p.wind, t, 0.12);
++    // fartvind: mörkare och svagare än förut, med långsamma byar så det inte blir ett jämnt hårtorksbrus
++    this.gust += (Math.random() - 0.5) * 0.08 - (this.gust - 1) * 0.02;
++    this.gust = Math.max(0.55, Math.min(1.45, this.gust));
++    const gust = this.gust * (1 + 0.15 * Math.sin(t * 0.7) + 0.1 * Math.sin(t * 1.9));
++    e.windF.frequency.setTargetAtTime((260 + speed * 650 + boost * 250) * p.windF * (0.75 + gust * 0.3), t, 0.25);
++    e.wind.gain.setTargetAtTime((Math.min(1.2, speed) * 0.011 + boost * 0.008) * p.wind * gust, t, 0.25);
    }
 +  private lastThr = 0.7;
++  private gust = 1;
  
    stopEngine(): void {
      this.killEngine(false);
-@@ -180,46 +310,6 @@ export class AudioEngine {
+@@ -180,46 +316,6 @@ export class AudioEngine {
    }
  
    // ---- effekter ----
@@ -240,7 +248,7 @@ index 28d9ce1..7171b99 100644
    // ---- regn & åska ----
    private rainWash: { g: GainNode; lfoG: GainNode } | null = null;
    private lastDrop = 0;
-@@ -314,32 +404,290 @@ export class AudioEngine {
+@@ -314,32 +410,290 @@ export class AudioEngine {
      s.stop(t + 4.2);
    }
  
