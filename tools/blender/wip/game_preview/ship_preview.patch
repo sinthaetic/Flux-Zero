@@ -1,27 +1,28 @@
 diff --git a/src/audio/audio.ts b/src/audio/audio.ts
-index 28d9ce1..326b840 100644
+index 28d9ce1..dc1fa34 100644
 --- a/src/audio/audio.ts
 +++ b/src/audio/audio.ts
-@@ -1,5 +1,18 @@
+@@ -1,5 +1,19 @@
  import { load, save } from '../storage';
  
 +/** Färdiga CC0-ljud (Kenney, rubberduck/OpenGameArt, se public/sfx/CREDITS.txt) – valda av användaren.
 + *  Platser utan fil använder de genererade effekterna. */
-+type SfxSlot = 'boost' | 'wall' | 'pulseFire' | 'pulseHit' | 'missileFire' | 'missileHit' | 'mineHit' | 'shield';
++type SfxSlot = 'boost' | 'boostPad' | 'wall' | 'pulseFire' | 'pulseHit' | 'missileFire' | 'missileHit' | 'mineHit' | 'shield';
 +const SFX_FILE: Partial<Record<SfxSlot, string>> = {
 +  boost: 'thrusterFire_004',
++  boostPad: 'sfx_06b',
 +  wall: 'impactMetal_002',
 +  pulseFire: 'laserLarge_000',
 +  pulseHit: 'sfx_14b',
 +  missileHit: 'explosionCrunch_000',
 +  shield: 'teleport_02',
 +};
-+const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.24, wall: 0.45, pulseFire: 0.5, pulseHit: 0.55, missileFire: 0.5, missileHit: 0.6, mineHit: 0.7, shield: 0.5 };
++const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.24, boostPad: 0.24, wall: 0.45, pulseFire: 0.5, pulseHit: 0.55, missileFire: 0.5, missileHit: 0.6, mineHit: 0.7, shield: 0.5 };
 +
  /** Genererat ljud (motor + effekter) via Web Audio. Startar först efter unlock() från ett tryck. */
  /** Motorkaraktär per skepp: lätta svävare vinande och luftiga, tunga skepp mullrande och dova. */
  export interface EngineProfile {
-@@ -42,6 +55,52 @@ export class AudioEngine {
+@@ -42,6 +56,52 @@ export class AudioEngine {
      wind: GainNode; windF: BiquadFilterNode; src: AudioBufferSourceNode; p: EngineProfile;
    } | null = null;
  
@@ -74,7 +75,7 @@ index 28d9ce1..326b840 100644
    unlock(): void {
      if (!this.ctx) {
        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-@@ -62,6 +121,7 @@ export class AudioEngine {
+@@ -62,6 +122,7 @@ export class AudioEngine {
        for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
      }
      void this.ctx.resume();
@@ -82,7 +83,7 @@ index 28d9ce1..326b840 100644
    }
  
    suspend(): void {
-@@ -138,28 +198,35 @@ export class AudioEngine {
+@@ -138,28 +199,35 @@ export class AudioEngine {
      this.eng = { o1, o2, sub, wh, lfo, lp, g, subG, whG, trem, lfoG, wind, windF, src, p };
    }
  
@@ -130,7 +131,7 @@ index 28d9ce1..326b840 100644
  
    stopEngine(): void {
      this.killEngine(false);
-@@ -180,46 +247,6 @@ export class AudioEngine {
+@@ -180,46 +248,6 @@ export class AudioEngine {
    }
  
    // ---- effekter ----
@@ -177,7 +178,7 @@ index 28d9ce1..326b840 100644
    // ---- regn & åska ----
    private rainWash: { g: GainNode; lfoG: GainNode } | null = null;
    private lastDrop = 0;
-@@ -314,32 +341,289 @@ export class AudioEngine {
+@@ -314,32 +342,289 @@ export class AudioEngine {
      s.stop(t + 4.2);
    }
  
@@ -344,9 +345,9 @@ index 28d9ce1..326b840 100644
 +    }
 +  }
 +
-+  /** boost: manuell = fullt jetsug; boostplatta = kortare, ljusare variant av samma */
++  /** boost: manuell och boostplatta har var sitt ljud */
 +  boostSfx(pad = false): void {
-+    if (this.sample('boost', pad ? 0.85 : 1, pad ? { rate: 1.35, len: 0.6, lp: 3200 } : { lp: 2600 })) return;
++    if (this.sample(pad ? 'boostPad' : 'boost', 1, { lp: 2600 })) return;
 +    // mjukt, mörkt sug som drar upp i mellanregistret och smälter ihop med motorn
 +    const c = this.ctx;
 +    if (!c || !this.chain()) return;
