@@ -140,7 +140,10 @@ export class PadNav {
   }
   focusDefault(): void {
     const its = this.items();
-    this.setFocus(its.find((e) => e.classList.contains('primary')) ?? its[0] ?? null);
+    // i huvudmenyn: börja på den valda banan, så att man kan bläddra banor direkt
+    // och markören står kvar på banan efter ett val (menyn ritas om då)
+    const pick = its.find((e) => e.classList.contains('tp') && e.classList.contains('on'));
+    this.setFocus(pick ?? its.find((e) => e.classList.contains('primary')) ?? its[0] ?? null);
   }
   clear(): void {
     this.setFocus(null);
