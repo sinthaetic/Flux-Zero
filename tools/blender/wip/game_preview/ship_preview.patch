@@ -1,5 +1,5 @@
 diff --git a/src/audio/audio.ts b/src/audio/audio.ts
-index 28d9ce1..001f63b 100644
+index 28d9ce1..ab60777 100644
 --- a/src/audio/audio.ts
 +++ b/src/audio/audio.ts
 @@ -138,28 +138,35 @@ export class AudioEngine {
@@ -97,7 +97,7 @@ index 28d9ce1..001f63b 100644
    // ---- regn & åska ----
    private rainWash: { g: GainNode; lfoG: GainNode } | null = null;
    private lastDrop = 0;
-@@ -314,32 +281,297 @@ export class AudioEngine {
+@@ -314,32 +281,327 @@ export class AudioEngine {
      s.stop(t + 4.2);
    }
  
@@ -297,12 +297,36 @@ index 28d9ce1..001f63b 100644
    boostSfx(): void {
 -    this.noise(1.1, 300, 5200, 0.35, 0.9);
 -    this.tone(180, 0.7, 'sawtooth', 0.08, 0, 700);
-+    // jetsug som stiger: ljust och luftigt, ingen låg ton
-+    this.jet({ dur: 1.0, vol: 0.26, d0: 0.009, d1: 0.0007, hp: 600, att: 0.12, wet: 0.35 });
-+    this.nz({ dur: 0.9, vol: 0.3, f: 900, f1: 2800, q: 1.1, att: 0.1, wet: 0.35 });
-+    this.nz({ dur: 0.7, vol: 0.05, f: 4000, f1: 8000, q: 0.8, att: 0.15, wet: 0.4 });
-+    this.osc({ f: 880, f1: 1760, dur: 0.6, vol: 0.025, att: 0.15, wet: 0.6 });
-+    this.osc({ f: 1320, f1: 2640, dur: 0.6, vol: 0.018, att: 0.18, wet: 0.6, detune: 7 });
++    // mjukt, mörkt sug som drar upp i mellanregistret och smälter ihop med motorn
++    const c = this.ctx;
++    if (!c || !this.chain()) return;
++    const t = c.currentTime;
++    const s = c.createBufferSource();
++    s.buffer = this.noiseBuf;
++    const bp = c.createBiquadFilter();
++    bp.type = 'bandpass';
++    bp.Q.value = 0.8;
++    bp.frequency.setValueAtTime(450, t);
++    bp.frequency.exponentialRampToValueAtTime(1500, t + 0.45);
++    bp.frequency.exponentialRampToValueAtTime(900, t + 1.1);
++    const lp = c.createBiquadFilter();
++    lp.type = 'lowpass';
++    lp.frequency.value = 2400;
++    lp.Q.value = 0.5;
++    const g = c.createGain();
++    g.gain.setValueAtTime(0.0001, t);
++    g.gain.exponentialRampToValueAtTime(0.22, t + 0.12);
++    g.gain.setTargetAtTime(0.0001, t + 0.35, 0.22);
++    s.connect(bp);
++    bp.connect(lp);
++    lp.connect(g);
++    this.route(g, 0.15);
++    s.start(t, Math.random() * 1.5);
++    s.stop(t + 1.6);
++    // lite luft ovanpå, svag
++    this.nz({ dur: 0.7, vol: 0.035, f: 3000, q: 0.7, att: 0.1, wet: 0.2 });
++    // mjuk stigande överton, nästan dold under suget
++    for (const d of [-8, 8]) this.osc({ f: 420, f1: 760, drop: 0.4, dur: 0.75, vol: 0.022, type: 'triangle', detune: d, lp: 1600, att: 0.1, wet: 0.2 });
    }
    beep(final = false): void {
 -    this.tone(final ? 880 : 440, final ? 0.5 : 0.18, 'square', 0.12);
@@ -385,12 +409,18 @@ index 28d9ce1..001f63b 100644
 +    this.jet({ dur: 0.6, vol: 0.2, d0: 0.0011, d1: 0.0028, hp: 1800, att: 0.005, wet: 0.45 });
 +    this.osc({ f: 120, dur: 0.45, vol: 0.05, type: 'sawtooth', lp: 3500, lp1: 900, grit: true });
 +  }
-+  /** vägg/krock: metallsmäll, inga tonhöjdssvep */
++  private lastImpact = -1;
++  /** vägg/krock: dov, kort duns med lite metall – inget gnissel */
 +  impactSfx(hard = 1): void {
-+    this.nz({ dur: 0.03, vol: 0.4 * hard, f: 3000, type: 'highpass', wet: 0.08 });
-+    this.kick(95, 40, 0.12, 0.55 * hard);
-+    this.nz({ dur: 0.18, vol: 0.28 * hard, f: 1400, f1: 600, q: 1.8, wet: 0.3, grit: true });
-+    [517, 1340, 2210].forEach((f, i) => this.osc({ f, dur: 0.18 - i * 0.03, vol: (0.05 - i * 0.012) * hard, wet: 0.35 }));
++    const c = this.ctx;
++    if (!c) return;
++    // väggskrap ger många träffar i rad: spela högst ett ljud per 0,2 s
++    if (c.currentTime - this.lastImpact < 0.2) return;
++    this.lastImpact = c.currentTime;
++    const v = 0.6 + 0.4 * hard;
++    this.kick(160, 80, 0.09, 0.36 * v);
++    this.nz({ dur: 0.16, vol: 0.3 * v, f: 1500, type: 'lowpass', q: 0.6, att: 0.002, wet: 0.12 });
++    [430, 1010].forEach((f, i) => this.osc({ f, dur: 0.14 - i * 0.04, vol: (0.025 - i * 0.01) * v, wet: 0.15 }));
    }
 -  fireSfx(): void {
 -    this.noise(0.4, 2400, 300, 0.3, 1.2);
