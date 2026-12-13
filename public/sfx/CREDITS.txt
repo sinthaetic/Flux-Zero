@@ -1,0 +1,5 @@
+Ljudeffekter i denna mapp (CC0 1.0, public domain):
+- Kenney "Sci-Fi Sounds" – www.kenney.nl (filnamn i camelCase, t.ex. impactMetal_000)
+- Kenney "Sci-Fi Sounds" via rubberduck/OpenGameArt "50 CC0 Sci-Fi SFX" (misc_, shoot_, teleport_, explosion_)
+- rubberduck, OpenGameArt "60 CC0 Sci-Fi SFX" (sfx_*)
+Konverterade till mono-mp3, kapade, med uttoning och nivåjusterade.

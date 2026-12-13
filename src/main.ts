@@ -18,7 +18,7 @@ import { trackDef, TRACKS } from './game/tracks';
 import type { Difficulty } from './game/ai';
 import { BASE_SPEED } from './game/ship';
 import { Input, ControlMode } from './input';
-import { AudioEngine } from './audio/audio';
+import { AudioEngine, SFX_CANDIDATES, type SfxSlot } from './audio/audio';
 import { Music } from './audio/music';
 import { UI, Actions, SettingsState } from './ui/ui';
 import { createStore, setLeaderboardTrack } from './data/leaderboard';
@@ -664,6 +664,50 @@ if (PREVIEW_SFX) {
     b.onclick = (e) => { e.stopPropagation(); audio.unlock(); fn(); };
     panel.appendChild(b);
   }
+  // jämförelse: genererat ljud ("Nu") mot färdiga CC0-ljud A, B, C, D – det tryckta blir valt
+  const cmp = document.createElement('div');
+  cmp.style.cssText = 'grid-column:1/-1;display:grid;grid-template-columns:auto repeat(5,34px);gap:5px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #3ff4;font:600 12px system-ui;color:#bff;';
+  const head = document.createElement('div');
+  head.style.cssText = 'grid-column:1/-1;font:500 11px system-ui;color:#9cd;';
+  head.textContent = 'Jämför: tryck för att höra – det du trycker blir valt i spelet';
+  cmp.appendChild(head);
+  const slots: [SfxSlot, string, () => void][] = [
+    ['boost', 'Boost', () => audio.boostSfx()], ['wall', 'Krock', () => audio.impactSfx(1)],
+    ['pulseFire', 'Puls skott', () => audio.fireSfx('pulse')], ['pulseHit', 'Pulsträff', () => audio.hitSfx('pulse')],
+    ['missileFire', 'Missil skott', () => audio.fireSfx('missile')], ['missileHit', 'Missilträff', () => audio.hitSfx('missile')],
+    ['mineHit', 'Minträff', () => audio.hitSfx('mine')], ['shield', 'Sköld', () => audio.fireSfx('shield')],
+  ];
+  for (const [slot, label, synth] of slots) {
+    const l = document.createElement('div');
+    l.textContent = label;
+    cmp.appendChild(l);
+    const btns: HTMLButtonElement[] = [];
+    const mark = () => btns.forEach((b, i) => {
+      const on = i === 0 ? !audio.sfxPick[slot] : audio.sfxPick[slot] === SFX_CANDIDATES[slot][i - 1];
+      b.style.background = on ? '#1fa8b8' : '#102030';
+      b.style.color = on ? '#001' : '#dff';
+    });
+    const opts = ['Nu', ...SFX_CANDIDATES[slot].map((_, i) => 'ABCD'[i])];
+    opts.forEach((o, i) => {
+      const b = document.createElement('button');
+      b.textContent = o;
+      b.style.cssText = 'font:600 12px system-ui;padding:7px 0;border-radius:7px;border:1px solid #3ff6;';
+      b.onclick = (e) => {
+        e.stopPropagation();
+        audio.unlock();
+        if (i === 0) { audio.setSfxPick(slot, null); synth(); }
+        else { const n = SFX_CANDIDATES[slot][i - 1]; audio.setSfxPick(slot, n); void audio.auditionSample(slot, n); }
+        mark();
+      };
+      btns.push(b);
+      cmp.appendChild(b);
+    });
+    for (let k = opts.length; k < 5; k++) cmp.appendChild(document.createElement('div'));
+    mark();
+  }
+  panel.appendChild(cmp);
+  panel.style.maxHeight = 'calc(100vh - 70px)';
+  panel.style.overflowY = 'auto';
   btn.onclick = (e) => { e.stopPropagation(); audio.unlock(); panel.style.display = panel.style.display === 'grid' ? 'none' : 'grid'; };
   document.body.append(panel, btn);
 }
