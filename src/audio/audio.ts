@@ -2,16 +2,17 @@ import { load, save } from '../storage';
 
 /** Färdiga CC0-ljud (Kenney, rubberduck/OpenGameArt, se public/sfx/CREDITS.txt) – valda av användaren.
  *  Platser utan fil använder de genererade effekterna. */
-type SfxSlot = 'boost' | 'wall' | 'pulseFire' | 'pulseHit' | 'missileFire' | 'missileHit' | 'mineHit' | 'shield';
+type SfxSlot = 'boost' | 'boostPad' | 'wall' | 'pulseFire' | 'pulseHit' | 'missileFire' | 'missileHit' | 'mineHit' | 'shield';
 const SFX_FILE: Partial<Record<SfxSlot, string>> = {
   boost: 'thrusterFire_004',
+  boostPad: 'sfx_06b',
   wall: 'impactMetal_002',
   pulseFire: 'laserLarge_000',
   pulseHit: 'sfx_14b',
   missileHit: 'explosionCrunch_000',
   shield: 'teleport_02',
 };
-const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.24, wall: 0.45, pulseFire: 0.5, pulseHit: 0.55, missileFire: 0.5, missileHit: 0.6, mineHit: 0.7, shield: 0.5 };
+const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.24, boostPad: 0.24, wall: 0.45, pulseFire: 0.5, pulseHit: 0.55, missileFire: 0.5, missileHit: 0.6, mineHit: 0.7, shield: 0.5 };
 
 /** Genererat ljud (motor + effekter) via Web Audio. Startar först efter unlock() från ett tryck. */
 /** Motorkaraktär per skepp: lätta svävare vinande och luftiga, tunga skepp mullrande och dova. */
@@ -501,9 +502,9 @@ export class AudioEngine {
     }
   }
 
-  /** boost: manuell = fullt jetsug; boostplatta = kortare, ljusare variant av samma */
+  /** boost: manuell och boostplatta har var sitt ljud */
   boostSfx(pad = false): void {
-    if (this.sample('boost', pad ? 0.85 : 1, pad ? { rate: 1.35, len: 0.6, lp: 3200 } : { lp: 2600 })) return;
+    if (this.sample(pad ? 'boostPad' : 'boost', 1, { lp: 2600 })) return;
     // mjukt, mörkt sug som drar upp i mellanregistret och smälter ihop med motorn
     const c = this.ctx;
     if (!c || !this.chain()) return;
