@@ -100,21 +100,21 @@ void main() {
   col += clamp(col - nb * 0.25, -0.15, 0.15) * 0.55 * grade;
   if (!(dot(col, vec3(1.0)) < 1.0e5)) col = vec3(0.0); // NaN/oändligt från scenen
   col += texture2D(tBloom, uv).rgb * strength;
-  // linshalo (Kaiten Tokyo): anamorfa strimmor, en ljusring kring starka ljus och ett spöke mittemot
+  // linshalo (Kaiten Tokyo): bara de allra starkaste ljuspunkterna ger strimmor/ring – resten av neonet påverkar inte,
+  // så effekten dyker upp ibland (när en stark lampa hamnar i bild) i stället för att ligga som dis över allt
   if (halo > 0.001) {
     vec3 st = vec3(0.0);
     for (int i = 1; i <= 8; i++) {
-      float o = float(i) * 0.03;
+      float o = float(i) * 0.028;
       float w = 1.0 - float(i) / 9.0;
-      st += (texture2D(tBloom, uv + vec2(o, 0.0)).rgb + texture2D(tBloom, uv - vec2(o, 0.0)).rgb) * w;
+      vec3 a = texture2D(tBloom, uv + vec2(o, 0.0)).rgb, b = texture2D(tBloom, uv - vec2(o, 0.0)).rgb;
+      st += (max(a - 0.9, 0.0) + max(b - 0.9, 0.0)) * w;
     }
-    col += st * vec3(0.5, 0.72, 1.0) * 0.07 * halo;
+    col += st * vec3(0.55, 0.75, 1.0) * 0.18 * halo;
     vec2 hv = (vec2(0.5) - uv) * vec2(aspect, 1.0);
     vec2 hd = normalize(hv + 1e-5) * 0.26 / vec2(aspect, 1.0);
     vec3 hr = vec3(texture2D(tBloom, uv + hd * 1.04).r, texture2D(tBloom, uv + hd).g, texture2D(tBloom, uv + hd * 0.96).b);
-    col += hr * 0.3 * halo;
-    vec2 gu = vec2(1.0) - uv;
-    col += texture2D(tBloom, 0.5 + (gu - 0.5) * 0.7).rgb * vec3(1.0, 0.5, 0.9) * 0.12 * halo;
+    col += max(hr - 0.9, 0.0) * 0.5 * halo;
   }
   // solstrålar (skärmrymd): ljusa delar av himlen smetas mot solen, hinder blockerar
   if (sunU.z > 0.01) {
@@ -196,6 +196,10 @@ export class Post {
   bloomK = 1;
   /** Linshalo (0–1). */
   halo = 0;
+
+  setThreshold(v: number): void {
+    this.extract.uniforms.threshold.value = v;
+  }
 
   setDay(day: boolean): void {
     this.bloomK = day ? 0.3 : 1;

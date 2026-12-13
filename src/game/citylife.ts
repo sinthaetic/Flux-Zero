@@ -303,9 +303,9 @@ export class CityLife {
       : theme === 'mecha' ? [0xff6a1a, 0xff3a2a, 0x7ad0ff]
       : [0xff2bd6, 0x5a3cff, 0x19b6ff];
     const layers = [
-      { y: ty - 110, c: hz[0], o: 0.16 },
-      { y: ty - 170, c: hz[1], o: theme === 'cyber' || theme === 'mecha' ? 0.14 : theme === 'ice' ? 0.12 : 0.22 },
-      { y: ty - 230, c: hz[2], o: 0.18 },
+      { y: ty - 110, c: hz[0], o: theme === 'tokyo' ? 0.06 : 0.16 },
+      { y: ty - 170, c: hz[1], o: theme === 'cyber' || theme === 'mecha' ? 0.14 : theme === 'ice' ? 0.12 : theme === 'tokyo' ? 0.08 : 0.22 },
+      { y: ty - 230, c: hz[2], o: theme === 'tokyo' ? 0.07 : 0.18 },
     ];
     for (const L of layers) {
       const t = ht.clone();

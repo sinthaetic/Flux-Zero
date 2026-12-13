@@ -246,6 +246,11 @@ export class Game {
     this.sunLight.position.set(...th.sunPos);
     this.post.setDay(!isNight(this.track.def.theme));
     this.post.halo = PREVIEW && this.track.def.theme === 'tokyo' ? 1 : 0;
+    if (this.post.halo) {
+      // klarare luft: mindre glöd från medelljusa ytor
+      this.post.bloomK = 0.75;
+      this.post.setThreshold(0.75);
+    }
     this.base.fog.setHex(th.fog);
     this.base.near = th.near;
     this.base.far = th.far;

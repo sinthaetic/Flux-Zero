@@ -21,7 +21,7 @@ export interface ThemeCfg {
 }
 export const THEMES: Record<Theme, ThemeCfg> = {
   night: { fog: FOG_COLOR, near: 60, far: 950, hemiSky: 0x8aa8ff, hemiGround: 0x301050, hemiI: 1.6, sun: 0xff7ad9, sunI: 1.4, sunPos: [-0.4, 0.8, 0.5] },
-  tokyo: { fog: 0x1a0830, near: 70, far: 1100, hemiSky: 0x9a8aff, hemiGround: 0x3a1050, hemiI: 1.6, sun: 0xff6ad0, sunI: 1.4, sunPos: [-0.4, 0.7, 0.5] },
+  tokyo: { fog: 0x0c0418, near: 220, far: 2200, hemiSky: 0x8a90ff, hemiGround: 0x1a0828, hemiI: 1.0, sun: 0xc0b0ff, sunI: 0.8, sunPos: [-0.4, 0.7, 0.5] },
   mecha: { fog: 0x14100e, near: 70, far: 1050, hemiSky: 0xb0c4d8, hemiGround: 0x3a1a10, hemiI: 1.5, sun: 0xffa060, sunI: 1.5, sunPos: [-0.5, 0.55, 0.45] },
   cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
   water: { fog: 0x04243a, near: 50, far: 900, hemiSky: 0x4ad0ff, hemiGround: 0x0a2a40, hemiI: 1.7, sun: 0x7affe8, sunI: 1.4, sunPos: [-0.3, 0.9, 0.3] },
@@ -977,11 +977,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR + rails
       m.map = null;
       m.emissiveMap = null;
       m.emissive.setHex(0x000000);
-      m.roughness = 0.32;
-      m.metalness = 0.55;
-      this.roadBase = { rough: 0.32, env: Math.max(1, m.envMapIntensity) };
+      m.roughness = 0.38;
+      m.metalness = 0.25;
+      this.roadBase = { rough: 0.38, env: 0.55 };
       m.envMapIntensity = this.roadBase.env;
-      m.userData.metal = 0.55;
+      m.userData.metal = 0.25;
       const prev = m.onBeforeCompile;
       const U = {
         pvRoadA: { value: new THREE.Color(cols[0]) },
