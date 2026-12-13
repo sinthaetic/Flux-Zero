@@ -7,6 +7,10 @@ import { buildShipModel, type ShipDef } from './shipmodels';
  * (spegling + kontaktskugga), snurrar sakta och belyses som i en produktfilm: varm nyckel, kall fyllnad,
  * två kantljus i skeppets egna färger och en mjuk topp. En glödande ring i golvet tar skeppets glödfärg.
  */
+const PCT = 0.95;
+/** scenens radie: rymmer det största skeppet (KESTREL ≈ 4.1) */
+const STAGE_R = 3.45;
+
 export class ShipStudio {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(22, 1, 0.1, 300);
@@ -19,6 +23,7 @@ export class ShipStudio {
   private radius = 4.5;
   private radiusTarget = 4.5;
   private height = 1.2;
+  stats = { max: 0, p90: 0, p95: 0, p98: 0 };
   private heightTarget = 1.2;
   private t = 0;
   private rimA: THREE.DirectionalLight;
@@ -153,7 +158,9 @@ export class ShipStudio {
     // skeppets "snurrcylinder": största avstånd från vridaxeln + höjd, så att
     // inramningen blir lika oavsett hur skeppet råkar vara vänt
     m.group.updateMatrixWorld(true);
-    let rh = 0;
+    // tunna utstickare (pitotrör, antenner, nålnosar) ska inte styra zoomen:
+    // använd en hög percentil av avståndet från vridaxeln i stället för max
+    const ds: number[] = [];
     const v = new THREE.Vector3();
     m.group.traverse((o) => {
       const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
@@ -161,9 +168,12 @@ export class ShipStudio {
       if (!pos) return;
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-        rh = Math.max(rh, Math.hypot(v.x, v.z));
+        ds.push(Math.hypot(v.x, v.z));
       }
     });
+    ds.sort((a, b) => a - b);
+    const rh = ds.length ? ds[Math.floor(ds.length * PCT)] : 0;
+    this.stats = { max: ds[ds.length - 1] ?? 0, p90: ds[Math.floor(ds.length * 0.9)] ?? 0, p95: ds[Math.floor(ds.length * 0.95)] ?? 0, p98: ds[Math.floor(ds.length * 0.98)] ?? 0 };
     this.radiusTarget = rh || 3;
     this.heightTarget = b.max.y - b.min.y;
     if (!this.model) { this.radius = this.radiusTarget; this.height = this.heightTarget; }
@@ -206,11 +216,13 @@ export class ShipStudio {
     const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const fit = wide ? Math.min(tv * 0.9, tv * (w / h) * 0.45) : Math.min(tv * 0.6, tv * (w / h));
     // cylinderns närmaste kant ligger radius närmare kameran: lägg till den
-    const r = this.radius;
+    // fast scen: samma kameraavstånd för alla skepp, så att golv och ring aldrig
+    // zoomar – skeppen visas i sin verkliga storlek i förhållande till varandra
+    const r = STAGE_R;
     const R = (r * 0.87) / fit + r * 0.5;
     const ca = 0.35 + Math.sin(t * 0.13) * 0.12;
     const el = 0.3 + Math.sin(t * 0.17) * 0.03; // konstant betraktningsvinkel uppifrån
-    const cy = hover + this.height * 0.5;
+    const cy = hover + 0.7;
     cam.position.set(Math.sin(ca) * Math.cos(el) * R, cy + Math.sin(el) * R, Math.cos(ca) * Math.cos(el) * R);
     cam.lookAt(0, cy - r * 0.08, 0);
     cam.aspect = w / h;
