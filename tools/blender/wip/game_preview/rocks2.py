@@ -5,7 +5,9 @@ import bpy, bmesh, math, random
 from mathutils import Vector, noise
 
 WL = 5.0
-OUT = '/tmp/claude-0/s/802361819598/scratchpad/mob/rocks2.glb'
+import os
+EMBER = os.environ.get('EMBER') == '1'
+OUT = '/tmp/claude-0/s/802361819598/scratchpad/mob/' + ('rocks_ember.glb' if EMBER else 'rocks2.glb')
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -137,6 +139,13 @@ def build(name, R, H, seed, outline_amp, outline_freq, top_amp, segs, rings, hea
     algae = Vector((0.13, 0.17, 0.11))
     grass = Vector((0.30, 0.38, 0.16))
     grass2 = Vector((0.42, 0.42, 0.20))
+    if EMBER:
+        # Glödklyftan: mörk röd/violett sten, sotig lav i stället för gräs
+        sand = [Vector(c) for c in ((0.34, 0.15, 0.13), (0.44, 0.2, 0.15), (0.27, 0.12, 0.14), (0.5, 0.27, 0.19), (0.31, 0.15, 0.17))]
+        wet = Vector((0.08, 0.05, 0.06))
+        algae = Vector((0.07, 0.05, 0.05))
+        grass = Vector((0.16, 0.1, 0.12))
+        grass2 = Vector((0.24, 0.12, 0.1))
     for f in bm.faces:
         for lp in f.loops:
             v = lp.vert
@@ -162,7 +171,23 @@ def build(name, R, H, seed, outline_amp, outline_freq, top_amp, segs, rings, hea
                 g = smooth((n.z - 0.55) / 0.25) * (0.9 if headland else 0.55)
                 gc = grass.lerp(grass2, 0.5 + 0.5 * noise.noise(p * 0.07 + off))
                 c = c.lerp(gc, g)
-            lp[col] = (max(0, c.x), max(0, c.y), max(0, c.z), 1.0)
+            em = 0.0
+            if EMBER and p.z > WL + 1.5:
+                th = math.atan2(p.y, p.x)
+                gl = abs(noise.noise(Vector((th * 3.0, 0.0, p.z * 0.008)) + off))
+                em = smooth(1 - gl / 0.032) * smooth((noise.noise(Vector((th * 1.3, 5.0, p.z * 0.015)) + off) + 0.05) / 0.2)
+                # glödande skiktfogar
+                u = p.z / layer_h + 0.25 * fbm(p * 0.02 + off, 2)
+                fr = u - math.floor(u)
+                seam = smooth((fr - 0.93) / 0.04) * smooth((noise.noise(p * 0.025 + off) - 0.2) / 0.2) * 0.85
+                em = max(em, seam)
+                # tunna sprickor
+                cr = abs(noise.noise(p * 0.09 + off * 2.0))
+                
+                em *= smooth((H * 1.05 - p.z) / 6)
+                if em > 0.05:
+                    c = c.lerp(Vector((0.9, 0.35, 0.08)), em * 0.6)
+            lp[col] = (max(0, c.x), max(0, c.y), max(0, c.z), 1.0 - em)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
