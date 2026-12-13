@@ -19,7 +19,7 @@ import { load, save } from '../storage';
 import { Streaks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low';
@@ -104,6 +104,7 @@ export class Game {
   private pvEmber: PreviewRocks | null = null;
   private pvMech: Map<string, THREE.Mesh[]> | null = null;
   private pvPillars: Map<string, THREE.Mesh[]> | null = null;
+  private pvGate: Map<string, THREE.Mesh[]> | null = null;
   private pvFacade: THREE.MeshStandardMaterial | null = null;
   private pvDir = new THREE.Vector3();
   private underK = 0;
@@ -197,7 +198,8 @@ export class Game {
       sc.normalBias = 0.06;
       this.scene.add(this.sunLight.target);
       (window as unknown as { __g: unknown }).__g = this;
-      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars()]).then(([s, r, c, e, mk, pl]) => {
+      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate()]).then(([s, r, c, e, mk, pl, gt]) => {
+        this.pvGate = gt;
         this.pvMech = mk;
         this.pvPillars = pl;
         this.pvEmber = e;
@@ -276,6 +278,8 @@ export class Game {
       };
       const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
       this.world.previewRoad([rc[0], rc[1]], rc[2]);
+      this.world.previewBarriers([rc[0], rc[1]]);
+      this.world.previewGate(this.pvGate, rc[0]);
     }
     if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
       this.pvFacade ??= facadeMaterial();
@@ -636,6 +640,10 @@ export class Game {
     if (this.state === 'paused') {
       this.render(0);
       return;
+    }
+    if (PREVIEW) {
+      const cd = this.state === 'countdown' && this.introT <= 0;
+      this.world.setStartLights(cd ? Math.min(5, Math.ceil((3.2 - this.countdownT) / 0.62)) : 0, this.state === 'racing' && this.clock < 1800);
     }
 
     if (this.state === 'countdown' && this.introT > 0) {

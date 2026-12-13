@@ -548,6 +548,10 @@ export class World {
   private coastRocks: THREE.Mesh | null = null;
   private pillarsMesh: THREE.InstancedMesh | null = null;
   private pillarYaw: number[] = [];
+  private barrierMats: THREE.MeshStandardMaterial[] = [];
+  private finishBeams: THREE.Mesh[] = [];
+  private finishBanner: THREE.Mesh | null = null;
+  private startLights: { lit: { value: number }; go: { value: number } } | null = null;
   private pillarSeaY = 0;
   private citySpots: CitySpot[] = [];
   private cityLife: CityLife | null = null;
@@ -678,6 +682,111 @@ export class World {
   setOvercast(k: number): void {
     const m = (this.sky?.material as THREE.MeshBasicMaterial | undefined);
     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
+  }
+
+  /** Förhandsversion: start/mål-portal från Blender med displayfält och startljus. */
+  previewGate(kit: Map<string, THREE.Mesh[]> | null, neon: number): void {
+    const parts = kit?.get('gate');
+    if (!parts || this.group.userData.pvGate) return;
+    this.group.userData.pvGate = true;
+    const f = makeFrame();
+    this.track.frameAt(0, f);
+    const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos);
+    for (const b of this.finishBeams) b.visible = false;
+    const env = this.pbr.find((m) => m.envMap)?.envMap ?? null;
+    const lit = { value: 0 }, go = { value: 0 };
+    this.startLights = { lit, go };
+    const look: Record<string, () => THREE.Material> = {
+      frame: () => new THREE.MeshStandardMaterial({ color: 0x1a1e26, metalness: 0.8, roughness: 0.32, envMap: env }),
+      armor: () => new THREE.MeshStandardMaterial({ color: 0xb8c0cc, metalness: 0.4, roughness: 0.35, envMap: env }),
+      display: () => new THREE.MeshBasicMaterial({ color: 0x05060f }),
+      neon: () => new THREE.MeshBasicMaterial({ color: new THREE.Color(neon).multiplyScalar(2.4) }),
+      lamp: () => {
+        const m = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        m.onBeforeCompile = (sh) => {
+          sh.uniforms.pvLit = lit;
+          sh.uniforms.pvGo = go;
+          sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLampX;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLampX = position.x;');
+          sh.fragmentShader = sh.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying float vLampX;\nuniform float pvLit, pvGo;')
+            .replace('#include <color_fragment>', `#include <color_fragment>
+float li = floor(vLampX / 2.3 + 2.5);
+vec3 lc = pvGo > 0.5 ? vec3(0.2, 3.0, 0.6) : (li < pvLit ? vec3(3.2, 0.12, 0.08) : vec3(0.08, 0.02, 0.02));
+diffuseColor.rgb = lc;`);
+        };
+        m.customProgramCacheKey = () => 'pvstartlamp';
+        return m;
+      },
+    };
+    for (const src of parts) {
+      const name = (src.material as THREE.Material).name;
+      const mat = (look[name] ?? look.frame)();
+      if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) this.pbr.push(mat as THREE.MeshStandardMaterial);
+      const m = new THREE.Mesh(src.geometry, mat);
+      m.matrixAutoUpdate = false;
+      m.matrix.copy(basis);
+      m.castShadow = name === 'frame' || name === 'armor';
+      this.group.add(m);
+    }
+    // skylten in i displayfältet framtill (bredd 25 m, höjd 2,6 m)
+    const bn = this.finishBanner;
+    if (bn) {
+      const sc = new THREE.Matrix4().makeScale(25 / (TRACK_WIDTH + 2), 2.6 / 4.2, 1);
+      const pos = f.pos.clone().addScaledVector(f.up, 17.6).addScaledVector(f.tan, -1.84);
+      bn.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(pos).multiply(sc);
+    }
+  }
+
+  /** Startljusen: antal röda (0–5) eller grönt. */
+  setStartLights(n: number, green: boolean): void {
+    if (!this.startLights) return;
+    this.startLights.lit.value = n;
+    this.startLights.go.value = green ? 1 : 0;
+  }
+
+  /** Förhandsversion: räcken i mörk metall med neonlist på toppen och löpljus som jagar framåt. */
+  previewBarriers(cols: [number, number]): void {
+    for (const m of this.barrierMats) {
+      if (m.userData.pvBar) continue;
+      m.userData.pvBar = true;
+      m.map = null;
+      m.bumpMap = null;
+      m.color.setHex(0xffffff);
+      m.metalness = 0.75;
+      m.roughness = 0.32;
+      const col = new THREE.Color(m.userData.side === -1 ? cols[0] : cols[1]);
+      const U = { pvBarCol: { value: col }, pvT: emberTime };
+      m.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, U);
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vBarUv;')
+          .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBarUv = uv;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>
+varying vec2 vBarUv;
+uniform vec3 pvBarCol;
+uniform float pvT;
+float bLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
+          .replace('#include <map_fragment>', `#include <map_fragment>
+// u: meter/8 längs banan, v: 0..1 över profilen (0–.25 nedre lutning, .25–.5 övre, .5–.75 topp, .75–1 baksida)
+float bu = vBarUv.x * 8.0, bv = vBarUv.y;
+float seg = abs(fract(bu / 4.0 + 0.5) - 0.5) * 4.0;
+float seamB = bLine(seg, 0.03);
+float face = step(bv, 0.5);
+diffuseColor.rgb *= vec3(0.16, 0.17, 0.2) * (1.0 - 0.6 * seamB) * (0.85 + 0.15 * face);
+// neonlist längs toppen och en tunn glödlinje i fogen mellan lutningarna
+float topStrip = bLine(abs(bv - 0.625), 0.06);
+float midLine = bLine(abs(bv - 0.25), 0.012);
+// löpljus: korta ljuspunkter var fjärde meter som tänds i en våg framåt
+float lamp = bLine(length(vec2(seg * 1.0, (bv - 0.38) * 2.2)), 0.16);
+float chase = pow(fract(bu / 48.0 - pvT * 1.4), 10.0);
+float far = 1.0 - smoothstep(0.25, 1.0, fwidth(bu));
+vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol, vec3(1.0), 0.5) * lamp * (0.35 + 3.0 * chase) * far;`)
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += barGlow;');
+      };
+      m.customProgramCacheKey = () => 'pvbarrier';
+      m.needsUpdate = true;
+    }
   }
 
   /** Förhandsversion: futuristisk vägbana – kompositplattor med fogar, neonkanter, LED-stift och pilmarkering i mitten. */
@@ -1155,6 +1264,8 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
           envMapIntensity: 0.9,
         });
         this.pbr.push(mat);
+        mat.userData.side = side;
+        this.barrierMats.push(mat);
         const m = new THREE.Mesh(mergeGeometries(parts)!, mat);
         m.frustumCulled = false;
         g.add(m);
@@ -1233,6 +1344,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
         beam.matrixAutoUpdate = false;
         beam.matrix.makeBasis(f.right, f.up, f.tan).setPosition(f.pos.clone().addScaledVector(f.right, sx * (HALF + 0.9)).addScaledVector(f.up, 23));
         g.add(beam);
+        this.finishBeams.push(beam);
       }
       const bannerTex = canvasTex(1024, 160, (c) => {
         c.fillStyle = '#05060f';
@@ -1253,6 +1365,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
       bn.matrixAutoUpdate = false;
       bn.matrix.makeBasis(f.right, f.up, f.tan.clone().negate()).setPosition(f.pos.clone().addScaledVector(f.up, 14.5));
       g.add(bn);
+      this.finishBanner = bn;
     }
 
     // brytpunkter: röda tavlor (3-2-1 streck) vid ytterkanten före skarpa kurvor
