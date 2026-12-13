@@ -280,6 +280,7 @@ export class Game {
       this.world.previewRoad([rc[0], rc[1]], rc[2]);
       this.world.previewBarriers([rc[0], rc[1]]);
       this.world.previewGate(this.pvGate, rc[0]);
+      this.world.previewPads(th === 'ice' ? 0x7ad8ff : 0xffa830);
     }
     if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
       this.pvFacade ??= facadeMaterial();

@@ -529,6 +529,7 @@ export class World {
   private t = 0;
   private stars: THREE.Points;
   private padTex: THREE.CanvasTexture;
+  private padMat: THREE.MeshBasicMaterial | null = null;
 
   readonly theme: Theme;
   private skyFollow: THREE.Object3D[] = [];
@@ -682,6 +683,39 @@ export class World {
   setOvercast(k: number): void {
     const m = (this.sky?.material as THREE.MeshBasicMaterial | undefined);
     m?.color.copy(this.skyBase).lerp(new THREE.Color(0x6b7488), k * 0.7);
+  }
+
+  /** Förhandsversion: boostplattor som energifält – pilar som strömmar framåt, glödande ram och skanningslinje. */
+  previewPads(col: number): void {
+    const m = this.padMat;
+    if (!m || m.userData.pv) return;
+    m.userData.pv = true;
+    m.map = null;
+    m.color.set(col);
+    const U = { pvT: emberTime };
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPadUv;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvPadUv = uv;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec2 vPadUv;
+uniform float pvT;
+float pL(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+// u tvärs (0..1, 8 m), v längs (0..1, 16 m) – v ökar framåt
+float px = (vPadUv.x - 0.5) * 8.0, py = vPadUv.y * 16.0;
+float ax = abs(px);
+float frame = max(pL(abs(ax - 3.8), 0.08), pL(abs(py - 0.1), 0.08) + pL(abs(py - 15.9), 0.08));
+float c = fract((py + ax * 0.75) / 3.2 - pvT * 1.6);
+float chev = pL(abs(c - 0.5) * 3.2, 0.32) * step(ax, 3.4);
+float trail = smoothstep(0.0, 0.5, c) * (1.0 - smoothstep(0.5, 0.55, c)) * step(ax, 3.4) * 0.35;
+float fill = 0.12 + 0.08 * sin(py * 0.8 - pvT * 9.0);
+float scan = pL(abs(fract(pvT * 0.7) * 16.0 - py), 0.25) * 0.8;
+float a = clamp(frame * 1.2 + chev * 1.6 + trail + fill + scan, 0.0, 2.2);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), chev * 0.35) * a;`);
+    };
+    m.customProgramCacheKey = () => 'pvpad';
+    m.needsUpdate = true;
   }
 
   /** Förhandsversion: start/mål-portal från Blender med displayfält och startljus. */
@@ -1469,6 +1503,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
       polygonOffsetFactor: -3,
     });
     const padGeo = new THREE.PlaneGeometry(8, 16);
+    this.padMat = padMat;
     // ljus väg (is): additiv gul syns inte mot vitt/blått, så lägg en mörk botten under plattan
     const padUnder = ic
       ? new THREE.MeshBasicMaterial({ color: 0x0a1426, transparent: true, opacity: 0.78, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
