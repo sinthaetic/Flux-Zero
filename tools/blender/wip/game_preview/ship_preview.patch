@@ -52,10 +52,10 @@ index 28d9ce1..50db6f2 100644
      this.killEngine(false);
 diff --git a/src/game/citylife.ts b/src/game/citylife.ts
 new file mode 100644
-index 0000000..f5d15de
+index 0000000..d9ebb72
 --- /dev/null
 +++ b/src/game/citylife.ts
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,309 @@
 +import * as THREE from 'three';
 +
 +/** Förhandsversion: liv i Neonstaden – flygande trafik, dis mellan husen och holografiska skyltar. */
@@ -250,6 +250,28 @@ index 0000000..f5d15de
 +      depthWrite: false,
 +      blending: THREE.AdditiveBlending,
 +    });
++    if (theme === 'water') {
++      // under ytan: uppstigande bubbelpelare i stället för lyktor (samma shader, rörelse uppåt)
++      const bs: number[] = [], bd: number[] = [], bp: number[] = [], bc: number[] = [];
++      const cols = quality === 'high' ? 70 : 40;
++      for (let k = 0; k < cols; k++) {
++        const sp = spots[Math.floor(r() * spots.length)];
++        const a = r() * Math.PI * 2, dd = 30 + r() * 160;
++        const x = sp.tx + Math.cos(a) * dd, z = sp.tz + Math.sin(a) * dd;
++        const len = 260 + r() * 160;
++        for (let q = 0; q < 26; q++) {
++          bs.push(x + (r() - 0.5) * 4, sp.ty - 220, z + (r() - 0.5) * 4);
++          bd.push((r() - 0.5) * 0.05, 1, (r() - 0.5) * 0.05);
++          bp.push(r() * len, 6 + r() * 8, len);
++          const w = 0.5 + r() * 0.4;
++          bc.push(w * 0.7, w, w);
++        }
++      }
++      tg.setAttribute('position', new THREE.Float32BufferAttribute(bs, 3));
++      tg.setAttribute('dir', new THREE.Float32BufferAttribute(bd, 3));
++      tg.setAttribute('prm', new THREE.Float32BufferAttribute(bp, 3));
++      tg.setAttribute('color', new THREE.Float32BufferAttribute(bc, 3));
++    }
 +    const traffic = new THREE.Points(tg, this.trafficMat);
 +    traffic.frustumCulled = false;
 +    this.group.add(traffic);
@@ -344,7 +366,7 @@ index 0000000..f5d15de
 +  }
 +}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 411ad68..4254d81 100644
+index 411ad68..df7d4fb 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -18,6 +18,8 @@ import { Weather, type WeatherMode } from './weather';
@@ -352,7 +374,7 @@ index 411ad68..4254d81 100644
  import { Streaks } from './fx';
  import { Post } from './post';
 +import { RoadMirror } from './mirror';
-+import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, facadeMaterial, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
++import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity } from './preview';
  
  export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
  export type Quality = 'auto' | 'high' | 'low';
@@ -432,7 +454,7 @@ index 411ad68..4254d81 100644
      {
        const th2 = this.track.def.theme;
        const dayLike = th2 === 'day' || th2 === 'dusk';
-@@ -213,6 +257,92 @@ export class Game {
+@@ -213,6 +257,93 @@ export class Game {
      if (this.ambient) this.scene.remove(this.ambient.group);
      this.ambient = new Ambient(this.track, this.track.def.theme, this.worldQuality);
      this.scene.add(this.ambient.group);
@@ -449,6 +471,7 @@ index 411ad68..4254d81 100644
 +      this.pvFacade ??= facadeMaterial();
 +      this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
 +      this.pvFacade.roughness = th === 'ice' ? 0.22 : 0.34;
++      facadeSnow.value = th === 'ice' ? 1 : 0;
 +      this.pvFacade.envMap = this.env ?? null;
 +      if (th === 'mecha' && this.pvMech) this.world.previewMecha(this.pvMech, this.env ?? null);
 +      this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');
@@ -525,7 +548,7 @@ index 411ad68..4254d81 100644
    }
  
    private makeItems(): void {
-@@ -253,6 +383,7 @@ export class Game {
+@@ -253,6 +384,7 @@ export class Game {
      this.world = new World(this.track, this.worldQuality);
      this.applyBarriers();
      this.scene.add(this.world.group);
@@ -533,7 +556,7 @@ index 411ad68..4254d81 100644
      this.applyTheme();
      this.makeItems();
      this.lapTimes = [];
-@@ -268,6 +399,7 @@ export class Game {
+@@ -268,6 +400,7 @@ export class Game {
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
      }
      this.post.enabled = q !== 'low';
@@ -541,7 +564,7 @@ index 411ad68..4254d81 100644
      this.post.lite = isTV;
      this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
-@@ -285,6 +417,7 @@ export class Game {
+@@ -285,6 +418,7 @@ export class Game {
      this.renderer.setSize(w, h, false);
      const db = this.renderer.getDrawingBufferSize(new THREE.Vector2());
      this.post.setSize(db.x, db.y);
@@ -549,7 +572,7 @@ index 411ad68..4254d81 100644
      this.cam.camera.aspect = w / h;
      // smal skärm → större vertikalt FOV så banan inte känns klippt
      this.cam.fovBase = w / h < 1.5 ? 76 : 68;
-@@ -351,6 +484,8 @@ export class Game {
+@@ -351,6 +485,8 @@ export class Game {
      else cam.setViewOffset(w, h, 0, h * 0.2, w, h);
      cam.updateProjectionMatrix();
      this.world.update(dt, cam.position);
@@ -558,7 +581,7 @@ index 411ad68..4254d81 100644
      this.post.render(this.scene, cam, 0);
      this.onFrame(dt);
    }
-@@ -784,6 +919,8 @@ export class Game {
+@@ -784,6 +920,8 @@ export class Game {
      this.world.update(dt, this.cam.camera.position);
      this.updateWeather(dt);
      this.ambient?.update(dt);
@@ -567,7 +590,7 @@ index 411ad68..4254d81 100644
      this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
      this.post.render(this.scene, this.cam.camera, this.ship.boostK);
      this.onFrame(dt);
-@@ -797,23 +934,23 @@ export class Game {
+@@ -797,23 +935,23 @@ export class Game {
      const ships = this.allShips();
      for (const sh of ships) sh.wet = w.wet;
      w.update(dt, this.cam.camera, this.ship.speed, ships, inTunnel, this.cam.camera.aspect);
@@ -599,7 +622,7 @@ index 411ad68..4254d81 100644
      this.world.setWet(w.wet);
      this.world.setOvercast(v);
      this.post.setWeather(w.dropU, this.cam.camera.aspect, w.flash, v);
-@@ -830,7 +967,10 @@ export class Game {
+@@ -830,7 +968,10 @@ export class Game {
      if (this.quality !== 'auto') return;
      const ms = dt * 1000;
      this.ema += (ms - this.ema) * 0.08;
@@ -611,7 +634,7 @@ index 411ad68..4254d81 100644
        this.slowFor += dt;
        this.fastFor = 0;
      } else if (this.ema < 13) {
-@@ -839,15 +979,23 @@ export class Game {
+@@ -839,15 +980,23 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -640,7 +663,7 @@ index 411ad68..4254d81 100644
      } else if (this.fastFor > 6 && this.pixelRatio < this.pixelRatioCap) {
        this.pixelRatio = Math.min(this.pixelRatioCap, this.pixelRatio + 0.25);
        this.fastFor = 0;
-@@ -855,6 +1003,7 @@ export class Game {
+@@ -855,6 +1004,7 @@ export class Game {
      }
    }
  
@@ -846,10 +869,10 @@ index 4bc8a4f..c19f0b4 100644
        gloom: { value: 0 },
 diff --git a/src/game/preview.ts b/src/game/preview.ts
 new file mode 100644
-index 0000000..4f960ef
+index 0000000..c374f39
 --- /dev/null
 +++ b/src/game/preview.ts
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,284 @@
 +import * as THREE from 'three';
 +import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 +import type { Track } from './track';
@@ -969,9 +992,11 @@ index 0000000..4f960ef
 +}
 +
 +/** Mörk glas/metallfasad där fönstren ritas utifrån världskoordinater (rätt skala oavsett byggnadens storlek). */
++export const facadeSnow = { value: 0 };
 +export function facadeMaterial(): THREE.MeshStandardMaterial {
 +  const m = new THREE.MeshStandardMaterial({ color: 0x151a26, metalness: 0.6, roughness: 0.34, envMapIntensity: 0.9 });
 +  m.onBeforeCompile = (sh) => {
++    sh.uniforms.pvSnow = facadeSnow;
 +    sh.vertexShader = sh.vertexShader
 +      .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;')
 +      .replace('#include <project_vertex>', `#include <project_vertex>
@@ -990,12 +1015,17 @@ index 0000000..4f960ef
 +        varying vec3 vPvPos;
 +        varying vec3 vPvN;
 +        varying float vPvId;
++        uniform float pvSnow;
 +        float pvHash(vec2 p) {
 +          vec3 p3 = fract(vec3(mod(p.xyx, 4096.0)) * 0.1031);
 +          p3 += dot(p3, p3.yzx + 33.33);
 +          return fract((p3.x + p3.y) * p3.z);
 +        }`)
-+      .replace('#include <color_fragment>', '')
++      .replace('#include <color_fragment>', `
++        float pvSnowK = pvSnow * smoothstep(0.5, 0.75, normalize(vPvN).y);
++        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.88, 0.96), pvSnowK);`)
++      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n        metalnessFactor = mix(metalnessFactor, 0.0, pvSnowK);')
++      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.75, pvSnowK);')
 +      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 +        {
 +          vec3 pn = normalize(vPvN);
