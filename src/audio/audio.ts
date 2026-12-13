@@ -1,18 +1,17 @@
 import { load, save } from '../storage';
 
-/** Färdiga CC0-ljud (Kenney, rubberduck/OpenGameArt) som kan ersätta de genererade effekterna. */
-export type SfxSlot = 'boost' | 'wall' | 'pulseFire' | 'pulseHit' | 'missileFire' | 'missileHit' | 'mineHit' | 'shield';
-export const SFX_CANDIDATES: Record<SfxSlot, string[]> = {
-  boost: ['thrusterFire_004', 'sfx_06b', 'misc_06', 'thrusterFire_000'],
-  wall: ['impactMetal_000', 'impactMetal_002', 'impactMetal_004'],
-  pulseFire: ['laserSmall_003', 'laserRetro_004', 'laserLarge_000', 'sfx_03a'],
-  pulseHit: ['forceField_002', 'sfx_14b', 'misc_12'],
-  missileFire: ['shoot_01', 'sfx_15b', 'laserLarge_001'],
-  missileHit: ['explosionCrunch_000', 'explosionCrunch_002', 'explosion_02'],
-  mineHit: ['lowFrequency_explosion_001', 'explosion_01', 'explosionCrunch_003'],
-  shield: ['forceField_001', 'teleport_01', 'teleport_02'],
+/** Färdiga CC0-ljud (Kenney, rubberduck/OpenGameArt, se public/sfx/CREDITS.txt) – valda av användaren.
+ *  Platser utan fil använder de genererade effekterna. */
+type SfxSlot = 'boost' | 'wall' | 'pulseFire' | 'pulseHit' | 'missileFire' | 'missileHit' | 'mineHit' | 'shield';
+const SFX_FILE: Partial<Record<SfxSlot, string>> = {
+  boost: 'thrusterFire_004',
+  wall: 'impactMetal_002',
+  pulseFire: 'laserLarge_000',
+  pulseHit: 'sfx_14b',
+  missileHit: 'explosionCrunch_000',
+  shield: 'teleport_02',
 };
-const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.5, wall: 0.45, pulseFire: 0.5, pulseHit: 0.55, missileFire: 0.5, missileHit: 0.6, mineHit: 0.7, shield: 0.5 };
+const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.24, wall: 0.45, pulseFire: 0.5, pulseHit: 0.55, missileFire: 0.5, missileHit: 0.6, mineHit: 0.7, shield: 0.5 };
 
 /** Genererat ljud (motor + effekter) via Web Audio. Startar först efter unlock() från ett tryck. */
 /** Motorkaraktär per skepp: lätta svävare vinande och luftiga, tunga skepp mullrande och dova. */
@@ -56,15 +55,7 @@ export class AudioEngine {
     wind: GainNode; windF: BiquadFilterNode; src: AudioBufferSourceNode; p: EngineProfile;
   } | null = null;
 
-  /** valt färdigt ljud per plats (saknas = genererat ljud) */
-  sfxPick: Partial<Record<SfxSlot, string>> = load<Partial<Record<SfxSlot, string>>>('sfxpick', {});
   private bufs = new Map<string, AudioBuffer | null>();
-  setSfxPick(slot: SfxSlot, name: string | null): void {
-    if (name) this.sfxPick[slot] = name;
-    else delete this.sfxPick[slot];
-    save('sfxpick', this.sfxPick);
-    if (name) this.loadSample(name);
-  }
   private loadSample(name: string): void {
     const c = this.ctx;
     if (!c || this.bufs.has(name)) return;
@@ -75,35 +66,39 @@ export class AudioEngine {
       .then((b) => this.bufs.set(name, b))
       .catch(() => this.bufs.delete(name));
   }
-  /** spelar ett färdigt ljud om ett är valt och laddat; annars false (genererat ljud används) */
-  private sample(slot: SfxSlot, vol = 1, name = this.sfxPick[slot]): boolean {
+  /** spelar platsens färdiga ljud om det är laddat; annars false (genererat ljud används) */
+  private sample(slot: SfxSlot, vol = 1, o: { rate?: number; len?: number; lp?: number } = {}): boolean {
     const c = this.ctx;
+    const name = SFX_FILE[slot];
     if (!c || !name || !this.chain()) return false;
     const b = this.bufs.get(name);
     if (!b) {
       this.loadSample(name);
       return false;
     }
+    const t = c.currentTime;
     const s = c.createBufferSource();
     s.buffer = b;
-    s.playbackRate.value = 0.97 + Math.random() * 0.06;
+    s.playbackRate.value = (o.rate ?? 1) * (0.97 + Math.random() * 0.06);
     const g = c.createGain();
-    g.gain.value = SFX_GAIN[slot] * vol;
-    s.connect(g);
-    this.route(g, 0.12);
-    s.start();
-    return true;
-  }
-  /** förhandsversion: spela ett kandidatljud direkt (laddar vid behov) */
-  async auditionSample(slot: SfxSlot, name: string): Promise<void> {
-    const c = this.ctx;
-    if (!c) return;
-    if (!this.bufs.get(name)) {
-      this.bufs.delete(name);
-      const ab = await (await fetch(`${import.meta.env.BASE_URL}sfx/${name}.mp3`)).arrayBuffer();
-      this.bufs.set(name, await c.decodeAudioData(ab));
+    g.gain.setValueAtTime(SFX_GAIN[slot] * vol, t);
+    if (o.len) {
+      g.gain.setTargetAtTime(0.0001, t + o.len * 0.6, o.len * 0.15);
     }
-    this.sample(slot, 1, name);
+    let node: AudioNode = s;
+    if (o.lp) {
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = o.lp;
+      f.Q.value = 0.5;
+      s.connect(f);
+      node = f;
+    }
+    node.connect(g);
+    this.route(g, 0.12);
+    s.start(t);
+    if (o.len) s.stop(t + o.len + 0.1);
+    return true;
   }
 
   unlock(): void {
@@ -126,7 +121,7 @@ export class AudioEngine {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     }
     void this.ctx.resume();
-    for (const n of Object.values(this.sfxPick)) if (n) this.loadSample(n);
+    for (const n of Object.values(SFX_FILE)) if (n) this.loadSample(n);
   }
 
   suspend(): void {
@@ -506,8 +501,9 @@ export class AudioEngine {
     }
   }
 
-  boostSfx(): void {
-    if (this.sample('boost')) return;
+  /** boost: manuell = fullt jetsug; boostplatta = kortare, ljusare variant av samma */
+  boostSfx(pad = false): void {
+    if (this.sample('boost', pad ? 0.85 : 1, pad ? { rate: 1.35, len: 0.6, lp: 3200 } : { lp: 2600 })) return;
     // mjukt, mörkt sug som drar upp i mellanregistret och smälter ihop med motorn
     const c = this.ctx;
     if (!c || !this.chain()) return;
@@ -564,7 +560,7 @@ export class AudioEngine {
     this.nz({ dur: 0.08, vol: 0.08, f: 6000, type: 'highpass', wet: 0.2 });
   }
   fireSfx(item?: string): void {
-    if (this.sample(item === 'pulse' ? 'pulseFire' : item === 'shield' ? 'shield' : item === 'mine' ? ('none' as SfxSlot) : 'missileFire')) return;
+    if (item !== 'mine' && this.sample(item === 'pulse' ? 'pulseFire' : item === 'shield' ? 'shield' : 'missileFire')) return;
     if (item === 'pulse') {
       // plasmaskott: mjukt "tsjoff" som stiger, lite dovt sprak
       this.nz({ dur: 0.24, vol: 0.38, f: 800, f1: 1900, q: 1.1, att: 0.006, wet: 0.2 });

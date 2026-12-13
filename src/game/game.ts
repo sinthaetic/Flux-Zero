@@ -42,7 +42,7 @@ export interface GameEvents {
   route(side: boolean, fork: Fork): void;
   fell(): void;
   hitWall(): void;
-  boost(): void;
+  boost(pad?: boolean): void;
 }
 
 export interface Controls {
@@ -678,7 +678,7 @@ export class Game {
         this.events.hitWall?.();
       }
       if (r.padHit || r.boostStarted) {
-        this.events.boost?.();
+        this.events.boost?.(r.padHit);
         this.weather.splash(2);
       }
       if (r.knockedOut) {
