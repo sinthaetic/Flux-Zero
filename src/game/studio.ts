@@ -17,6 +17,7 @@ export class ShipStudio {
   private mirrorModel: THREE.Object3D | null = null;
   private defId = '';
   private radius = 4.5;
+  private radiusTarget = 4.5;
   private t = 0;
   private rimA: THREE.DirectionalLight;
   private rimB: THREE.DirectionalLight;
@@ -141,16 +142,19 @@ export class ShipStudio {
     if (this.model) this.holder.remove(this.model);
     if (this.mirrorModel) this.mirror.remove(this.mirrorModel);
     const m = buildShipModel(def);
+    // mät skeppet fristående (innan det hängs på den vridna och pop-skalade hållaren),
+    // annars varierar storlek och mittpunkt beroende på var animationen råkar vara
+    m.group.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(m.group);
+    const c = b.getCenter(new THREE.Vector3());
+    m.group.position.set(-c.x, -b.min.y, -c.z);
+    // mjuk övergång till nytt kameraavstånd i stället för ett hopp
+    this.radiusTarget = b.getBoundingSphere(new THREE.Sphere()).radius;
+    if (!this.model) this.radius = this.radiusTarget;
     this.model = m.group;
     this.holder.add(m.group);
     this.mirrorModel = m.group.clone(true);
     this.mirror.add(this.mirrorModel);
-    // centrera och lyft skeppet
-    const b = new THREE.Box3().setFromObject(m.group);
-    const c = b.getCenter(new THREE.Vector3());
-    m.group.position.set(-c.x, -b.min.y, -c.z);
-    this.radius = b.getBoundingSphere(new THREE.Sphere()).radius;
-    this.mirrorModel.position.copy(m.group.position);
     this.glowCol.set(def.glow);
     this.accCol.set(def.accent);
     this.rimA.color.copy(this.accCol);
@@ -165,6 +169,7 @@ export class ShipStudio {
     this.setShip(def);
     this.t += dt;
     const t = this.t;
+    this.radius += (this.radiusTarget - this.radius) * Math.min(1, dt * 3);
     const yaw = 0.6 + t * 0.32; // långsam vridning
     const hover = 0.55 + Math.sin(t * 1.3) * 0.06;
     const s = 0.55 + 0.45 * pop;
@@ -182,7 +187,7 @@ export class ShipStudio {
     const wide = w / h > 1.1;
     const tv = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const fit = wide ? Math.min(tv * 0.9, tv * (w / h) * 0.45) : Math.min(tv * 0.6, tv * (w / h));
-    const R = (this.radius * 0.78) / fit + Math.sin(t * 0.21) * 0.6;
+    const R = ((this.radius * 0.78) / fit) * (1 + Math.sin(t * 0.21) * 0.025);
     const ca = 0.35 + Math.sin(t * 0.13) * 0.12;
     cam.position.set(Math.sin(ca) * R, 4.2 + Math.sin(t * 0.17) * 0.35, Math.cos(ca) * R);
     cam.lookAt(0, 0.9, 0);
