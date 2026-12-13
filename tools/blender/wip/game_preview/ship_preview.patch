@@ -1,8 +1,93 @@
 diff --git a/src/audio/audio.ts b/src/audio/audio.ts
-index 28d9ce1..48611b5 100644
+index 28d9ce1..a187dc1 100644
 --- a/src/audio/audio.ts
 +++ b/src/audio/audio.ts
-@@ -138,28 +138,35 @@ export class AudioEngine {
+@@ -1,5 +1,19 @@
+ import { load, save } from '../storage';
+ 
++/** Färdiga CC0-ljud (Kenney, rubberduck/OpenGameArt) som kan ersätta de genererade effekterna. */
++export type SfxSlot = 'boost' | 'wall' | 'pulseFire' | 'pulseHit' | 'missileFire' | 'missileHit' | 'mineHit' | 'shield';
++export const SFX_CANDIDATES: Record<SfxSlot, string[]> = {
++  boost: ['thrusterFire_004', 'sfx_06b', 'misc_06', 'thrusterFire_000'],
++  wall: ['impactMetal_000', 'impactMetal_002', 'impactMetal_004'],
++  pulseFire: ['laserSmall_003', 'laserRetro_004', 'laserLarge_000', 'sfx_03a'],
++  pulseHit: ['forceField_002', 'sfx_14b', 'misc_12'],
++  missileFire: ['shoot_01', 'sfx_15b', 'laserLarge_001'],
++  missileHit: ['explosionCrunch_000', 'explosionCrunch_002', 'explosion_02'],
++  mineHit: ['lowFrequency_explosion_001', 'explosion_01', 'explosionCrunch_003'],
++  shield: ['forceField_001', 'teleport_01', 'teleport_02'],
++};
++const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.5, wall: 0.45, pulseFire: 0.5, pulseHit: 0.55, missileFire: 0.5, missileHit: 0.6, mineHit: 0.7, shield: 0.5 };
++
+ /** Genererat ljud (motor + effekter) via Web Audio. Startar först efter unlock() från ett tryck. */
+ /** Motorkaraktär per skepp: lätta svävare vinande och luftiga, tunga skepp mullrande och dova. */
+ export interface EngineProfile {
+@@ -42,6 +56,56 @@ export class AudioEngine {
+     wind: GainNode; windF: BiquadFilterNode; src: AudioBufferSourceNode; p: EngineProfile;
+   } | null = null;
+ 
++  /** valt färdigt ljud per plats (saknas = genererat ljud) */
++  sfxPick: Partial<Record<SfxSlot, string>> = load<Partial<Record<SfxSlot, string>>>('sfxpick', {});
++  private bufs = new Map<string, AudioBuffer | null>();
++  setSfxPick(slot: SfxSlot, name: string | null): void {
++    if (name) this.sfxPick[slot] = name;
++    else delete this.sfxPick[slot];
++    save('sfxpick', this.sfxPick);
++    if (name) this.loadSample(name);
++  }
++  private loadSample(name: string): void {
++    const c = this.ctx;
++    if (!c || this.bufs.has(name)) return;
++    this.bufs.set(name, null);
++    fetch(`${import.meta.env.BASE_URL}sfx/${name}.mp3`)
++      .then((r) => r.arrayBuffer())
++      .then((ab) => c.decodeAudioData(ab))
++      .then((b) => this.bufs.set(name, b))
++      .catch(() => this.bufs.delete(name));
++  }
++  /** spelar ett färdigt ljud om ett är valt och laddat; annars false (genererat ljud används) */
++  private sample(slot: SfxSlot, vol = 1, name = this.sfxPick[slot]): boolean {
++    const c = this.ctx;
++    if (!c || !name || !this.chain()) return false;
++    const b = this.bufs.get(name);
++    if (!b) {
++      this.loadSample(name);
++      return false;
++    }
++    const s = c.createBufferSource();
++    s.buffer = b;
++    s.playbackRate.value = 0.97 + Math.random() * 0.06;
++    const g = c.createGain();
++    g.gain.value = SFX_GAIN[slot] * vol;
++    s.connect(g);
++    this.route(g, 0.12);
++    s.start();
++    return true;
++  }
++  /** förhandsversion: spela ett kandidatljud direkt (laddar vid behov) */
++  async auditionSample(slot: SfxSlot, name: string): Promise<void> {
++    const c = this.ctx;
++    if (!c) return;
++    if (!this.bufs.get(name)) {
++      this.bufs.delete(name);
++      const ab = await (await fetch(`${import.meta.env.BASE_URL}sfx/${name}.mp3`)).arrayBuffer();
++      this.bufs.set(name, await c.decodeAudioData(ab));
++    }
++    this.sample(slot, 1, name);
++  }
++
+   unlock(): void {
+     if (!this.ctx) {
+       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+@@ -62,6 +126,7 @@ export class AudioEngine {
+       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+     }
+     void this.ctx.resume();
++    for (const n of Object.values(this.sfxPick)) if (n) this.loadSample(n);
+   }
+ 
+   suspend(): void {
+@@ -138,28 +203,35 @@ export class AudioEngine {
      this.eng = { o1, o2, sub, wh, lfo, lp, g, subG, whG, trem, lfoG, wind, windF, src, p };
    }
  
@@ -50,7 +135,7 @@ index 28d9ce1..48611b5 100644
  
    stopEngine(): void {
      this.killEngine(false);
-@@ -180,46 +187,6 @@ export class AudioEngine {
+@@ -180,46 +252,6 @@ export class AudioEngine {
    }
  
    // ---- effekter ----
@@ -97,7 +182,7 @@ index 28d9ce1..48611b5 100644
    // ---- regn & åska ----
    private rainWash: { g: GainNode; lfoG: GainNode } | null = null;
    private lastDrop = 0;
-@@ -314,32 +281,284 @@ export class AudioEngine {
+@@ -314,32 +346,288 @@ export class AudioEngine {
      s.stop(t + 4.2);
    }
  
@@ -264,6 +349,7 @@ index 28d9ce1..48611b5 100644
    boostSfx(): void {
 -    this.noise(1.1, 300, 5200, 0.35, 0.9);
 -    this.tone(180, 0.7, 'sawtooth', 0.08, 0, 700);
++    if (this.sample('boost')) return;
 +    // mjukt, mörkt sug som drar upp i mellanregistret och smälter ihop med motorn
 +    const c = this.ctx;
 +    if (!c || !this.chain()) return;
@@ -326,6 +412,7 @@ index 28d9ce1..48611b5 100644
 +    this.nz({ dur: 0.08, vol: 0.08, f: 6000, type: 'highpass', wet: 0.2 });
 +  }
 +  fireSfx(item?: string): void {
++    if (this.sample(item === 'pulse' ? 'pulseFire' : item === 'shield' ? 'shield' : item === 'mine' ? ('none' as SfxSlot) : 'missileFire')) return;
 +    if (item === 'pulse') {
 +      // plasmaskott: mjukt "tsjoff" som stiger, lite dovt sprak
 +      this.nz({ dur: 0.24, vol: 0.38, f: 800, f1: 1900, q: 1.1, att: 0.006, wet: 0.2 });
@@ -375,6 +462,7 @@ index 28d9ce1..48611b5 100644
 +    if (c.currentTime - this.lastImpact < 0.2) return;
 +    this.lastImpact = c.currentTime;
 +    const v = 0.6 + 0.4 * hard;
++    if (this.sample('wall', v)) return;
 +    this.kick(160, 80, 0.09, 0.36 * v);
 +    this.nz({ dur: 0.16, vol: 0.3 * v, f: 1500, type: 'lowpass', q: 0.6, att: 0.002, wet: 0.12 });
 +    [430, 1010].forEach((f, i) => this.osc({ f, dur: 0.14 - i * 0.04, vol: (0.025 - i * 0.01) * v, wet: 0.15 }));
@@ -391,6 +479,7 @@ index 28d9ce1..48611b5 100644
 -    this.noise(0.28, 900, 120, 0.5, 0.6);
 -    this.tone(90, 0.25, 'sine', 0.3, 0, 40);
 +hitSfx(item?: string): void {
++    if (this.sample(item === 'pulse' ? 'pulseHit' : item === 'mine' ? 'mineHit' : 'missileHit')) return;
 +    if (item === 'pulse') this.shockSfx();
 +    else if (item === 'mine') this.mineBoomSfx();
 +    else this.explodeSfx(1);
@@ -2957,7 +3046,7 @@ index 21e262f..d451cb2 100644
    }
  }
 diff --git a/src/main.ts b/src/main.ts
-index e88e03e..b101d09 100644
+index e88e03e..ccde7fa 100644
 --- a/src/main.ts
 +++ b/src/main.ts
 @@ -1,3 +1,4 @@
@@ -2965,6 +3054,15 @@ index e88e03e..b101d09 100644
  import '@fontsource/orbitron/latin-700.css';
  import '@fontsource/orbitron/latin-900.css';
  import '@fontsource/rajdhani/latin-600.css';
+@@ -17,7 +18,7 @@ import { trackDef, TRACKS } from './game/tracks';
+ import type { Difficulty } from './game/ai';
+ import { BASE_SPEED } from './game/ship';
+ import { Input, ControlMode } from './input';
+-import { AudioEngine } from './audio/audio';
++import { AudioEngine, SFX_CANDIDATES, type SfxSlot } from './audio/audio';
+ import { Music } from './audio/music';
+ import { UI, Actions, SettingsState } from './ui/ui';
+ import { createStore, setLeaderboardTrack } from './data/leaderboard';
 @@ -456,40 +457,40 @@ game.events = {
      music.play('lastlap', 0.8);
    },
@@ -3032,7 +3130,7 @@ index e88e03e..b101d09 100644
    }
    if (!active) return;
    // TV-dongel: uppdatera HUD/karta var tredje bildruta (sparar mycket DOM- och canvasarbete)
-@@ -640,3 +641,29 @@ else showMenu();
+@@ -640,3 +641,73 @@ else showMenu();
  
  // Felsökning/test (påverkar inte spelet)
  (window as unknown as { __fz: unknown }).__fz = { game, input, music, audio, SHIPS, trackDef };
@@ -3059,6 +3157,50 @@ index e88e03e..b101d09 100644
 +    b.onclick = (e) => { e.stopPropagation(); audio.unlock(); fn(); };
 +    panel.appendChild(b);
 +  }
++  // jämförelse: genererat ljud ("Nu") mot färdiga CC0-ljud A, B, C, D – det tryckta blir valt
++  const cmp = document.createElement('div');
++  cmp.style.cssText = 'grid-column:1/-1;display:grid;grid-template-columns:auto repeat(5,34px);gap:5px;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid #3ff4;font:600 12px system-ui;color:#bff;';
++  const head = document.createElement('div');
++  head.style.cssText = 'grid-column:1/-1;font:500 11px system-ui;color:#9cd;';
++  head.textContent = 'Jämför: tryck för att höra – det du trycker blir valt i spelet';
++  cmp.appendChild(head);
++  const slots: [SfxSlot, string, () => void][] = [
++    ['boost', 'Boost', () => audio.boostSfx()], ['wall', 'Krock', () => audio.impactSfx(1)],
++    ['pulseFire', 'Puls skott', () => audio.fireSfx('pulse')], ['pulseHit', 'Pulsträff', () => audio.hitSfx('pulse')],
++    ['missileFire', 'Missil skott', () => audio.fireSfx('missile')], ['missileHit', 'Missilträff', () => audio.hitSfx('missile')],
++    ['mineHit', 'Minträff', () => audio.hitSfx('mine')], ['shield', 'Sköld', () => audio.fireSfx('shield')],
++  ];
++  for (const [slot, label, synth] of slots) {
++    const l = document.createElement('div');
++    l.textContent = label;
++    cmp.appendChild(l);
++    const btns: HTMLButtonElement[] = [];
++    const mark = () => btns.forEach((b, i) => {
++      const on = i === 0 ? !audio.sfxPick[slot] : audio.sfxPick[slot] === SFX_CANDIDATES[slot][i - 1];
++      b.style.background = on ? '#1fa8b8' : '#102030';
++      b.style.color = on ? '#001' : '#dff';
++    });
++    const opts = ['Nu', ...SFX_CANDIDATES[slot].map((_, i) => 'ABCD'[i])];
++    opts.forEach((o, i) => {
++      const b = document.createElement('button');
++      b.textContent = o;
++      b.style.cssText = 'font:600 12px system-ui;padding:7px 0;border-radius:7px;border:1px solid #3ff6;';
++      b.onclick = (e) => {
++        e.stopPropagation();
++        audio.unlock();
++        if (i === 0) { audio.setSfxPick(slot, null); synth(); }
++        else { const n = SFX_CANDIDATES[slot][i - 1]; audio.setSfxPick(slot, n); void audio.auditionSample(slot, n); }
++        mark();
++      };
++      btns.push(b);
++      cmp.appendChild(b);
++    });
++    for (let k = opts.length; k < 5; k++) cmp.appendChild(document.createElement('div'));
++    mark();
++  }
++  panel.appendChild(cmp);
++  panel.style.maxHeight = 'calc(100vh - 70px)';
++  panel.style.overflowY = 'auto';
 +  btn.onclick = (e) => { e.stopPropagation(); audio.unlock(); panel.style.display = panel.style.display === 'grid' ? 'none' : 'grid'; };
 +  document.body.append(panel, btn);
 +}
