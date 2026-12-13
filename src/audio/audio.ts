@@ -12,7 +12,7 @@ const SFX_FILE: Partial<Record<SfxSlot, string>> = {
   missileHit: 'explosionCrunch_000',
   shield: 'teleport_02',
 };
-const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.24, boostPad: 0.24, wall: 0.45, pulseFire: 0.5, pulseHit: 0.55, missileFire: 0.5, missileHit: 0.6, mineHit: 0.7, shield: 0.5 };
+const SFX_GAIN: Record<SfxSlot, number> = { boost: 0.26, boostPad: 0.24, wall: 0.32, pulseFire: 0.35, pulseHit: 0.38, missileFire: 0.35, missileHit: 0.42, mineHit: 0.5, shield: 0.35 };
 
 /** Genererat ljud (motor + effekter) via Web Audio. Startar först efter unlock() från ett tryck. */
 /** Motorkaraktär per skepp: lätta svävare vinande och luftiga, tunga skepp mullrande och dova. */
@@ -99,6 +99,68 @@ export class AudioEngine {
     this.route(g, 0.12);
     s.start(t);
     if (o.len) s.stop(t + o.len + 0.1);
+    return true;
+  }
+
+  /** levande boost: tonhöjd som drar upp och lägger sig, filter som öppnar och stänger,
+   *  ett svagt fladder och en panorering som sveper förbi – lite olika varje gång */
+  private boostSample(slot: 'boost' | 'boostPad'): boolean {
+    const c = this.ctx;
+    const name = SFX_FILE[slot]!;
+    if (!c || !this.chain()) return false;
+    const b = this.bufs.get(name);
+    if (!b) {
+      this.loadSample(name);
+      return false;
+    }
+    const pad = slot === 'boostPad';
+    const t = c.currentTime;
+    const r = () => 0.92 + Math.random() * 0.16;
+    const dur = b.duration;
+    const s = c.createBufferSource();
+    s.buffer = b;
+    const r0 = (pad ? 0.95 : 0.82) * r();
+    s.playbackRate.setValueAtTime(r0, t);
+    s.playbackRate.exponentialRampToValueAtTime(r0 * (pad ? 1.25 : 1.35), t + (pad ? 0.18 : 0.32));
+    s.playbackRate.exponentialRampToValueAtTime(r0 * 1.05, t + dur * 0.9);
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.Q.value = 1.4;
+    f.frequency.setValueAtTime(650, t);
+    f.frequency.exponentialRampToValueAtTime((pad ? 3000 : 2400) * r(), t + (pad ? 0.15 : 0.28));
+    f.frequency.exponentialRampToValueAtTime(900, t + dur * 0.95);
+    const g = c.createGain();
+    const v = SFX_GAIN[slot] * r();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(v, t + (pad ? 0.04 : 0.09));
+    g.gain.setTargetAtTime(v * 0.55, t + 0.3, 0.2);
+    g.gain.setTargetAtTime(0.0001, t + dur * 0.6, dur * 0.18);
+    // fladder: snabb, svag amplitudvariation som gör suget mindre platt
+    const lfo = c.createOscillator();
+    lfo.frequency.setValueAtTime(6 + Math.random() * 3, t);
+    lfo.frequency.linearRampToValueAtTime(13 + Math.random() * 4, t + dur);
+    const lg = c.createGain();
+    lg.gain.value = v * 0.22;
+    lfo.connect(lg);
+    lg.connect(g.gain);
+    s.connect(f);
+    f.connect(g);
+    let out: AudioNode = g;
+    if (typeof c.createStereoPanner === 'function') {
+      const pn = c.createStereoPanner();
+      const side = Math.random() < 0.5 ? -1 : 1;
+      pn.pan.setValueAtTime(-0.35 * side, t);
+      pn.pan.linearRampToValueAtTime(0.35 * side, t + dur * 0.8);
+      g.connect(pn);
+      out = pn;
+    }
+    const og = c.createGain();
+    out.connect(og);
+    this.route(og, 0.18);
+    s.start(t);
+    lfo.start(t);
+    s.stop(t + dur / r0 + 0.2);
+    lfo.stop(t + dur / r0 + 0.2);
     return true;
   }
 
@@ -356,6 +418,7 @@ export class AudioEngine {
     comp.release.value = 0.12;
     comp.connect(this.sfxBus);
     const inp = c.createGain();
+    inp.gain.value = 0.7; // alla effekter lite lägre så de inte tar över motor och musik
     inp.connect(comp);
     // syntetisk impuls: kort, mörk, metallisk hall
     const len = Math.floor(c.sampleRate * 0.9);
@@ -504,7 +567,7 @@ export class AudioEngine {
 
   /** boost: manuell och boostplatta har var sitt ljud */
   boostSfx(pad = false): void {
-    if (this.sample(pad ? 'boostPad' : 'boost', 1, { lp: 2600 })) return;
+    if (this.boostSample(pad ? 'boostPad' : 'boost')) return;
     // mjukt, mörkt sug som drar upp i mellanregistret och smälter ihop med motorn
     const c = this.ctx;
     if (!c || !this.chain()) return;
