@@ -431,12 +431,56 @@ export class AudioEngine {
     this.osc({ f: f0, f1, drop: dur * 0.45, dur, vol, when, att: 0.001, wet: 0.05 });
   }
 
+  /** jetsug: högpassat brus genom en svepande kamfilter-flanger, ingen bas */
+  private jet(o: { dur: number; vol: number; d0: number; d1: number; hp: number; when?: number; att?: number; wet?: number }): void {
+    const c = this.ctx;
+    if (!c || !this.chain()) return;
+    const t = c.currentTime + (o.when ?? 0);
+    const s = c.createBufferSource();
+    s.buffer = this.noiseBuf;
+    const hp = c.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = o.hp;
+    hp.Q.value = 0.7;
+    const dl = c.createDelay(0.05);
+    dl.delayTime.setValueAtTime(o.d0, t);
+    dl.delayTime.exponentialRampToValueAtTime(o.d1, t + o.dur);
+    const fb = c.createGain();
+    fb.gain.value = 0.72;
+    const g = c.createGain();
+    this.env(g, t, o.vol, o.att ?? 0.05, o.dur);
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 6500;
+    lp.Q.value = 0.5;
+    s.connect(lp);
+    lp.connect(hp);
+    hp.connect(g);
+    hp.connect(dl);
+    dl.connect(fb);
+    fb.connect(dl);
+    dl.connect(g);
+    this.route(g, o.wet ?? 0.3);
+    s.start(t, Math.random() * 1.5);
+    s.stop(t + o.dur + 0.05);
+  }
+  /** elektriskt sprak: täta, slumpade högfrekventa knäppar */
+  private crackle(dur: number, vol: number, rate: number, when = 0, lo = 2500, hi = 7000): void {
+    let tt = 0;
+    while (tt < dur) {
+      const k = 1 - tt / dur;
+      this.nz({ dur: 0.008 + Math.random() * 0.018, vol: vol * (0.4 + Math.random() * 0.6) * k + 0.001, f: lo + Math.random() * (hi - lo), q: 3, when: when + tt, wet: 0.35 });
+      tt += (0.4 + Math.random() * 1.2) / rate;
+    }
+  }
+
   boostSfx(): void {
-    // turbinsug: brus som sveper upp + tjock, filtrerad dubbelsåg
-    this.nz({ dur: 0.9, vol: 0.32, f: 500, f1: 6500, q: 1.4, att: 0.08, wet: 0.35 });
-    this.nz({ dur: 0.35, vol: 0.18, f: 9000, type: 'highpass', att: 0.01, wet: 0.2 });
-    for (const d of [-14, 14]) this.osc({ f: 110, f1: 330, dur: 0.75, vol: 0.09, type: 'sawtooth', detune: d, lp: 500, lp1: 3800, att: 0.05, wet: 0.3 });
-    this.kick(140, 50, 0.18, 0.35);
+    // jetsug som stiger: ljust och luftigt, ingen låg ton
+    this.jet({ dur: 1.0, vol: 0.26, d0: 0.009, d1: 0.0007, hp: 600, att: 0.12, wet: 0.35 });
+    this.nz({ dur: 0.9, vol: 0.3, f: 900, f1: 2800, q: 1.1, att: 0.1, wet: 0.35 });
+    this.nz({ dur: 0.7, vol: 0.05, f: 4000, f1: 8000, q: 0.8, att: 0.15, wet: 0.4 });
+    this.osc({ f: 880, f1: 1760, dur: 0.6, vol: 0.025, att: 0.15, wet: 0.6 });
+    this.osc({ f: 1320, f1: 2640, dur: 0.6, vol: 0.018, att: 0.18, wet: 0.6, detune: 7 });
   }
   beep(final = false): void {
     // mjuk, glasig nedräkningston
@@ -464,11 +508,12 @@ export class AudioEngine {
   }
   fireSfx(item?: string): void {
     if (item === 'pulse') {
-      // elektrisk urladdning: knäpp + fallande FM-zap + tryck
-      this.nz({ dur: 0.04, vol: 0.4, f: 5000, type: 'highpass', wet: 0.1 });
-      this.fm({ f: 1600, f1: 140, ratio: 1.41, index: 6, dur: 0.28, vol: 0.18, wet: 0.35 });
-      this.nz({ dur: 0.3, vol: 0.2, f: 3200, f1: 800, q: 2.5, wet: 0.35 });
-      this.kick(160, 45, 0.16, 0.45);
+      // plasmaskott: skarpt knäpp + stigande, ljus laddningston + sprak
+      this.nz({ dur: 0.025, vol: 0.4, f: 4000, type: 'highpass', wet: 0.1 });
+      this.jet({ dur: 0.35, vol: 0.24, d0: 0.004, d1: 0.0004, hp: 1500, att: 0.005, wet: 0.35 });
+      this.nz({ dur: 0.25, vol: 0.3, f: 1200, f1: 2600, q: 1.6, att: 0.004, wet: 0.35 });
+      this.osc({ f: 700, f1: 1800, drop: 0.12, dur: 0.22, vol: 0.08, type: 'sawtooth', lp: 5000, wet: 0.4 });
+      this.crackle(0.3, 0.3, 70);
     } else if (item === 'mine') {
       // metalliskt klonk när minan släpps
       [412, 1093, 1817, 2911].forEach((f, i) => this.osc({ f, dur: 0.35 - i * 0.05, vol: 0.08 - i * 0.012, wet: 0.35 }));
@@ -487,18 +532,30 @@ export class AudioEngine {
     }
   }
   /** explosion: knäck + djupt slag + mullrande, lätt distat brus + hall */
-  explodeSfx(size = 1): void {
-    this.nz({ dur: 0.05, vol: 0.55 * size, f: 2200, type: 'highpass', wet: 0.15 });
-    this.kick(120, 34, 0.32, 0.85 * size);
-    this.nz({ dur: 0.9, vol: 0.5 * size, f: 1600, f1: 120, type: 'lowpass', q: 0.6, att: 0.004, wet: 0.45, grit: true, rate: 0.6 });
-    this.nz({ dur: 0.5, vol: 0.18 * size, f: 4000, f1: 900, q: 0.8, wet: 0.4, when: 0.02 });
+explodeSfx(size = 1): void {
+    // missil: skarp, ljus detonation + splitter
+    this.nz({ dur: 0.04, vol: 0.6 * size, f: 1800, type: 'highpass', wet: 0.2 });
+    this.kick(110, 45, 0.22, 0.7 * size);
+    this.nz({ dur: 0.7, vol: 0.42 * size, f: 2600, type: 'lowpass', q: 0.5, att: 0.003, wet: 0.5, grit: true });
+    this.nz({ dur: 0.45, vol: 0.16 * size, f: 5000, type: 'highpass', wet: 0.45, when: 0.01 });
+    this.crackle(0.6, 0.14 * size, 45, 0.08, 1500, 6000);
+  }
+  /** mina: tung, djup sprängning med lång mullring och metalliskt eko */
+  mineBoomSfx(): void {
+    this.nz({ dur: 0.02, vol: 0.3, f: 3000, type: 'highpass', wet: 0.1 });
+    this.osc({ f: 48, dur: 0.6, vol: 0.75, att: 0.004, wet: 0.05 });
+    this.nz({ dur: 1.5, vol: 0.55, f: 520, type: 'lowpass', q: 0.5, att: 0.01, wet: 0.55, grit: true, rate: 0.5 });
+    this.nz({ dur: 0.9, vol: 0.14, f: 1800, q: 0.7, att: 0.02, wet: 0.6 });
+    [311, 847, 1529, 2389].forEach((f, i) => this.osc({ f, dur: 1.1 - i * 0.2, vol: 0.035 - i * 0.007, att: 0.004, wet: 0.7, when: 0.01 }));
   }
   /** pulsträff: elektrisk stöt med sprakande svans */
-  shockSfx(): void {
-    this.nz({ dur: 0.035, vol: 0.5, f: 4500, type: 'highpass', wet: 0.1 });
-    this.kick(130, 40, 0.22, 0.6);
-    for (let i = 0; i < 6; i++) this.nz({ dur: 0.05, vol: 0.22 - i * 0.025, f: 2500 + Math.random() * 3500, q: 4, when: 0.03 + i * 0.045 + Math.random() * 0.02, wet: 0.3 });
-    this.fm({ f: 900, f1: 120, ratio: 2.76, index: 8, dur: 0.4, vol: 0.12, wet: 0.4 });
+shockSfx(): void {
+    // pulsträff: kraftig ljusbåge – vit smäll, sprakande gnistregn, elektriskt surr
+    this.nz({ dur: 0.04, vol: 0.6, f: 1500, type: 'highpass', wet: 0.2 });
+    this.osc({ f: 55, dur: 0.22, vol: 0.4, att: 0.002, wet: 0.05 });
+    this.crackle(0.7, 0.32, 110, 0.02, 2000, 9000);
+    this.jet({ dur: 0.6, vol: 0.2, d0: 0.0011, d1: 0.0028, hp: 1800, att: 0.005, wet: 0.45 });
+    this.osc({ f: 120, dur: 0.45, vol: 0.05, type: 'sawtooth', lp: 3500, lp1: 900, grit: true });
   }
   /** vägg/krock: metallsmäll, inga tonhöjdssvep */
   impactSfx(hard = 1): void {
@@ -512,8 +569,9 @@ export class AudioEngine {
     this.kick(80, 38, 0.12, 0.45);
     this.nz({ dur: 0.12, vol: 0.18, f: 700, f1: 200, type: 'lowpass', wet: 0.1 });
   }
-  hitSfx(item?: string): void {
+hitSfx(item?: string): void {
     if (item === 'pulse') this.shockSfx();
-    else this.explodeSfx(item === 'mine' ? 0.9 : 1);
+    else if (item === 'mine') this.mineBoomSfx();
+    else this.explodeSfx(1);
   }
 }
