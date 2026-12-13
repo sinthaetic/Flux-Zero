@@ -59,7 +59,7 @@ function hazeTexture(): THREE.Texture {
 }
 
 /** Påhittade skyltar (inga riktiga varumärken). */
-type Sign = { text: string; sub: string; col: string; vertical: boolean; cat?: 'face' | 'wave' | 'sleep' };
+type Sign = { text: string; sub: string; col: string; vertical: boolean; cat?: 'face' | 'wave' | 'sleep'; tech?: boolean };
 /** Kaiten Tokyo: egna, påhittade skyltar – neonkatter och japansk text (stående skyltar läses uppifrån och ned). */
 const SIGNS_TOKYO: Sign[] = [
   { text: 'ネコ', sub: 'NEKO CAFÉ · 24H', col: '#ff4fd8', vertical: false, cat: 'face' },
@@ -68,7 +68,59 @@ const SIGNS_TOKYO: Sign[] = [
   { text: 'ラーメン', sub: '麺', col: '#ffa22a', vertical: true },
   { text: '夜の街', sub: '夜', col: '#9a6bff', vertical: true },
   { text: 'ネオ東京', sub: '東', col: '#ff3a5a', vertical: true },
+  // Techkvarteret: hyllning i techwear-anda (egen design, inga riktiga namn eller märken) –
+  // svart/grafit med signalorange, tekniska etiketter, hörnmarkeringar och streckkod
+  { text: 'GRAVITY SHELL', sub: 'SYS-03 · 3L · STORM / ZERO-G', col: '#ff5a1a', vertical: false, tech: true },
+  { text: '重力', sub: 'GRV', col: '#ff5a1a', vertical: true, tech: true },
 ];
+
+/** Teknisk etikett i techwear-stil: hörnmarkeringar, rutnätsstreck, pilar, streckkod och små koder. */
+function drawTech(g: CanvasRenderingContext2D, x0: number, y0: number, w: number, h: number, s: Sign): void {
+  g.save();
+  g.lineWidth = 4;
+  const m = 18, L = 34;
+  // hörnmarkeringar i stället för hel ram
+  for (const [cx, cy, sx, sy] of [[x0 + m, y0 + m, 1, 1], [x0 + w - m, y0 + m, -1, 1], [x0 + m, y0 + h - m, 1, -1], [x0 + w - m, y0 + h - m, -1, -1]]) {
+    g.beginPath(); g.moveTo(cx, cy + sy * L); g.lineTo(cx, cy); g.lineTo(cx + sx * L, cy); g.stroke();
+  }
+  g.fillStyle = '#ffffff';
+  const fs = Math.floor(Math.min(w, h) * 0.065);
+  g.font = `700 ${fs}px Rajdhani, Arial, sans-serif`;
+  g.textAlign = 'left';
+  g.fillText('KT/01', x0 + m + 8, y0 + m + fs);
+  if (!s.vertical) {
+    g.textAlign = 'right';
+    g.fillText('▲ N 35.66', x0 + w - m - 8, y0 + m + fs);
+  }
+  g.textAlign = 'center';
+  g.fillStyle = s.col;
+  if (!s.vertical) {
+    // rubrik + tunn linje + undertext + streckkod
+    g.font = `900 ${Math.floor(h * 0.17)}px Orbitron, Arial, sans-serif`;
+    g.fillText(s.text, x0 + w / 2, y0 + h * 0.4, w - 60);
+    g.fillRect(x0 + 40, y0 + h * 0.54, w - 80, 3);
+    g.fillStyle = '#ffffff';
+    g.font = `700 ${Math.floor(h * 0.075)}px Rajdhani, Arial, sans-serif`;
+    g.fillText(s.sub, x0 + w / 2, y0 + h * 0.64, w - 60);
+    g.fillStyle = s.col;
+    let bx = x0 + 44;
+    let k = 7;
+    while (bx < x0 + w * 0.55) { k = (k * 31 + 11) % 97; const bw = 2 + (k % 4) * 2; g.fillRect(bx, y0 + h * 0.74, bw, h * 0.11); bx += bw + 3 + (k % 3) * 2; }
+    g.font = `700 ${Math.floor(h * 0.07)}px Rajdhani, Arial, sans-serif`;
+    g.textAlign = 'right';
+    g.fillText('→ → →', x0 + w - 44, y0 + h * 0.8);
+  } else {
+    const letters = [...s.text];
+    const step = (h * 0.55) / letters.length;
+    g.font = `900 ${Math.floor(Math.min(step * 0.85, w * 0.55))}px "Hiragino Kaku Gothic ProN", "Noto Sans JP", "WenQuanYi Zen Hei", sans-serif`;
+    letters.forEach((ch, i) => g.fillText(ch, x0 + w / 2, y0 + h * 0.12 + step * (i + 0.5)));
+    g.fillRect(x0 + w / 2 - 2, y0 + h * 0.7, 4, h * 0.12);
+    g.fillStyle = '#ffffff';
+    g.font = `900 ${Math.floor(w * 0.16)}px Orbitron, Arial, sans-serif`;
+    g.fillText(s.sub, x0 + w / 2, y0 + h * 0.88);
+  }
+  g.restore();
+}
 
 /** Söt neonkatt (egen design): rundat huvud, öron, ögon, ω-mun och morrhår. */
 function drawCat(g: CanvasRenderingContext2D, cx: number, cy: number, R: number, kind: 'face' | 'wave' | 'sleep'): void {
@@ -134,12 +186,13 @@ const SIGNS_DEFAULT: Sign[] = [
 ];
 
 /** Atlas 1024x1024: översta raden tre liggande skyltar (341x256), resten tre stående (341x768) med staplade bokstäver. */
-function signAtlas(SIGNS: Sign[]): THREE.Texture {
+function signAtlas(SIGNS: Sign[]): { tex: THREE.Texture; cols: number } {
   const JP = `"Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic", Meiryo, "WenQuanYi Zen Hei", sans-serif`;
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
   const g = c.getContext('2d')!;
-  const cw = 1024 / 3;
+  const cols = Math.max(3, SIGNS.filter((s) => s.vertical).length, SIGNS.filter((s) => !s.vertical).length);
+  const cw = 1024 / cols;
   let land = 0, vert = 0;
   for (const s of SIGNS) {
     g.save();
@@ -150,18 +203,26 @@ function signAtlas(SIGNS: Sign[]): THREE.Texture {
     g.lineWidth = 6;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
+    if (s.tech) {
+      if (s.vertical) drawTech(g, vert++ * cw, 256, cw, 768, s);
+      else drawTech(g, land++ * cw, 0, cw, 256, s);
+      g.restore();
+      continue;
+    }
     if (!s.vertical) {
       const x0 = land * cw, y0 = 0, w = cw, h = 256;
       land++;
       g.strokeRect(x0 + 10, y0 + 10, w - 20, h - 20);
       if (s.cat) {
         // katt till vänster, japansk text till höger
-        drawCat(g, x0 + w * 0.27, y0 + h * 0.5, h * 0.26, s.cat);
-        g.font = `900 ${Math.floor(h * (s.text.length > 2 ? 0.2 : 0.36))}px ${JP}`;
-        g.fillText(s.text, x0 + w * 0.68, y0 + h * 0.42, w * 0.55);
-        g.font = `700 ${Math.floor(h * 0.1)}px Rajdhani, Arial, sans-serif`;
+        // katt överst i mitten, japansk text och undertext under
+        const R = Math.min(h * 0.2, w * 0.17);
+        drawCat(g, x0 + w * 0.5, y0 + h * 0.4, R, s.cat);
+        g.font = `900 ${Math.floor(h * 0.13)}px ${JP}`;
+        g.fillText(s.text, x0 + w * 0.5, y0 + h * 0.72, w - 40);
+        g.font = `700 ${Math.floor(h * 0.075)}px Rajdhani, Arial, sans-serif`;
         g.fillStyle = '#ffffff';
-        g.fillText(s.sub, x0 + w * 0.68, y0 + h * 0.74, w * 0.55);
+        g.fillText(s.sub, x0 + w * 0.5, y0 + h * 0.86, w - 40);
         g.restore();
         continue;
       }
@@ -173,21 +234,21 @@ function signAtlas(SIGNS: Sign[]): THREE.Texture {
     } else {
       const x0 = vert * cw, y0 = 256, w = cw, h = 768;
       vert++;
-      g.strokeRect(x0 + 40, y0 + 10, w - 80, h - 20);
+      g.strokeRect(x0 + 40 * (3 / cols), y0 + 10, w - 80 * (3 / cols), h - 20);
       const letters = [...s.text];
       const step = (h - 120) / letters.length;
       g.font = `900 ${Math.floor(Math.min(step * 0.85, w * 0.6))}px ${/[^\x00-\x7f]/.test(s.text) ? JP : 'Orbitron, Arial, sans-serif'}`;
       letters.forEach((ch, k) => g.fillText(ch, x0 + w / 2, y0 + 40 + step * (k + 0.5)));
       g.font = `700 34px Rajdhani, ${JP}`;
       g.fillStyle = '#ffffff';
-      g.fillText(s.sub.split(' ')[0], x0 + w / 2, y0 + h - 50, w - 90);
+      g.fillText(s.sub.split(' ')[0], x0 + w / 2, y0 + h - 50, w - 30);
     }
     g.restore();
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
-  return t;
+  return { tex: t, cols };
 }
 
 export class CityLife {
@@ -325,7 +386,7 @@ export class CityLife {
     // --- holografiska skyltar på fasader som vetter mot banan ---
     const tokyo = theme === 'tokyo';
     const SIGNS = tokyo ? SIGNS_TOKYO : SIGNS_DEFAULT;
-    const atlas = signAtlas(SIGNS);
+    const { tex: atlas, cols } = signAtlas(SIGNS);
     const holoMat = new THREE.MeshBasicMaterial({ map: atlas, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     holoMat.color.setScalar(1.6);
     if (theme === 'tokyo') holoMat.color.setScalar(2.4);
@@ -359,12 +420,12 @@ export class CityLife {
       const face = ax ? s.d : s.w;
       const half = ax ? s.w / 2 : s.d / 2;
       const ww = Math.min(face * 0.85, (sg.vertical ? 16 : 40) * (tokyo ? 1.5 : 1));
-      const hh = sg.vertical ? ww * 2.25 : ww * 0.75;
+      const hh = ww * (sg.vertical ? 768 : 256) / (1024 / cols);
       const geo = new THREE.PlaneGeometry(ww, hh);
       const slot = SIGNS.filter((q, k) => k < i && q.vertical === sg.vertical).length;
-      const u0 = slot / 3, v0 = sg.vertical ? 0 : 0.75, vh = sg.vertical ? 0.75 : 0.25;
+      const u0 = slot / cols, v0 = sg.vertical ? 0 : 0.75, vh = sg.vertical ? 0.75 : 0.25;
       const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
-      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / 3, v0 + uv.getY(k) * vh);
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / cols, v0 + uv.getY(k) * vh);
       const m = new THREE.Mesh(geo, holoMat);
       const y = Math.min(s.base + s.h * 0.8, s.ty + 25 + r() * 70);
       m.position.set(s.x + nx * (half + 2.5), y, s.z + nz * (half + 2.5));

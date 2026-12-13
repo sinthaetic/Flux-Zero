@@ -627,7 +627,7 @@ export function cryoControl(v: Variant = { d: [1, 1, 1, 1, 1, -1], r: 110, lead:
 }
 
 /** Kaiten Tokyo: neo-Tokyo om natten – hopp, två loopar, spiraler, en tunnroll där världen snurrar och två sträckor upp och ner med rättvänd kamera. */
-export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, -1], a: [90, 90], r: 110, lead: 300, e: [0, 200, 200] }): Built & { ok: boolean; r: ReturnType<ReturnType<typeof turtle>['end']>; camFixed: Array<[number, number]>; camFollow: Array<[number, number]> } {
+export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, -1], a: [90, 60], r: 110, lead: 300, e: [200, 200, 0] }): Built & { ok: boolean; r: ReturnType<ReturnType<typeof turtle>['end']>; camFixed: Array<[number, number]>; camFollow: Array<[number, number]> } {
   const t = turtle();
   const [d1, d2, d3, d4, d5] = v.d as Array<1 | -1>;
   const [a2, a5] = v.a ?? [70, 90];
@@ -647,7 +647,13 @@ export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, 
     .turn(d2, a2, 130)
     .fwd(80 + e0)
     .loop(56, 36, 'L1')
-    .fwd(230)
+    .fwd(60)
+    .mark('f1a')
+    .fwd(170, -110)
+    .fwd(70)
+    .fwd(170, 110)
+    .mark('f1b')
+    .fwd(60)
     .turn(d3, 360, 80, 110) // spiral uppåt
     .fwd(70)
     .jump(95, 'j2') // hopp från toppen
@@ -675,7 +681,13 @@ export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, 
     .fwd(150)
     .mark('w2b')
     .turn(d5, a5, 100)
-    .fwd(100 + e2)
+    .fwd(60)
+    .mark('f2a')
+    .fwd(170, 110)
+    .fwd(60)
+    .fwd(170, -110)
+    .mark('f2b')
+    .fwd(40 + e2)
     .jump(80, 'j3')
     .fwd(120)
     .mark('cl');
@@ -694,6 +706,8 @@ export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, 
     loops: [[m.L1a, m.L1b], [m.L2a, m.L2b]],
     camFixed: [[m.w1a, m.w1b], [m.w2a, m.w2b]],
     camFollow: [[m.c1a, m.c1b]],
+    // vägval: schaktet ned under gatan eller techkvarteret på en hög bro; senare överfarten eller underfarten
+    forks: [sideRouteFor(r, SCALE.kaiten, m.f1a, m.f1b, 0.44, 'routeShaft', 'routeTech', true), sideRouteFor(r, SCALE.kaiten, m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false)],
   };
 }
 
@@ -714,7 +728,7 @@ export const TRACKS: TrackDef[] = [
   { id: 'abyss', nameKey: 'trackAbyss', subKey: 'trackAbyssSub', theme: 'water', scale: SCALE.abyss, control: ABYSS.control, tunnel: ABYSS.tunnel, jumps: ABYSS.jumps, holes: ABYSS.holes, narrows: ABYSS.narrows, skips: ABYSS.skips, forks: ABYSS.forks },
   { id: 'cryo', nameKey: 'trackCryo', subKey: 'trackCryoSub', theme: 'ice', scale: SCALE.cryo, control: CRYO.control, tunnel: CRYO.tunnel, jumps: CRYO.jumps, holes: CRYO.holes, narrows: CRYO.narrows, skips: CRYO.skips, rolls: CRYO.rolls, forks: CRYO.forks },
   { id: 'mecha', nameKey: 'trackMecha', subKey: 'trackMechaSub', theme: 'mecha', scale: 1.1, control: MECHA.control, jumps: MECHA.jumps, holes: MECHA.holes, narrows: MECHA.narrows, skips: MECHA.skips, rolls: MECHA.rolls, loops: MECHA.loops },
-  { id: 'kaiten', nameKey: 'trackKaiten', subKey: 'trackKaitenSub', theme: 'tokyo', scale: SCALE.kaiten, control: KAITEN.control, jumps: KAITEN.jumps, holes: KAITEN.holes, narrows: KAITEN.narrows, skips: KAITEN.skips, rolls: KAITEN.rolls, loops: KAITEN.loops, camFixed: KAITEN.camFixed, camFollow: KAITEN.camFollow },
+  { id: 'kaiten', nameKey: 'trackKaiten', subKey: 'trackKaitenSub', theme: 'tokyo', scale: SCALE.kaiten, control: KAITEN.control, jumps: KAITEN.jumps, holes: KAITEN.holes, narrows: KAITEN.narrows, skips: KAITEN.skips, rolls: KAITEN.rolls, loops: KAITEN.loops, forks: KAITEN.forks, camFixed: KAITEN.camFixed, camFollow: KAITEN.camFollow },
 ];
 
 export const trackDef = (id: string): TrackDef => TRACKS.find((t) => t.id === id) ?? TRACKS[0];
