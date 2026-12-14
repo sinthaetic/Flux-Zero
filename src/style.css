@@ -70,6 +70,12 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .hud-tc .sub i { font: normal 700 1em var(--display); color: var(--lime); }
 .hud-pause { position: absolute; right: calc(var(--pad) + var(--sar)); top: calc(var(--pad) + var(--sat)); pointer-events: auto; }
 .minimap { position: absolute; right: calc(var(--pad) + var(--sar)); top: calc(var(--pad) + var(--sat) + 52px); width: clamp(84px, 22vh, 124px); height: clamp(84px, 22vh, 124px); filter: drop-shadow(0 0 8px rgba(25, 230, 255, 0.5)); pointer-events: none; }
+.missile-warn { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.15s; }
+.missile-warn::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: radial-gradient(60% 100% at calc(50% + var(--x, 0px)) 100%, rgba(255, 30, 70, 0.55), rgba(255, 30, 70, 0) 70%); }
+.missile-warn .mw-tag { position: absolute; left: 50%; top: calc(var(--pad) + var(--sat, 0px) + 6.2em); transform: translateX(-50%); display: flex; align-items: center; gap: 0.5em; padding: 0.35em 0.9em; border-radius: 999px; background: rgba(40, 0, 12, 0.78); border: 1.5px solid #ff3b5c; color: #ff4d6a; font: 700 0.9em var(--display); letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; box-shadow: 0 0 1em rgba(255, 40, 80, 0.6); }
+.missile-warn svg { width: 1.2em; height: 1.2em; fill: currentColor; }
+.missile-warn.on { opacity: 1; animation: mwarn calc(0.55s - var(--k, 0) * 0.4s) ease-in-out infinite; }
+@keyframes mwarn { 50% { opacity: 0.45; } }
 .hud-speed { position: absolute; left: 50%; bottom: calc(var(--pad) + var(--sab)); transform: translateX(-50%); text-align: center; width: min(46vw, 20em); }
 .spd { display: flex; align-items: baseline; justify-content: center; gap: 0.4em; text-shadow: 0 0 18px rgba(25, 230, 255, 0.8); }
 .spd b { font: 900 2.7em/1 var(--display); font-variant-numeric: tabular-nums; }

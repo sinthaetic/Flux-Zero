@@ -576,6 +576,30 @@ music.onEnded = (n) => {
   if (n === 'record') music.play('menu');
 };
 
+// ---------- missilvarning ----------
+let warnBeepT = 0;
+let warnLast = performance.now();
+function updateMissileWarn(): void {
+  const now = performance.now();
+  const dt = Math.min(0.2, (now - warnLast) / 1000);
+  warnLast = now;
+  const th = game.state === 'racing' ? game.items?.threat(game.ship) : null;
+  if (!th) {
+    ui.setMissileWarn(null);
+    warnBeepT = 0;
+    return;
+  }
+  ui.setMissileWarn(th.eta, th.dx / 8);
+  // pipen tätnar när missilen närmar sig
+  warnBeepT -= dt;
+  if (warnBeepT <= 0) {
+    const k = Math.max(0, Math.min(1, 1 - th.eta / 3));
+    audio.warnSfx(k);
+    buzz(12);
+    warnBeepT = 0.6 - k * 0.42;
+  }
+}
+
 // ---------- HUD-loop & ljud ----------
 game.weather.onThunder = (delay, power) => audio.thunder(delay, power);
 let hudTick = 0;
@@ -591,6 +615,7 @@ game.onFrame = () => {
   if (isTV && hudTick++ % 3) return;
   const best = Math.min(bestLapMs, ...game.lapTimes);
   ui.minimap.update(game.track, s, game.rivals.map((r) => r.ship));
+  updateMissileWarn();
   ui.updateHud({
     lap: game.lapNumber,
     laps: game.laps,

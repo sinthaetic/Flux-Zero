@@ -612,6 +612,12 @@ export class AudioEngine {
     this.osc({ f: f / 2, dur: final ? 0.7 : 0.25, vol: 0.08, type: 'triangle', wet: 0.3 });
     if (final) this.osc({ f: f * 1.5, dur: 0.8, vol: 0.06, wet: 0.5, when: 0.02 });
   }
+  /** missilvarning: mjukt, dovt dubbelpip i mellanregistret (inte gällt) */
+  warnSfx(urgent = 0): void {
+    const f = 587.33 + urgent * 110;
+    this.fm({ f, ratio: 1.5, index: 0.5, dur: 0.12, vol: 0.075, wet: 0.2, att: 0.004 });
+    this.fm({ f, ratio: 1.5, index: 0.5, dur: 0.12, vol: 0.06, wet: 0.2, att: 0.004, when: 0.1 });
+  }
   lapSfx(): void {
     [783.99, 1174.66].forEach((f, i) => this.fm({ f, ratio: 3.01, index: 0.6, dur: 0.5, vol: 0.12, when: i * 0.08, wet: 0.5 }));
   }

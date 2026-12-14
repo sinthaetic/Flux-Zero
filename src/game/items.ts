@@ -323,6 +323,20 @@ export class ItemSystem {
     }
   }
 
+  /** Närmaste missil som jagar `ship`: tid kvar till träff (s) och sidled (missilens x minus skeppets). */
+  threat(ship: Ship): { eta: number; dx: number } | null {
+    const L = this.track.length;
+    let best: { eta: number; dx: number } | null = null;
+    for (const m of this.missiles) {
+      if (m.target !== ship) continue;
+      const gap = wrapD(ship.s - m.s, L);
+      if (gap < 0) continue;
+      const eta = gap / Math.max(20, m.speed - ship.speed);
+      if (eta < Math.min(m.life, 6) && (!best || eta < best.eta)) best = { eta, dx: m.x - ship.x };
+    }
+    return best;
+  }
+
   update(dt: number, allShips: Ship[], player: Ship): void {
     const ships = allShips.some((o) => o.fork) ? allShips.filter((o) => !o.fork) : allShips;
     this.t += dt;

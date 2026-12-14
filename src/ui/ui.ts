@@ -191,6 +191,7 @@ export class UI {
         <button class="pad-btn" data-f="left" aria-label="${t('steerLeft')}"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
         <button class="pad-btn" data-f="right" aria-label="${t('steerRight')}"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
       </div>
+      <div class="missile-warn" data-f="mwarn"><div class="mw-tag"><svg viewBox="0 0 24 24"><path d="M12 2 23 21H1zM11 9v6h2V9zm0 8v2h2v-2z" fill-rule="evenodd"/></svg><span>${t('missileWarn')}</span></div></div>
       <button class="brake-btn" data-f="brake"><span>${t('brake')}</span></button>
       <button class="item-btn" data-f="item" disabled><i data-f="itemIco"></i><span data-f="itemName">${t('item')}</span></button>
       <button class="boost-btn" data-f="boost" style="--p:100"><span>${t('boost')}</span></button>`;
@@ -229,6 +230,18 @@ export class UI {
     }
   }
   readonly minimap = new Minimap();
+  /** Missilvarning: `eta` sekunder kvar (null = ingen), `side` -1..1 var den kommer ifrån. */
+  setMissileWarn(eta: number | null, side = 0): void {
+    const el = this.fields.mwarn;
+    if (eta === null) {
+      if (this.cache.mw !== '0') { this.cache.mw = '0'; el.classList.remove('on'); }
+      return;
+    }
+    if (this.cache.mw !== '1') { this.cache.mw = '1'; el.classList.add('on'); }
+    el.style.setProperty('--x', `${Math.max(-1, Math.min(1, side)) * 18}vw`);
+    el.style.setProperty('--k', String(Math.max(0, Math.min(1, 1 - eta / 3))));
+  }
+
   updateHud(d: { lap: number; laps?: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number; item: ItemId | null; ghostDelta?: number | null }): void {
     const itemKey = d.item ?? '';
     if (this.cache.item !== itemKey) {
