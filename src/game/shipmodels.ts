@@ -417,6 +417,33 @@ function fromGlb(d: ShipDef, mats: Record<string, THREE.Material>): ShipModel {
 }
 
 const stdMats = new Set<THREE.MeshStandardMaterial>();
+/** Kantljus på skeppen i banans neonfärg (fresnel), så de lyfts mot omgivningen. Delas av alla skepp. */
+export const shipRim = { c: { value: new THREE.Color(0x29e8ff) }, k: { value: 0 } };
+export function setShipRim(hex: number, k: number): void {
+  shipRim.c.value.setHex(hex);
+  shipRim.k.value = k;
+}
+function addRim(mat: THREE.MeshStandardMaterial): void {
+  if (mat.userData.fzRim) return;
+  mat.userData.fzRim = true;
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    prev?.call(mat, sh, r);
+    sh.uniforms.shipRimC = shipRim.c;
+    sh.uniforms.shipRimK = shipRim.k;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 shipRimC;\nuniform float shipRimK;')
+      .replace(
+        '#include <opaque_fragment>',
+        `{ float fr = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
+           outgoingLight += shipRimC * fr * shipRimK; }
+         #include <opaque_fragment>`,
+      );
+  };
+  const key = mat.customProgramCacheKey?.bind(mat);
+  mat.customProgramCacheKey = () => (key ? key() : '') + '|rim';
+  mat.needsUpdate = true;
+}
 let shipEnv: THREE.Texture | null = null;
 /** Miljöreflektioner för alla skeppsmaterial (byts vid banbyte). */
 export function currentShipEnv(): THREE.Texture | null {
@@ -554,6 +581,7 @@ function fromBaked(d: ShipDef): ShipModel {
       mat.userData.fzBaked = true;
       if (!mat.emissive || mat.emissive.getHex() === 0) mat.color.multiplyScalar(0.72);
       mat.envMapIntensity = 0.6;
+      if (!mat.emissive || mat.emissive.getHex() === 0) addRim(mat);
     }
     if (mat.isMeshStandardMaterial) {
       stdMats.add(mat);

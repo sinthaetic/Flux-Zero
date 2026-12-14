@@ -8,7 +8,7 @@ const BARRIERS_ON = false;
 const INTRO_S = 3.6;
 import { isTV } from '../env';
 import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostLap } from './ghost';
-import { SHIPS, setShipEnv, currentShipEnv, type ShipDef } from './shipmodels';
+import { SHIPS, setShipEnv, currentShipEnv, setShipRim, shipRim, type ShipDef } from './shipmodels';
 import { ShipStudio } from './studio';
 import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
@@ -245,6 +245,15 @@ export class Game {
     this.sunLight.intensity = th.sunI;
     this.sunLight.position.set(...th.sunPos);
     this.post.setDay(!isNight(this.track.def.theme));
+    this.post.setLook(this.track.def.theme);
+    {
+      const RIM: Record<string, [number, number]> = {
+        night: [0x29e8ff, 0.35], day: [0xffb070, 0.22], dusk: [0xff6a3a, 0.35], cyber: [0x2affd0, 0.3],
+        water: [0x2affd0, 0.3], ice: [0x9ad8ff, 0.3], mecha: [0xff7a2a, 0.3], tokyo: [0xff4fd8, 0.42],
+      };
+      const rim = RIM[this.track.def.theme] ?? RIM.night;
+      setShipRim(rim[0], rim[1]);
+    }
     this.post.halo = PREVIEW && this.track.def.theme === 'tokyo' ? 1 : 0;
     if (this.post.halo) {
       // klarare luft: mindre glöd från medelljusa ytor
@@ -362,7 +371,7 @@ export class Game {
   /** Blank/blöt väg: rita spegelbilden i vägbanans plan där spelaren är. */
   private renderMirror(f: { pos: THREE.Vector3; up: THREE.Vector3 }, cam: THREE.PerspectiveCamera): void {
     const night = isNight(this.track.def.theme);
-    const k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
+    const k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? (this.track.def.theme === 'tokyo' ? 0.42 : 0.32) : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
     this.mirror.uniforms.mirrorK.value = k;
     if (k < 0.01) return;
     cam.updateMatrixWorld();
@@ -542,9 +551,10 @@ export class Game {
     }
     const e = 1 - Math.pow(1 - this.popT, 3);
     st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight);
-    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK, hl = this.post.halo;
+    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK, hl = this.post.halo, rimK = shipRim.k.value;
     this.post.bloomK = 0.45;
     this.post.halo = 0;
+    shipRim.k.value = 0;
     this.post.sunDir = null;
     this.post.underwater = 0;
     this.post.motionBlur = 0;
@@ -555,6 +565,7 @@ export class Game {
     this.post.motionBlur = mb;
     this.post.bloomK = bk;
     this.post.halo = hl;
+    shipRim.k.value = rimK;
     this.onFrame(dt);
   }
   private leaveStudio(): void {

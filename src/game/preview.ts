@@ -146,15 +146,17 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.pvSnow = facadeSnow;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;\nvarying float vPvH;')
       .replace('#include <project_vertex>', `#include <project_vertex>
         vec4 pvW = vec4(transformed, 1.0);
         mat3 pvM = mat3(modelMatrix);
         vPvId = 0.0;
+        vPvH = transformed.y;
         #ifdef USE_INSTANCING
           pvW = instanceMatrix * pvW;
           pvM = pvM * mat3(instanceMatrix);
           vPvId = float(gl_InstanceID);
+          vPvH = pvW.y - instanceMatrix[3][1];
         #endif
         vPvPos = (modelMatrix * pvW).xyz;
         vPvN = pvM * objectNormal;`);
@@ -163,6 +165,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
         varying vec3 vPvPos;
         varying vec3 vPvN;
         varying float vPvId;
+        varying float vPvH;
         uniform float pvSnow;
         float pvHash(vec2 p) {
           vec3 p3 = fract(vec3(mod(p.xyx, 4096.0)) * 0.1031);
@@ -198,7 +201,15 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
             float pat = mix(win * lit, 0.085, smoothstep(0.14, 0.45, aa));
             totalEmissiveRadiance += wc * pat * 1.1;
           }
-        }`);
+        }`)
+      .replace('#include <opaque_fragment>', `{
+          // förbakad känsla: mörkare nertill (gatan är trång och skuggig), svagt neonsken från gatan på de nedersta våningarna
+          float pvAo = 0.42 + 0.58 * smoothstep(0.0, 55.0, vPvH);
+          float sd = pvHash(vec2(floor(vPvId + 0.5) * 3.7, 1.3));
+          vec3 street = mix(vec3(1.0, 0.18, 0.68), vec3(0.1, 0.78, 1.0), step(0.5, sd));
+          outgoingLight = outgoingLight * pvAo + street * exp(-max(vPvH, 0.0) / 9.0) * 0.16 * (1.0 - pvSnow);
+        }
+        #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'pvfacade';
   return m;

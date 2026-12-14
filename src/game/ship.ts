@@ -205,6 +205,24 @@ export class Ship {
       }),
     );
     this.underglow.matrixAutoUpdate = false;
+    this.underglow.renderOrder = 1;
+    // kontaktskugga: mjuk mörk fläck under skeppet som förankrar det mot vägen (ritas före ljuspölen)
+    const contact = new THREE.Mesh(
+      new THREE.PlaneGeometry(9, 12),
+      new THREE.MeshBasicMaterial({
+        map: (this.underglow.material as THREE.MeshBasicMaterial).map,
+        color: 0x000000,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      }),
+    );
+    contact.scale.set(0.62, 0.6, 1);
+    contact.position.z = -0.03;
+    contact.renderOrder = 0;
+    this.underglow.add(contact);
     this.beam = new THREE.Mesh(
       new THREE.CylinderGeometry(1.6, 1.6, 1, 16, 1, true),
       new THREE.MeshBasicMaterial({ color: 0x19e6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),

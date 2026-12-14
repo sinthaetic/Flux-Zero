@@ -36,6 +36,7 @@ const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float halo; uniform float aberr; uniform float vignette;
 uniform float mblur; uniform vec4 drops[32]; uniform vec4 dropV[32]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
+uniform vec3 gLift; uniform vec3 gGain; uniform float gSat; uniform float gCon;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
@@ -147,6 +148,17 @@ void main() {
   gcol = mix(vec3(sh), gcol, 1.12);
   gcol += mix(vec3(0.0, 0.012, 0.03), vec3(0.025, 0.006, 0.0), ll) * (1.0 - ll * 0.5);
   col = mix(col, max(gcol, 0.0), grade);
+  // banans egen färgton (filmisk look): lyft skuggor mot en färg, tona högdagrar, mättnad och kontrast
+  {
+    vec3 cc = clamp(col, 0.0, 1.0);
+    vec3 gc = col * gGain + gLift * (1.0 - cc) * (1.0 - cc);
+    float gy = dot(gc, vec3(0.299, 0.587, 0.114));
+    gc = max(mix(vec3(gy), gc, gSat), 0.0);
+    vec3 sq = sqrt(gc);
+    sq = (sq - 0.45) * gCon + 0.45;
+    gc = max(sq, 0.0) * max(sq, 0.0);
+    col = mix(col, gc, grade);
+  }
   // dither mot bandning i mörka toningar
   col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0);
   col *= 1.0 - dot(d, d) * vignette;
@@ -172,6 +184,31 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
+
+/**
+ * Färgton per tema, som en filmisk "grade": lift = färg i skuggorna, gain = färg i ljuset,
+ * sat = mättnad, con = kontrast. Hålls subtilt – det ska kännas, inte synas som ett filter.
+ */
+type Look = { lift: [number, number, number]; gain: [number, number, number]; sat: number; con: number };
+const LOOKS: Record<string, Look> = {
+  none: { lift: [0, 0, 0], gain: [1, 1, 1], sat: 1, con: 1 },
+  // Neon City: kalla, blågröna skuggor och rosa-violett i ljuset
+  night: { lift: [0.0, 0.012, 0.03], gain: [1.04, 0.98, 1.05], sat: 1.12, con: 1.07 },
+  // Sun Coast (kvällskust): varmt guldljus, blå skuggor
+  day: { lift: [0.0, 0.01, 0.028], gain: [1.07, 1.0, 0.9], sat: 1.08, con: 1.05 },
+  // Ember Canyon: glödande orange, plommonfärgade skuggor
+  dusk: { lift: [0.022, 0.0, 0.026], gain: [1.08, 0.95, 0.86], sat: 1.1, con: 1.09 },
+  // Chrome Spire: kall krom och turkos
+  cyber: { lift: [0.0, 0.016, 0.022], gain: [0.98, 1.02, 1.06], sat: 1.06, con: 1.06 },
+  // The Deep: djupt grönblått
+  water: { lift: [0.0, 0.02, 0.03], gain: [0.9, 1.02, 1.06], sat: 1.02, con: 1.04 },
+  // Cryo Circuit: isigt, lite avmättat
+  ice: { lift: [0.01, 0.016, 0.03], gain: [0.97, 1.0, 1.06], sat: 0.93, con: 1.05 },
+  // Titan Works: industriellt, varmt stål och hårdare kontrast
+  mecha: { lift: [0.012, 0.008, 0.0], gain: [1.05, 1.0, 0.94], sat: 0.95, con: 1.1 },
+  // Kaiten Tokyo: magenta och cyan, mättat
+  tokyo: { lift: [0.016, 0.0, 0.032], gain: [1.05, 0.97, 1.06], sat: 1.15, con: 1.06 },
+};
 
 /** Bloom (kvartsupplösning), lätt kromatisk aberration vid boost och vinjett. */
 export class Post {
@@ -199,6 +236,16 @@ export class Post {
 
   setThreshold(v: number): void {
     this.extract.uniforms.threshold.value = v;
+  }
+
+  /** Banans färgton (se LOOKS). */
+  setLook(theme: string): void {
+    const l = LOOKS[theme] ?? LOOKS.night;
+    const u = this.comp.uniforms;
+    (u.gLift.value as THREE.Vector3).set(...l.lift);
+    (u.gGain.value as THREE.Vector3).set(...l.gain);
+    u.gSat.value = l.sat;
+    u.gCon.value = l.con;
   }
 
   setDay(day: boolean): void {
@@ -234,6 +281,10 @@ export class Post {
       sunU: { value: new THREE.Vector3(0.5, 0.5, 0) },
       sunCol: { value: new THREE.Color(1, 0.9, 0.7) },
       mblur: { value: 0 },
+      gLift: { value: new THREE.Vector3() },
+      gGain: { value: new THREE.Vector3(1, 1, 1) },
+      gSat: { value: 1 },
+      gCon: { value: 1 },
     });
     this.liteMat = mk(LITE, { tScene: { value: null }, px: { value: new THREE.Vector2(0.001, 0.001) } });
     this.quad = new THREE.Mesh(geo, this.extract);
