@@ -14,7 +14,7 @@ index 242353b..cc79dd5 100644
        t.needsUpdate = true;
 diff --git a/src/game/cryo.ts b/src/game/cryo.ts
 new file mode 100644
-index 0000000..6129428
+index 0000000..f1bba73
 --- /dev/null
 +++ b/src/game/cryo.ts
 @@ -0,0 +1,342 @@
@@ -61,7 +61,7 @@ index 0000000..6129428
 +  float edge = smoothstep(6.0, 12.5, ax + n * 3.0);
 +  float drift = smoothstep(0.62, 0.8, crN(crP * vec2(0.18, 0.05)) + n * 0.2);
 +  crFrost = clamp(edge * (0.55 + 0.45 * n) + drift * 0.35 * n, 0.0, 1.0);
-+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.86, 1.0) * (0.75 + 0.25 * n), crFrost * 0.8);
++  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.68, 0.85) * (0.75 + 0.25 * n), crFrost * 0.55);
 +  roughnessFactor = mix(roughnessFactor, 0.55, crFrost);
 +}`)
 +      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -209,7 +209,7 @@ index 0000000..6129428
 +float iCr = iCrack(iP + iN(iP * 3.0) * 0.25);
 +float iCr2 = iCrack(iP * 3.1 + 7.0);
 +float iSnow = smoothstep(0.55, 0.75, iN(vIceW.xz * 0.006) + iN(vIceW.xz * 0.03) * 0.25);
-+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.75, 0.92), iSnow * 0.85);`)
++diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.44, 0.58), iSnow * 0.8);`)
 +        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 +roughnessFactor = mix(roughnessFactor, 0.8, iSnow);`)
 +        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -1098,7 +1098,7 @@ index 0000000..1edf3b6
 +  }
 +}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index cc240cd..f81bceb 100644
+index cc240cd..a5400a3 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -14,6 +14,8 @@ import { buildEnv } from './envmap';
@@ -1127,7 +1127,24 @@ index cc240cd..f81bceb 100644
    private gloomCol = new THREE.Color(0x2c3442);
    private post: Post;
    state: GameState = 'menu';
-@@ -332,6 +337,36 @@ export class Game {
+@@ -312,7 +317,7 @@ export class Game {
+     if (PREVIEW) {
+       const RC: Record<string, [number, number, number]> = {
+         day: [0x19e6ff, 0xff2bd6, 0x2c2f38], dusk: [0xff3a6a, 0xffb020, 0x2a2328], water: [0x2affd0, 0xff2bd6, 0x10262c],
+-        ice: [0x19e6ff, 0xff5ae0, 0x5d6e82], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
++        ice: [0x19e6ff, 0xff5ae0, 0x2c3848], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
+       };
+       const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
+       this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length);
+@@ -325,13 +330,43 @@ export class Game {
+     }
+     if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
+       this.pvFacade ??= facadeMaterial();
+-      this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
++      this.pvFacade.color.setHex(th === 'ice' ? 0x3a4860 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
+       this.pvFacade.roughness = th === 'ice' ? 0.22 : 0.34;
+       facadeSnow.value = th === 'ice' ? 1 : 0;
+       this.pvFacade.envMap = this.env ?? null;
        if (th === 'mecha' && this.pvMech) this.world.previewMecha(this.pvMech, this.env ?? null);
        this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');
      }
@@ -1184,10 +1201,32 @@ index cc240cd..f81bceb 100644
      if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
      else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
      this.renderer.setClearColor(this.fogTmp);
+diff --git a/src/game/post.ts b/src/game/post.ts
+index 2bfa292..49f7b37 100644
+--- a/src/game/post.ts
++++ b/src/game/post.ts
+@@ -247,7 +247,7 @@ const LOOKS: Record<string, Look> = {
+   // The Deep: djupt grönblått
+   water: { lift: [0.0, 0.02, 0.03], gain: [0.9, 1.02, 1.06], sat: 1.02, con: 1.04 },
+   // Cryo Circuit: isigt, lite avmättat
+-  ice: { lift: [0.01, 0.016, 0.03], gain: [0.97, 1.0, 1.06], sat: 0.93, con: 1.05 },
++  ice: { lift: [0.0, 0.008, 0.02], gain: [0.88, 0.92, 0.98], sat: 0.95, con: 1.08 },
+   // Titan Works: industriellt, varmt stål och hårdare kontrast
+   mecha: { lift: [0.012, 0.008, 0.0], gain: [1.05, 1.0, 0.94], sat: 0.95, con: 1.1 },
+   // Kaiten Tokyo: magenta och cyan, mättat
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 36f4fd6..6321733 100644
+index 36f4fd6..70baae3 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
+@@ -26,7 +26,7 @@ export const THEMES: Record<Theme, ThemeCfg> = {
+   mecha: { fog: 0x14100e, near: 70, far: 1050, hemiSky: 0xb0c4d8, hemiGround: 0x3a1a10, hemiI: 1.5, sun: 0xffa060, sunI: 1.5, sunPos: [-0.5, 0.55, 0.45] },
+   cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
+   water: { fog: 0x04243a, near: 50, far: 900, hemiSky: 0x4ad0ff, hemiGround: 0x0a2a40, hemiI: 1.7, sun: 0x7affe8, sunI: 1.4, sunPos: [-0.3, 0.9, 0.3] },
+-  ice: { fog: 0x142a4a, near: 90, far: 1400, hemiSky: 0xbfe0ff, hemiGround: 0x40608a, hemiI: 1.9, sun: 0xcfe8ff, sunI: 1.6, sunPos: [-0.4, 0.5, 0.5] },
++  ice: { fog: 0x0e2040, near: 90, far: 1400, hemiSky: 0xa8d0f8, hemiGround: 0x2a4468, hemiI: 1.35, sun: 0xcfe8ff, sunI: 1.15, sunPos: [-0.4, 0.5, 0.5] },
+   dusk: { fog: 0x9a4458, near: 140, far: 1800, hemiSky: 0xffb48a, hemiGround: 0x502040, hemiI: 1.6, sun: 0xffa050, sunI: 1.7, sunPos: [-0.6, 0.28, 0.4] },
+   day: { fog: 0xbcdcf4, near: 160, far: 2100, hemiSky: 0xd8ecff, hemiGround: 0x9a7a55, hemiI: 1.9, sun: 0xfff0d0, sunI: 2.1, sunPos: [-0.5, 0.7, 0.45] },
+ };
 @@ -1318,6 +1318,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
      this.pbr.push(mat);
    }
