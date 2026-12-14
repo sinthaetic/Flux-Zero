@@ -17,7 +17,7 @@ import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
 import { Weather, type WeatherMode } from './weather';
 import { load, save } from '../storage';
-import { Streaks } from './fx';
+import { Streaks, Sparks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
 import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
@@ -100,7 +100,12 @@ export class Game {
   private pvRocks: PreviewRocks | null = null;
   private mirror = new RoadMirror();
   private mirrorHide: THREE.Object3D[] = [];
+  private sparks = new Sparks();
+  private sparkBurst = 0;
+  private sparkTmp = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   private pvOn = false;
+  /** Solskuggor utan HDR-himmel (Ember Canyon: låg skymningssol). */
+  private pvShadow = false;
   private pvCity: PreviewCity | null = null;
   private pvEmber: PreviewRocks | null = null;
   private pvMech: Map<string, THREE.Mesh[]> | null = null;
@@ -217,6 +222,7 @@ export class Game {
 
     this.scene.add(this.ship.group);
     this.scene.add(this.ship.underglow);
+    this.scene.add(this.sparks.mesh);
     this.spawnRivals();
     this.scene.add(this.cam.camera);
     this.cam.camera.add(this.streaks.mesh);
@@ -288,6 +294,7 @@ export class Game {
   private applyPreview(): void {
     const sky = this.pvSky;
     this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
+    this.pvShadow = false;
     this.sunLight.castShadow = this.pvOn;
     const th = this.track.def.theme;
     this.world.setPillarKit(this.pvPillars);
@@ -317,6 +324,14 @@ export class Game {
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
       this.world.previewDusk(this.pvEmber);
       this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
+      // låg skymningssol (samma håll som den målade solen): långa skuggor från skeppen över vägen
+      this.pvShadow = this.quality !== 'low';
+      this.sunLight.castShadow = this.pvShadow;
+      if (this.pvShadow) {
+        this.pvDir.set(-0.5, 0.3, 0.55).normalize();
+        for (const o of this.mirrorHide) o.receiveShadow = true;
+        for (const sh of this.allShips()) sh.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+      }
       if (!this.world.group.userData.neon) {
         this.world.group.userData.neon = true;
         for (const t of [this.track, ...this.track.forks.map((fk) => fk.track)]) this.world.group.add(neonEdges(t, [0xff3a6a, 0xffb020]));
@@ -380,7 +395,7 @@ export class Game {
 
   /** Skuggkameran följer spelarens skepp. */
   private previewFollow(): void {
-    if (!this.pvOn) return;
+    if (!this.pvOn && !this.pvShadow) return;
     const p = this.ship.group.position;
     this.sunLight.target.position.copy(p);
     this.sunLight.position.copy(p).addScaledVector(this.pvDir, 200);
@@ -769,6 +784,7 @@ export class Game {
       const r = this.stepShip(ship, dt, this.controls.steer(dt), !this.noBoost && this.controls.boost(), { brake: this.controls.brake() });
       this.clock += dt * 1000;
       if (r.hitWall) {
+        this.sparkBurst = ship.scrape || this.sparkBurst || 1;
         this.cam.addShake(1);
         this.events.hitWall?.();
       }
@@ -1016,6 +1032,21 @@ export class Game {
   private render(dt: number): void {
     const f = this.ship.place(this.trackOf(this.ship));
     for (const r of this.rivals) r.ship.place(this.trackOf(r.ship));
+    // gnistor mot räcket
+    {
+      const sh = this.ship;
+      const side = sh.scrape || this.sparkBurst;
+      if (this.state === 'racing' && side && sh.airH < 1) {
+        const [at, vel, out] = this.sparkTmp;
+        at.copy(f.pos).addScaledVector(f.right, sh.x + side * 1.6).addScaledVector(f.up, 0.45);
+        vel.copy(f.tan).multiplyScalar(sh.speed);
+        out.copy(f.right).multiplyScalar(-side);
+        if (this.sparkBurst) this.sparks.emit(26, at, vel, out, f.up, 1.4);
+        if (sh.scrape) this.sparks.stream(dt, 90 + sh.speed * 0.4, at, vel, out, f.up);
+      }
+      this.sparkBurst = 0;
+      this.sparks.update(dt, f.up);
+    }
     if (isTV && !this.showcase && this.state !== 'menu') {
       // TV: rivaler långt bort ritas inte alls, och deras underljus bara på nära håll
       const cp = this.cam.camera.position;
