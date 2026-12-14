@@ -245,3 +245,19 @@ grant execute on function public.submit_feedback(text, text, text, text, text, t
 create or replace view public.feedback_inbox with (security_invoker = true) as
   select ts, mood, text, track, ship, diff, quality, kind from public.feedback where flag is null order by ts desc;
 revoke all on public.feedback_inbox from anon, authenticated;
+
+-- sammanställning för den dagliga genomläsningen: bara oflaggad feedback (text, omdöme, bana, skepp), aldrig enhets-id
+create or replace function public.feedback_digest(p_days integer default 1)
+returns table (ts timestamptz, mood text, text text, track text, ship text, diff text, quality text, kind text)
+language sql
+security definer
+set search_path = public
+as $$
+  select ts, mood, text, track, ship, diff, quality, kind
+  from public.feedback
+  where flag is null and ts > now() - make_interval(days => least(greatest(p_days, 1), 31))
+  order by ts desc
+  limit 200;
+$$;
+revoke all on function public.feedback_digest(integer) from public;
+grant execute on function public.feedback_digest(integer) to anon, authenticated;
