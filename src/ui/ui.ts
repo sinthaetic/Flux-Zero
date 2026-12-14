@@ -89,6 +89,8 @@ export interface ResultData {
   bestMs: number;
   newPersonalBest: boolean;
   qualifies: boolean;
+  /** Ens tid på topplistan när den nya inte slår den. */
+  standing?: number;
   place: number;
   nextTrackName: string;
 }
@@ -774,7 +776,9 @@ export class UI {
                  ? `<p class="chip alt">${t('topTen')}</p><label>${t('enterInitials')}</label>
                     <form data-act="form"><input name="n" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${t('initialsPlaceholder')}" inputmode="text" />
                     <button class="btn primary" type="submit">${t('save')}</button></form>`
-                 : ''
+                 : d.standing !== undefined
+                   ? `<p class="stands">${t('bestStands', { time: fmtTime(d.standing) })}</p>`
+                   : ''
              }
              <p class="saved hidden" data-f="saved">${t('saved')}</p>
            </div>

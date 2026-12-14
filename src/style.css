@@ -386,3 +386,5 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
 .card.feedback .fb-lead { margin: 0; }
 .card.feedback .fb-note { color: var(--muted); }
 .card.feedback footer { display: flex; justify-content: flex-end; gap: 0.6em; }
+
+.name-box .stands { color: var(--muted); margin: 0.4em 0 0; }

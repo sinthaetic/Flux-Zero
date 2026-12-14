@@ -41,6 +41,8 @@ void loadShipGlbs(import.meta.env.BASE_URL).then((ok) => ok && game.refreshShipM
 trackId = game.track.def.id;
 setLeaderboardTrack(trackId);
 const bestKey = () => (trackId === 'neon' ? 'best' : `best.${trackId}`);
+/** Tiden enheten har på topplistan för banan (servern sparar bara den bästa per enhet). */
+const sentKey = () => `lbSent.${trackId}`;
 const input = new Input();
 const audio = new AudioEngine();
 const music = new Music(audio);
@@ -198,8 +200,8 @@ const actions: Actions = {
     if (!lastResult) return;
     lastScoreTs = Date.now();
     void store.submit({ name, ms: lastResult.bestMs, ts: lastScoreTs, ship: lastResult.ship, diff: lastResult.diff });
-    // topplistan sparar bara enhetens bästa tid per bana: säg till när en långsammare tid inte ersätter den
-    if (isFinite(lastResult.prevBest) && lastResult.bestMs >= lastResult.prevBest) ui.toast(t('bestStands', { time: fmtTime(lastResult.prevBest) }));
+    // kom ihåg vilken tid som ligger på topplistan för den här banan
+    if (lastResult.bestMs < load<number>(sentKey(), Infinity)) save(sentKey(), lastResult.bestMs);
     save('initials', name);
   },
   setting: (key, v) => {
@@ -578,7 +580,10 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
     game.bestLapMs = best;
     save(bestKey(), best);
   }
-  const qualifies = await store.qualifies(best);
+  // bara skriva in sig om tiden slår den man redan har på listan (äldre spel: ens bästa lokala tid)
+  const onList = load<number>(sentKey(), prevBest) ?? prevBest;
+  const beatsOwn = !(isFinite(onList) && best >= onList);
+  const qualifies = beatsOwn && (await store.qualifies(best));
   lastResult = { bestMs: best, ship: activeShip(), diff, prevBest };
   input.releaseAll();
   audio.finishSfx();
@@ -591,7 +596,7 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
     music.play('record', 0.4);
   } else music.play('menu');
   ui.showHud(false);
-  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, place, nextTrackName: t(nextTrackDef().nameKey) });
+  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, standing: beatsOwn ? undefined : onList, place, nextTrackName: t(nextTrackDef().nameKey) });
 }
 music.onEnded = (n) => {
   if (n === 'record') music.play('menu');
