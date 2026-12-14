@@ -55,13 +55,15 @@ export class RoadMirror {
             float mk = mirrorK;
             if (mk > 0.001) {
               // ytans struktur (bump) bryter upp spegelbilden lite
-              vec2 muv = vMirror.xy / vMirror.w + normal.xy * 0.035;
+              // vägytans struktur får bara rubba spegelbilden lite (annars sprids starka ljus, t.ex. motorlågor, ut till färgade prickar)
+              vec2 muv = vMirror.xy / vMirror.w + normal.xy * 0.008;
               // blank asfalt: ljuskällor dras ut på höjden till mjuka strimmor; strävare yta = längre och suddigare
               float rgh = clamp(roughnessFactor, 0.0, 1.0);
               float spr = 0.004 + 0.034 * rgh;
               vec3 mc = texture2D(tMirror, muv).rgb * 0.3;
               mc += (texture2D(tMirror, muv + vec2(0.0, spr)).rgb + texture2D(tMirror, muv - vec2(0.0, spr)).rgb) * 0.21;
               mc += (texture2D(tMirror, muv + vec2(spr * 0.18, spr * 2.4)).rgb + texture2D(tMirror, muv - vec2(spr * 0.18, spr * 2.4)).rgb) * 0.14;
+              mc = min(mc, vec3(1.6));
               float off = abs(dot(vMirrorW, mirrorPlane.xyz) - mirrorPlane.w);
               float fade = 1.0 - smoothstep(1.5, 6.0, off);
               vec3 vd = normalize(vViewPosition);
