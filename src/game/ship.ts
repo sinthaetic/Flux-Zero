@@ -607,7 +607,7 @@ void main() {
     // fart
     this.slowT = Math.max(0, this.slowT - dt);
     const target = opts.cruise ?? (braking ? BASE_SPEED * 0.62 : (this.boosting ? BOOST_SPEED * this.speedK * this.traits.boostTop : BASE_SPEED * this.speedK * (opts.scale ?? 1) * (this.spinT > 0 ? 0.55 : 1) * (this.slowT > 0 ? 0.72 : 1)) * this.spTop);
-    const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : this.speed < BASE_SPEED * 0.88 ? 95 : 48) * this.accelK * this.spAcc : braking ? 170 : 40);
+    const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : this.speed < BASE_SPEED * 0.88 ? 95 : 48 * this.traits.cruiseAcc) * this.accelK * this.spAcc : braking ? 170 : 40);
     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), acc * dt);
     if (!drive && !opts.cruise) this.speed = 0;
     // lågan: broms → nästan släckt, gas/acceleration → full, boost → längst; träff/snurr → hackar

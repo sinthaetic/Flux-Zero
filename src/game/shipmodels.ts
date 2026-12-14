@@ -20,12 +20,13 @@ export interface ShipTraits {
   boostAcc: number; // acceleration under boost
   padEnergy: number; // energi från boostplattor
   wallLoss: number; // fartförlust vid väggkontakt
+  cruiseAcc: number; // acceleration nära toppfart (utan boost)
   airGrav: number; // tyngdkraft i frifall (lägre = svävar längre)
   airSteer: number; // styrning i luften
   gapMin: number; // minsta fart för att klara hopp (× GAP_MIN)
   landLoss: number; // fartförlust vid landning efter krön
 }
-export const DEFAULT_TRAITS: ShipTraits = { boostDrain: 1, boostRegen: 1, boostTop: 1, boostAcc: 1, padEnergy: 1, wallLoss: 1, airGrav: 1, airSteer: 1, gapMin: 1, landLoss: 1 };
+export const DEFAULT_TRAITS: ShipTraits = { boostDrain: 1, boostRegen: 1, boostTop: 1, boostAcc: 1, padEnergy: 1, wallLoss: 1, airGrav: 1, airSteer: 1, gapMin: 1, landLoss: 1, cruiseAcc: 1 };
 
 export interface ShipDef {
   id: ShipId;
@@ -65,7 +66,7 @@ export interface ShipDef {
 
 export const SHIPS: ShipDef[] = [
   { id: 'vektor', nameKey: 'shipVektor', roleKey: 'roleVektor', stats: { speed: 6, accel: 6, handling: 6, shield: 6 }, base: '#dfe6f5', stripe: '#19e6ff', stripe2: '#ff2bd6', dark: '#1a2140', accent: 0xff2bd6, glow: 0x19e6ff, number: '07', fuseW: 1, podX: 1.25, podW: 0.34, podLen: 1, fin: 1, scale: 1.5, livery: 'chevron' },
-  { id: 'kestrel', nameKey: 'shipKestrel', roleKey: 'roleKestrel', stats: { speed: 8, accel: 6, handling: 4, shield: 3 }, traits: { wallLoss: 1.6 }, base: '#ffb21f', stripe: '#16181f', stripe2: '#ff3b2e', dark: '#2a1a10', accent: 0xff6a00, glow: 0xff9a1f, number: '23', fuseW: 0.75, podX: 1.5, podW: 0.26, podLen: 1.15, fin: 1.4, scale: 1.5, noseLen: 1.3, podZ: 0.35, canard: 0.6, tail: 'center', sweep: -0.9, wingT: 0.08, canopyZ: 0.35, livery: 'racing' },
+  { id: 'kestrel', nameKey: 'shipKestrel', roleKey: 'roleKestrel', stats: { speed: 9, accel: 7, handling: 4, shield: 3 }, traits: { wallLoss: 1.25, cruiseAcc: 1.35 }, base: '#ffb21f', stripe: '#16181f', stripe2: '#ff3b2e', dark: '#2a1a10', accent: 0xff6a00, glow: 0xff9a1f, number: '23', fuseW: 0.75, podX: 1.5, podW: 0.26, podLen: 1.15, fin: 1.4, scale: 1.5, noseLen: 1.3, podZ: 0.35, canard: 0.6, tail: 'center', sweep: -0.9, wingT: 0.08, canopyZ: 0.35, livery: 'racing' },
   { id: 'bastion', nameKey: 'shipBastion', roleKey: 'roleBastion', stats: { speed: 5, accel: 5, handling: 6, shield: 9 }, traits: { wallLoss: 0.35, boostDrain: 1.2 }, base: '#2c8f6a', stripe: '#e8f0ff', stripe2: '#b6ff2a', dark: '#0f2a22', accent: 0xb6ff2a, glow: 0x7dffb0, number: '88', wear: 0.5, fuseW: 1.25, podX: 1.1, podW: 0.46, podLen: 0.88, fin: 0.7, scale: 1.45, noseLen: 0.85, rearWing: 1.9, nose: 'blunt', tail: 'v', sweep: 0.3, wingT: 0.18, canopyS: 1.15, livery: 'bands' },
   { id: 'shard', nameKey: 'shipShard', roleKey: 'roleShard', stats: { speed: 6, accel: 8, handling: 8, shield: 3 }, traits: { airSteer: 2.2, boostTop: 0.94 }, base: '#2a1650', stripe: '#ff2bd6', stripe2: '#19e6ff', dark: '#0d0820', accent: 0x19e6ff, glow: 0xff5ae0, number: '13', fuseW: 0.9, podX: 1.75, podW: 0.3, podLen: 0.85, fin: 0.5, scale: 1.5, noseLen: 1.1, podZ: -0.3, canard: 1.3, rearWing: 1.2, nose: 'fork', tail: 'v', sweep: -0.3, livery: 'split' },
   { id: 'corvid', nameKey: 'shipCorvid', roleKey: 'roleCorvid', stats: { speed: 7, accel: 6, handling: 6, shield: 5 }, traits: { airGrav: 0.65, landLoss: 0, gapMin: 0.85, boostRegen: 0.7 }, base: '#303541', stripe: '#ff3b2e', stripe2: '#ffb21f', dark: '#0b0d12', accent: 0xff3b2e, glow: 0xff6a3a, number: '44', fuseW: 1.1, podX: 1.0, podW: 0.3, podLen: 0.9, fin: 0.4, scale: 1.5, noseLen: 1.2, delta: 2.3, tail: 'none', wingT: 0.05, livery: 'stealth' },
