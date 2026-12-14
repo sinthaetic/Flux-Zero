@@ -18,6 +18,7 @@ import { Deep, addCaustics, deepU } from './deep';
 import { Cryo, addFrost } from './cryo';
 import { Mecha, addMechDetail } from './mecha';
 import { ChromeSpire } from './spire';
+import { NeonCity, addNeonRoad } from './neoncity';
 import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
@@ -98,6 +99,7 @@ export class Game {
   private mecha: Mecha | null = null;
   private spire: ChromeSpire | null = null;
   private spireTrack: unknown = null;
+  private neonCity: NeonCity | null = null;
   private hemi = new THREE.HemisphereLight();
   private sunLight = new THREE.DirectionalLight();
   private worldQuality: 'high' | 'low';
@@ -398,6 +400,19 @@ export class Game {
       this.spireTrack = this.track;
       this.world.hideSpire();
       this.scene.add(this.spire.group);
+    }
+    // Neon City: kretskortsväg, holografisk måne, strålkastare och reklamluftskepp
+    if (this.neonCity && this.neonCity.track !== this.track) {
+      this.scene.remove(this.neonCity.group);
+      this.neonCity.dispose();
+      this.neonCity = null;
+    }
+    if (PREVIEW && th === 'night') {
+      for (const m of this.world.roadMaterials) addNeonRoad(m);
+      if (!this.neonCity) {
+        this.neonCity = new NeonCity(this.track, this.worldQuality === 'low' ? 'low' : 'high', this.env ?? null);
+        this.scene.add(this.neonCity.group);
+      }
     }
     if (PREVIEW && th === 'cyber' && this.pvFacade) {
       this.pvFacade.metalness = 0.85;
@@ -1245,6 +1260,7 @@ export class Game {
     this.cryo?.update(this.cam.camera.position, this.renderer.getPixelRatio(), w.rain);
     this.mecha?.update(dt, this.cam.camera.position, this.renderer.getPixelRatio());
     this.spire?.update(dt);
+    this.neonCity?.update(dt, this.cam.camera.position);
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
     else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
     this.renderer.setClearColor(this.fogTmp);
