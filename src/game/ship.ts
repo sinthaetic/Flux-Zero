@@ -118,6 +118,8 @@ export class Ship {
   invuln = 0;
   spawnFx = 0;
   contactCd = 0;
+  /** Skrapar mot räcket den här bildrutan: -1/1 = sida, 0 = nej (för gnistor). */
+  scrape = 0;
   /** Hållet föremål och tid sedan upplockning. */
   item: ItemId | null = null;
   itemT = 0;
@@ -205,6 +207,24 @@ export class Ship {
       }),
     );
     this.underglow.matrixAutoUpdate = false;
+    this.underglow.renderOrder = 1;
+    // kontaktskugga: mjuk mörk fläck under skeppet som förankrar det mot vägen (ritas före ljuspölen)
+    const contact = new THREE.Mesh(
+      new THREE.PlaneGeometry(9, 12),
+      new THREE.MeshBasicMaterial({
+        map: (this.underglow.material as THREE.MeshBasicMaterial).map,
+        color: 0x000000,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      }),
+    );
+    contact.scale.set(0.62, 0.6, 1);
+    contact.position.z = -0.03;
+    contact.renderOrder = 0;
+    this.underglow.add(contact);
     this.beam = new THREE.Mesh(
       new THREE.CylinderGeometry(1.6, 1.6, 1, 16, 1, true),
       new THREE.MeshBasicMaterial({ color: 0x19e6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
@@ -566,8 +586,10 @@ export class Ship {
     this.hitFlash = Math.max(0, this.hitFlash - dt * 2.5);
     const LIMIT = track.halfAt(this.s) - 1.7;
     if ((this.inGap || this.freeAir) && Math.abs(this.x) > LIMIT) this.x = Math.sign(this.x) * LIMIT;
+    this.scrape = 0;
     if (!this.inGap && !this.freeAir && Math.abs(this.x) > LIMIT) {
       const side = Math.sign(this.x);
+      this.scrape = side;
       this.x = side * LIMIT;
       const kickOut = this.kick * side;
       if (this.invuln <= 0 && this.shieldT <= 0 && kickOut > 5 + this.stats.shield * 0.5) {

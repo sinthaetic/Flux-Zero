@@ -36,6 +36,8 @@ const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float halo; uniform float aberr; uniform float vignette;
 uniform float mblur; uniform vec4 drops[32]; uniform vec4 dropV[32]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
+uniform sampler2D tDirt; uniform float dirtK;
+uniform vec3 gLift; uniform vec3 gGain; uniform float gSat; uniform float gCon;
 varying vec2 vUv;
 void main() {
   vec2 d = vUv - 0.5;
@@ -99,7 +101,10 @@ void main() {
           + texture2D(tScene, uv + vec2(0.0, px.y)).rgb + texture2D(tScene, uv - vec2(0.0, px.y)).rgb;
   col += clamp(col - nb * 0.25, -0.15, 0.15) * 0.55 * grade;
   if (!(dot(col, vec3(1.0)) < 1.0e5)) col = vec3(0.0); // NaN/oändligt från scenen
-  col += texture2D(tBloom, uv).rgb * strength;
+  vec3 blm = texture2D(tBloom, uv).rgb;
+  col += blm * strength;
+  // linssmuts: syns bara där starkt ljus (bloom) träffar linsen – fläckar och fingeravtryck i motljus
+  col += max(blm - 0.25, 0.0) * texture2D(tDirt, vUv).rgb * dirtK * strength;
   // linshalo (Kaiten Tokyo): bara de allra starkaste ljuspunkterna ger strimmor/ring – resten av neonet påverkar inte,
   // så effekten dyker upp ibland (när en stark lampa hamnar i bild) i stället för att ligga som dis över allt
   if (halo > 0.001) {
@@ -147,6 +152,17 @@ void main() {
   gcol = mix(vec3(sh), gcol, 1.12);
   gcol += mix(vec3(0.0, 0.012, 0.03), vec3(0.025, 0.006, 0.0), ll) * (1.0 - ll * 0.5);
   col = mix(col, max(gcol, 0.0), grade);
+  // banans egen färgton (filmisk look): lyft skuggor mot en färg, tona högdagrar, mättnad och kontrast
+  {
+    vec3 cc = clamp(col, 0.0, 1.0);
+    vec3 gc = col * gGain + gLift * (1.0 - cc) * (1.0 - cc);
+    float gy = dot(gc, vec3(0.299, 0.587, 0.114));
+    gc = max(mix(vec3(gy), gc, gSat), 0.0);
+    vec3 sq = sqrt(gc);
+    sq = (sq - 0.45) * gCon + 0.45;
+    gc = max(sq, 0.0) * max(sq, 0.0);
+    col = mix(col, gc, grade);
+  }
   // dither mot bandning i mörka toningar
   col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0);
   col *= 1.0 - dot(d, d) * vignette;
@@ -173,6 +189,71 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** Linssmuts: mjuka fläckar i olika storlek och några svaga streck (procedurellt, ritas en gång). */
+function dirtTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 512, 256);
+  let s = 77;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 70; i++) {
+    const x = r() * 512, y = r() * 256, rad = 4 + Math.pow(r(), 2.5) * 46;
+    const a = 0.05 + r() * 0.16;
+    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
+    const tint = r();
+    const col = tint < 0.5 ? '255,250,240' : tint < 0.8 ? '220,235,255' : '255,225,200';
+    gr.addColorStop(0, `rgba(${col},${a})`);
+    gr.addColorStop(0.65, `rgba(${col},${a * 0.6})`);
+    gr.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(x, y, rad, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 9; i++) {
+    g.strokeStyle = `rgba(255,255,255,${0.03 + r() * 0.05})`;
+    g.lineWidth = 3 + r() * 8;
+    const x = r() * 512, y = r() * 256, a = r() * Math.PI, l = 40 + r() * 120;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + (r() - 0.5) * 30, y + Math.sin(a) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+
+/**
+ * Färgton per tema, som en filmisk "grade": lift = färg i skuggorna, gain = färg i ljuset,
+ * sat = mättnad, con = kontrast. Hålls subtilt – det ska kännas, inte synas som ett filter.
+ */
+type Look = { lift: [number, number, number]; gain: [number, number, number]; sat: number; con: number };
+const LOOKS: Record<string, Look> = {
+  none: { lift: [0, 0, 0], gain: [1, 1, 1], sat: 1, con: 1 },
+  // Neon City: kalla, blågröna skuggor och rosa-violett i ljuset
+  night: { lift: [0.0, 0.012, 0.03], gain: [1.04, 0.98, 1.05], sat: 1.12, con: 1.07 },
+  // Sun Coast (kvällskust): varmt guldljus, blå skuggor
+  day: { lift: [0.0, 0.01, 0.028], gain: [1.07, 1.0, 0.9], sat: 1.08, con: 1.05 },
+  // Ember Canyon: glödande orange, plommonfärgade skuggor
+  dusk: { lift: [0.022, 0.0, 0.026], gain: [1.08, 0.95, 0.86], sat: 1.1, con: 1.09 },
+  // Chrome Spire: kall krom och turkos
+  cyber: { lift: [0.0, 0.016, 0.022], gain: [0.98, 1.02, 1.06], sat: 1.06, con: 1.06 },
+  // The Deep: djupt grönblått
+  water: { lift: [0.0, 0.02, 0.03], gain: [0.9, 1.02, 1.06], sat: 1.02, con: 1.04 },
+  // Cryo Circuit: isigt, lite avmättat
+  ice: { lift: [0.01, 0.016, 0.03], gain: [0.97, 1.0, 1.06], sat: 0.93, con: 1.05 },
+  // Titan Works: industriellt, varmt stål och hårdare kontrast
+  mecha: { lift: [0.012, 0.008, 0.0], gain: [1.05, 1.0, 0.94], sat: 0.95, con: 1.1 },
+  // Kaiten Tokyo: magenta och cyan, mättat
+  tokyo: { lift: [0.016, 0.0, 0.032], gain: [1.05, 0.97, 1.06], sat: 1.15, con: 1.06 },
+};
+
 /** Bloom (kvartsupplösning), lätt kromatisk aberration vid boost och vinjett. */
 export class Post {
   readonly supported: boolean;
@@ -196,9 +277,21 @@ export class Post {
   bloomK = 1;
   /** Linshalo (0–1). */
   halo = 0;
+  /** Linssmuts i motljus (0 = av). */
+  dirt = 0.9;
 
   setThreshold(v: number): void {
     this.extract.uniforms.threshold.value = v;
+  }
+
+  /** Banans färgton (se LOOKS). */
+  setLook(theme: string): void {
+    const l = LOOKS[theme] ?? LOOKS.night;
+    const u = this.comp.uniforms;
+    (u.gLift.value as THREE.Vector3).set(...l.lift);
+    (u.gGain.value as THREE.Vector3).set(...l.gain);
+    u.gSat.value = l.sat;
+    u.gCon.value = l.con;
   }
 
   setDay(day: boolean): void {
@@ -234,6 +327,12 @@ export class Post {
       sunU: { value: new THREE.Vector3(0.5, 0.5, 0) },
       sunCol: { value: new THREE.Color(1, 0.9, 0.7) },
       mblur: { value: 0 },
+      gLift: { value: new THREE.Vector3() },
+      tDirt: { value: dirtTexture() },
+      dirtK: { value: 0.9 },
+      gGain: { value: new THREE.Vector3(1, 1, 1) },
+      gSat: { value: 1 },
+      gCon: { value: 1 },
     });
     this.liteMat = mk(LITE, { tScene: { value: null }, px: { value: new THREE.Vector2(0.001, 0.001) } });
     this.quad = new THREE.Mesh(geo, this.extract);
@@ -318,6 +417,7 @@ export class Post {
     this.comp.uniforms.aberr.value = 0.0015 + boost * 0.012;
     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
     this.comp.uniforms.halo.value = this.halo;
+    this.comp.uniforms.dirtK.value = this.dirt;
     this.comp.uniforms.mblur.value = this.motionBlur;
     this.comp.uniforms.under.value = this.underwater;
     const su = this.comp.uniforms.sunU.value as THREE.Vector3;

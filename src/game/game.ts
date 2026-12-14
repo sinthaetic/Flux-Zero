@@ -8,7 +8,7 @@ const BARRIERS_ON = false;
 const INTRO_S = 3.6;
 import { isTV } from '../env';
 import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostLap } from './ghost';
-import { SHIPS, setShipEnv, currentShipEnv, type ShipDef } from './shipmodels';
+import { SHIPS, setShipEnv, currentShipEnv, setShipRim, shipRim, type ShipDef } from './shipmodels';
 import { ShipStudio } from './studio';
 import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
@@ -17,7 +17,7 @@ import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
 import { Weather, type WeatherMode } from './weather';
 import { load, save } from '../storage';
-import { Streaks } from './fx';
+import { Streaks, Sparks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
 import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
@@ -100,7 +100,12 @@ export class Game {
   private pvRocks: PreviewRocks | null = null;
   private mirror = new RoadMirror();
   private mirrorHide: THREE.Object3D[] = [];
+  private sparks = new Sparks();
+  private sparkBurst = 0;
+  private sparkTmp = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   private pvOn = false;
+  /** Solskuggor utan HDR-himmel (Ember Canyon: låg skymningssol). */
+  private pvShadow = false;
   private pvCity: PreviewCity | null = null;
   private pvEmber: PreviewRocks | null = null;
   private pvMech: Map<string, THREE.Mesh[]> | null = null;
@@ -217,6 +222,7 @@ export class Game {
 
     this.scene.add(this.ship.group);
     this.scene.add(this.ship.underglow);
+    this.scene.add(this.sparks.mesh);
     this.spawnRivals();
     this.scene.add(this.cam.camera);
     this.cam.camera.add(this.streaks.mesh);
@@ -245,6 +251,15 @@ export class Game {
     this.sunLight.intensity = th.sunI;
     this.sunLight.position.set(...th.sunPos);
     this.post.setDay(!isNight(this.track.def.theme));
+    this.post.setLook(this.track.def.theme);
+    {
+      const RIM: Record<string, [number, number]> = {
+        night: [0x29e8ff, 0.35], day: [0xffb070, 0.22], dusk: [0xff6a3a, 0.35], cyber: [0x2affd0, 0.3],
+        water: [0x2affd0, 0.3], ice: [0x9ad8ff, 0.3], mecha: [0xff7a2a, 0.3], tokyo: [0xff4fd8, 0.42],
+      };
+      const rim = RIM[this.track.def.theme] ?? RIM.night;
+      setShipRim(rim[0], rim[1]);
+    }
     this.post.halo = PREVIEW && this.track.def.theme === 'tokyo' ? 1 : 0;
     if (this.post.halo) {
       // klarare luft: mindre glöd från medelljusa ytor
@@ -279,6 +294,7 @@ export class Game {
   private applyPreview(): void {
     const sky = this.pvSky;
     this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
+    this.pvShadow = false;
     this.sunLight.castShadow = this.pvOn;
     const th = this.track.def.theme;
     this.world.setPillarKit(this.pvPillars);
@@ -308,6 +324,14 @@ export class Game {
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
       this.world.previewDusk(this.pvEmber);
       this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
+      // låg skymningssol (samma håll som den målade solen): långa skuggor från skeppen över vägen
+      this.pvShadow = this.quality !== 'low';
+      this.sunLight.castShadow = this.pvShadow;
+      if (this.pvShadow) {
+        this.pvDir.set(-0.5, 0.3, 0.55).normalize();
+        for (const o of this.mirrorHide) o.receiveShadow = true;
+        for (const sh of this.allShips()) sh.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+      }
       if (!this.world.group.userData.neon) {
         this.world.group.userData.neon = true;
         for (const t of [this.track, ...this.track.forks.map((fk) => fk.track)]) this.world.group.add(neonEdges(t, [0xff3a6a, 0xffb020]));
@@ -362,7 +386,7 @@ export class Game {
   /** Blank/blöt väg: rita spegelbilden i vägbanans plan där spelaren är. */
   private renderMirror(f: { pos: THREE.Vector3; up: THREE.Vector3 }, cam: THREE.PerspectiveCamera): void {
     const night = isNight(this.track.def.theme);
-    const k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
+    const k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? (this.track.def.theme === 'tokyo' ? 0.42 : 0.32) : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
     this.mirror.uniforms.mirrorK.value = k;
     if (k < 0.01) return;
     cam.updateMatrixWorld();
@@ -371,7 +395,7 @@ export class Game {
 
   /** Skuggkameran följer spelarens skepp. */
   private previewFollow(): void {
-    if (!this.pvOn) return;
+    if (!this.pvOn && !this.pvShadow) return;
     const p = this.ship.group.position;
     this.sunLight.target.position.copy(p);
     this.sunLight.position.copy(p).addScaledVector(this.pvDir, 200);
@@ -542,9 +566,11 @@ export class Game {
     }
     const e = 1 - Math.pow(1 - this.popT, 3);
     st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight);
-    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK, hl = this.post.halo;
+    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK, hl = this.post.halo, rimK = shipRim.k.value;
     this.post.bloomK = 0.45;
     this.post.halo = 0;
+    shipRim.k.value = 0;
+    this.post.dirt = 0;
     this.post.sunDir = null;
     this.post.underwater = 0;
     this.post.motionBlur = 0;
@@ -555,6 +581,8 @@ export class Game {
     this.post.motionBlur = mb;
     this.post.bloomK = bk;
     this.post.halo = hl;
+    shipRim.k.value = rimK;
+    this.post.dirt = 0.9;
     this.onFrame(dt);
   }
   private leaveStudio(): void {
@@ -756,6 +784,7 @@ export class Game {
       const r = this.stepShip(ship, dt, this.controls.steer(dt), !this.noBoost && this.controls.boost(), { brake: this.controls.brake() });
       this.clock += dt * 1000;
       if (r.hitWall) {
+        this.sparkBurst = ship.scrape || this.sparkBurst || 1;
         this.cam.addShake(1);
         this.events.hitWall?.();
       }
@@ -1003,6 +1032,21 @@ export class Game {
   private render(dt: number): void {
     const f = this.ship.place(this.trackOf(this.ship));
     for (const r of this.rivals) r.ship.place(this.trackOf(r.ship));
+    // gnistor mot räcket
+    {
+      const sh = this.ship;
+      const side = sh.scrape || this.sparkBurst;
+      if (this.state === 'racing' && side && sh.airH < 1) {
+        const [at, vel, out] = this.sparkTmp;
+        at.copy(f.pos).addScaledVector(f.right, sh.x + side * 1.6).addScaledVector(f.up, 0.45);
+        vel.copy(f.tan).multiplyScalar(sh.speed);
+        out.copy(f.right).multiplyScalar(-side);
+        if (this.sparkBurst) this.sparks.emit(26, at, vel, out, f.up, 1.4);
+        if (sh.scrape) this.sparks.stream(dt, 90 + sh.speed * 0.4, at, vel, out, f.up);
+      }
+      this.sparkBurst = 0;
+      this.sparks.update(dt, f.up);
+    }
     if (isTV && !this.showcase && this.state !== 'menu') {
       // TV: rivaler långt bort ritas inte alls, och deras underljus bara på nära håll
       const cp = this.cam.camera.position;
