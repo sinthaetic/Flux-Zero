@@ -21,7 +21,7 @@ import { Input, ControlMode } from './input';
 import { AudioEngine } from './audio/audio';
 import { Music } from './audio/music';
 import { UI, Actions, SettingsState } from './ui/ui';
-import { createStore, setLeaderboardTrack } from './data/leaderboard';
+import { createStore, logPlay, setLeaderboardTrack } from './data/leaderboard';
 import { fmtTime } from './data/format';
 import { shareTime, copyLink } from './data/share';
 import { wakeLock } from './wakelock';
@@ -44,6 +44,8 @@ const input = new Input();
 const audio = new AudioEngine();
 const music = new Music(audio);
 const store = createStore();
+const playKind = isTV ? 'tv' : isTouch ? 'phone' : 'desktop';
+logPlay('open', playKind);
 
 let bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
 if (bestLapMs === null) bestLapMs = Infinity;
@@ -391,6 +393,7 @@ function nextTrackDef(): (typeof TRACKS)[number] {
 }
 
 function startRace(): void {
+  logPlay('start', playKind);
   game.beginCountdown();
   ui.showHud(true);
   audio.startEngine(activeShip());
@@ -546,6 +549,7 @@ async function submitDaily(c: Challenge, name: string): Promise<void> {
 }
 
 async function onFinish(total: number, laps: number[], place: number): Promise<void> {
+  logPlay('finish', playKind);
   const best = Math.min(...laps);
   const pb = best < bestLapMs;
   if (pb) {

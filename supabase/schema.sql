@@ -101,3 +101,63 @@ $$;
 
 revoke all on function public.submit_daily(date, text, integer, uuid) from public;
 grant execute on function public.submit_daily(date, text, integer, uuid) to anon, authenticated;
+
+-- ---------------------------------------------------------------
+-- Anonym räknare: hur många enheter som öppnar spelet, startar och fullföljer lopp.
+-- En rad per dag, händelse, bana och slumpat enhets-id – inga namn eller andra uppgifter.
+-- ---------------------------------------------------------------
+create table if not exists public.plays (
+  day    date not null,
+  event  text not null check (event in ('open', 'start', 'finish')),
+  track  text not null check (track ~ '^[a-z]{1,12}$'),
+  kind   text not null check (kind in ('phone', 'desktop', 'tv')),
+  device uuid not null,
+  primary key (day, event, track, device)
+);
+alter table public.plays enable row level security;
+revoke all on public.plays from anon, authenticated;
+
+create or replace function public.log_play(p_event text, p_track text, p_kind text, p_device uuid)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  insert into public.plays (day, event, track, kind, device)
+  values ((now() at time zone 'utc')::date, p_event, p_track, p_kind, p_device)
+  on conflict do nothing;
+$$;
+revoke all on function public.log_play(text, text, text, uuid) from public;
+grant execute on function public.log_play(text, text, text, uuid) to anon, authenticated;
+
+-- Sammanställning (bara antal, inga id): unika enheter per dag och händelse.
+create or replace function public.play_stats(p_days integer default 30)
+returns table (day date, event text, kind text, devices bigint)
+language sql
+security definer
+set search_path = public
+as $$
+  select day, event, kind, count(distinct device)
+  from public.plays
+  where day > (now() at time zone 'utc')::date - least(greatest(p_days, 1), 365)
+  group by day, event, kind
+  order by day desc, event, kind;
+$$;
+revoke all on function public.play_stats(integer) from public;
+grant execute on function public.play_stats(integer) to anon, authenticated;
+
+-- Totalt antal unika enheter per händelse under perioden.
+create or replace function public.play_totals(p_days integer default 30)
+returns table (event text, devices bigint)
+language sql
+security definer
+set search_path = public
+as $$
+  select event, count(distinct device)
+  from public.plays
+  where day > (now() at time zone 'utc')::date - least(greatest(p_days, 1), 365)
+  group by event
+  order by event;
+$$;
+revoke all on function public.play_totals(integer) from public;
+grant execute on function public.play_totals(integer) to anon, authenticated;

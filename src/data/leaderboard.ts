@@ -120,6 +120,23 @@ export class SupabaseStore implements LeaderboardStore {
   }
 }
 
+/** Anonym räknare (inga namn): öppnat spelet, startat lopp, kommit i mål. En gång per dag och bana räcker – servern ignorerar dubbletter. */
+export function logPlay(event: 'open' | 'start' | 'finish', kind: 'phone' | 'desktop' | 'tv'): void {
+  const day = new Date().toISOString().slice(0, 10);
+  const k = `played.${event}.${currentTrack}`;
+  if (load<string>(k, '') === day) return;
+  const url = import.meta.env.VITE_SUPABASE_URL || DEFAULT_URL;
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_KEY;
+  fetch(`${url}/rest/v1/rpc/log_play`, {
+    method: 'POST',
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_event: event, p_track: currentTrack, p_kind: kind, p_device: deviceId() }),
+    keepalive: true,
+  })
+    .then((r) => { if (r.ok) save(k, day); })
+    .catch(() => undefined);
+}
+
 /** Servern tar bara A–Z och 0–9. */
 const asciiName = (n: string): string => n.toUpperCase().replace(/[ÅÄ]/g, 'A').replace(/Ö/g, 'O').replace(/[^A-Z0-9]/g, 'A').padEnd(3, 'A').slice(0, 3);
 
