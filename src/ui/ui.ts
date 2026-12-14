@@ -231,13 +231,19 @@ export class UI {
   }
   readonly minimap = new Minimap();
   /** Missilvarning: `eta` sekunder kvar (null = ingen), `side` -1..1 var den kommer ifrån. */
-  setMissileWarn(eta: number | null, side = 0): void {
+  setMissileWarn(eta: number | null, side = 0, seek = false): void {
     const el = this.fields.mwarn;
     if (eta === null) {
       if (this.cache.mw !== '0') { this.cache.mw = '0'; el.classList.remove('on'); }
       return;
     }
-    if (this.cache.mw !== '1') { this.cache.mw = '1'; el.classList.add('on'); }
+    const mk = seek ? '2' : '1';
+    if (this.cache.mw !== mk) {
+      this.cache.mw = mk;
+      el.classList.add('on');
+      el.classList.toggle('seek', seek);
+      el.querySelector('span')!.textContent = t(seek ? 'seekerWarn' : 'missileWarn');
+    }
     el.style.setProperty('--x', `${Math.max(-1, Math.min(1, side)) * 18}vw`);
     el.style.setProperty('--k', String(Math.max(0, Math.min(1, 1 - eta / 3))));
   }

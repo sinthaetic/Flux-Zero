@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Track, Frame, makeFrame } from './track';
 import { Ship } from './ship';
 
-export type ItemId = 'missile' | 'mine' | 'shield' | 'pulse';
+export type ItemId = 'missile' | 'mine' | 'shield' | 'pulse' | 'seeker';
 
 const PICKUP_AT = [0.1, 0.3, 0.52, 0.74, 0.9];
 const PICKUP_X = [-6, 0, 6];
@@ -25,6 +25,8 @@ interface Missile {
   mesh: THREE.Group;
   flame: THREE.Mesh;
   smokeT: number;
+  /** jägare: söker upp ledaren, flyger förbi alla andra */
+  seek?: boolean;
 }
 interface Puff {
   mesh: THREE.Mesh;
@@ -100,6 +102,10 @@ export class ItemSystem {
   private bandMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f });
   private finMat = new THREE.MeshBasicMaterial({ color: 0x19e6ff, side: THREE.DoubleSide });
   private flameMat = new THREE.MeshBasicMaterial({ color: 0xff8a2b, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  private seekBodyMat = new THREE.MeshBasicMaterial({ color: 0x2a1840 });
+  private seekNoseMat = new THREE.MeshBasicMaterial({ color: 0xff2bd6 });
+  private seekBandMat = new THREE.MeshBasicMaterial({ color: 0xb26bff });
+  private seekFlameMat = new THREE.MeshBasicMaterial({ color: 0xc070ff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   private mineGeo = new THREE.OctahedronGeometry(1.15, 0);
   private mineMat = new THREE.MeshBasicMaterial({ color: 0xff2b4a });
   private pulseGeo = new THREE.TorusGeometry(1, 0.07, 6, 40).rotateX(Math.PI / 2);
@@ -273,6 +279,27 @@ export class ItemSystem {
         this.missiles.push({ s: ship.s + 5, x: ship.x, speed: Math.max(300, ship.speed + 140), target, owner: ship, life: 4.5, mesh, flame, smokeT: 0 });
         break;
       }
+      case 'seeker': {
+        // jägare: låser på den som leder loppet och flyger förbi alla andra
+        let target: Ship | null = null;
+        for (const o of ships) if (o !== ship && o.koT <= 0 && (!target || o.prog > target.prog)) target = o;
+        if (!target) break;
+        const speed = Math.max(380, ship.speed + 200);
+        const gap = wrapD(target.s - ship.s, L) < 0 ? wrapD(target.s - ship.s, L) + L : wrapD(target.s - ship.s, L);
+        const life = Math.min(18, gap / Math.max(60, speed - target.speed) + 3);
+        const mesh = new THREE.Group();
+        const flame = new THREE.Mesh(this.flameGeo, this.seekFlameMat);
+        mesh.add(new THREE.Mesh(this.bodyGeo, this.seekBodyMat), new THREE.Mesh(this.noseGeo, this.seekNoseMat), new THREE.Mesh(this.bandGeo, this.seekBandMat), flame);
+        for (let k = 0; k < 4; k++) {
+          const fin = new THREE.Mesh(this.finGeo, this.seekBandMat);
+          fin.rotation.z = (k * Math.PI) / 2 + Math.PI / 4;
+          mesh.add(fin);
+        }
+        mesh.scale.setScalar(1.9);
+        this.group.add(mesh);
+        this.missiles.push({ s: ship.s + 5, x: ship.x, speed, target, owner: ship, life, mesh, flame, smokeT: 0, seek: true });
+        break;
+      }
       case 'pulse': {
         const mesh = new THREE.Mesh(this.pulseGeo, this.pulseMat.clone());
         this.group.add(mesh);
@@ -294,7 +321,9 @@ export class ItemSystem {
     let rank = 0;
     for (const o of ships) if (o.s > ship.s) rank++;
     const pool = rank <= 1 ? WEIGHTS.front : rank <= 4 ? WEIGHTS.mid : WEIGHTS.back;
-    ship.item = pickRandom(pool);
+    // jägaren: ovanlig, bara för de två sista, och bara en i luften åt gången
+    const seekerOut = this.missiles.some((m) => m.seek) || ships.some((o) => o.item === 'seeker');
+    ship.item = rank >= 6 && !seekerOut && Math.random() < 0.14 ? 'seeker' : pickRandom(pool);
     ship.itemT = 0;
     this.events.pickup?.(ship, ship.item);
   }
@@ -318,21 +347,21 @@ export class ItemSystem {
     }
     const waited = ship.itemT > 9;
     const it = ship.item;
-    if ((it === 'missile' && (ahead || waited)) || (it === 'mine' && (behind || waited)) || (it === 'shield' && ((behind && Math.random() < dt * 2) || waited)) || (it === 'pulse' && (near > 0 || ship.itemT > 14))) {
+    if ((it === 'missile' && (ahead || waited)) || (it === 'mine' && (behind || waited)) || (it === 'shield' && ((behind && Math.random() < dt * 2) || waited)) || (it === 'pulse' && (near > 0 || ship.itemT > 14)) || it === 'seeker') {
       this.use(ship, ships);
     }
   }
 
   /** Närmaste missil som jagar `ship`: tid kvar till träff (s) och sidled (missilens x minus skeppets). */
-  threat(ship: Ship): { eta: number; dx: number } | null {
+  threat(ship: Ship): { eta: number; dx: number; seek: boolean } | null {
     const L = this.track.length;
-    let best: { eta: number; dx: number } | null = null;
+    let best: { eta: number; dx: number; seek: boolean } | null = null;
     for (const m of this.missiles) {
       if (m.target !== ship) continue;
       const gap = wrapD(ship.s - m.s, L);
       if (gap < 0) continue;
       const eta = gap / Math.max(20, m.speed - ship.speed);
-      if (eta < Math.min(m.life, 6) && (!best || eta < best.eta)) best = { eta, dx: m.x - ship.x };
+      if (eta < Math.min(m.life, 6) && (!best || eta < best.eta)) best = { eta, dx: m.x - ship.x, seek: !!m.seek };
     }
     return best;
   }
@@ -370,14 +399,25 @@ export class ItemSystem {
       m.s += m.speed * dt;
       if (m.target && m.target.koT <= 0) {
         const want = m.target.x - m.x;
-        m.x += Math.max(-26, Math.min(26, want * 4)) * dt;
-      }
+        // jägaren svänger trögare på slutet: en väjning i rätt ögonblick kan rädda ledaren
+        const close = m.seek ? wrapD(m.target.s - m.s, L) / Math.max(20, m.speed - m.target.speed) : 9;
+        const rate = m.seek ? (close < 0.5 ? 9 : 30) : 26;
+        m.x += Math.max(-rate, Math.min(rate, want * 4)) * dt;
+      } else if (m.seek) m.life = Math.min(m.life, 0.4); // målet borta: självförstör
       let done = m.life <= 0;
       for (const o of ships) {
         if (o === m.owner || o.koT > 0) continue;
+        if (m.seek && o !== m.target) continue; // jägaren flyger förbi alla utom ledaren
         if (Math.abs(wrapD(o.s - m.s, L)) < 4.5 && Math.abs(o.x - m.x) < 3.4) {
-          if (o.hit(Math.sign(o.x - m.x) || 1)) this.events.hit?.(o, 'missile', m.owner);
-          this.boom(o.s, o.x, 1);
+          if (o.hit(Math.sign(o.x - m.x) || 1)) this.events.hit?.(o, m.seek ? 'seeker' : 'missile', m.owner);
+          this.boom(o.s, o.x, m.seek ? 1.7 : 1);
+          if (m.seek) {
+            // tryckvåg: skepp tätt intill ledaren åker också med
+            for (const q of ships) {
+              if (q === o || q === m.owner || q.koT > 0) continue;
+              if (Math.abs(wrapD(q.s - o.s, L)) < 9 && Math.abs(q.x - o.x) < 6 && q.hit(Math.sign(q.x - o.x) || 1)) this.events.hit?.(q, 'seeker', m.owner);
+            }
+          }
           done = true;
           break;
         }

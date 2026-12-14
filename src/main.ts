@@ -483,11 +483,11 @@ game.events = {
   itemHit: (id) => {
     audio.hitSfx(id);
     buzz([60, 30, 90]);
-    ui.banner(t(id === 'missile' ? 'hitMissile' : id === 'mine' ? 'hitMine' : 'hitPulse'), 'hot');
+    ui.banner(t(id === 'seeker' ? 'hitSeeker' : id === 'missile' ? 'hitMissile' : id === 'mine' ? 'hitMine' : 'hitPulse'), 'hot');
   },
   itemScored: (id) => {
     audio.hitSfx(id);
-    ui.banner(t(id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
+    ui.banner(t(id === 'seeker' ? 'scoreSeeker' : id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
   },
   route: (onSide, fk) => {
     ui.banner(t(onSide ? fk.sideKey : fk.mainKey), onSide ? 'gold' : undefined);
@@ -589,7 +589,7 @@ function updateMissileWarn(): void {
     warnBeepT = 0;
     return;
   }
-  ui.setMissileWarn(th.eta, th.dx / 8);
+  ui.setMissileWarn(th.eta, th.dx / 8, th.seek);
   // pipen tätnar när missilen närmar sig
   warnBeepT -= dt;
   if (warnBeepT <= 0) {
