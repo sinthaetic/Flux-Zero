@@ -117,6 +117,10 @@ const sv = {
   feedbackSend: 'Skicka',
   feedbackThanks: 'Tack! Din feedback är skickad.',
   feedbackFailed: 'Kunde inte skicka – försök igen om en stund.',
+  fbNoLinks: 'Länkar, mejladresser och telefonnummer kan inte skickas – ta bort dem och försök igen.',
+  fbTooMany: 'Du har skickat mycket feedback i dag – tack! Försök igen i morgon.',
+  fbTooFast: 'Vänta en liten stund innan du skickar igen.',
+  fbDuplicate: 'Det där har du redan skickat – tack!',
   bestStands: 'Din bästa tid {time} står kvar på topplistan',
 
   // Dagens utmaning
@@ -401,6 +405,10 @@ const en: Dictionary = {
   feedbackSend: 'Send',
   feedbackThanks: 'Thanks! Your feedback was sent.',
   feedbackFailed: 'Could not send – please try again in a moment.',
+  fbNoLinks: 'Links, email addresses and phone numbers can’t be sent – remove them and try again.',
+  fbTooMany: 'You’ve sent a lot of feedback today – thanks! Try again tomorrow.',
+  fbTooFast: 'Please wait a moment before sending again.',
+  fbDuplicate: 'You’ve already sent that – thanks!',
   bestStands: 'Your best time {time} stays on the leaderboard',
   // Daily challenge
   dailyTitle: 'Daily challenge',

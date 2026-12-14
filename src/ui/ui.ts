@@ -23,7 +23,7 @@ export interface Actions {
   dailyShare(): void;
   openLeaderboard(kind?: 'track' | 'daily'): void;
   openHelp(): void;
-  sendFeedback(text: string, mood: string): Promise<boolean>;
+  sendFeedback(text: string, mood: string): Promise<string>;
   openSettings(): void;
   closeScreen(): void; // tillbaka till föregående (meny/paus)
   guideDone(): void;
@@ -616,14 +616,17 @@ export class UI {
     send.addEventListener('click', async () => {
       send.disabled = true;
       ta.blur();
-      const ok = await this.a.sendFeedback(ta.value.trim(), mood);
-      if (ok) {
+      const res = await this.a.sendFeedback(ta.value.trim(), mood);
+      if (res === 'ok') {
         this.toast(t('feedbackThanks'));
         this.a.closeScreen();
-      } else {
-        this.toast(t('feedbackFailed'));
-        send.disabled = false;
+        return;
       }
+      const msg: Record<string, Parameters<typeof t>[0]> = {
+        link: 'fbNoLinks', contact: 'fbNoLinks', 'rate limit': 'fbTooMany', 'too fast': 'fbTooFast', duplicate: 'fbDuplicate', busy: 'fbTooFast',
+      };
+      this.toast(t(msg[res] ?? 'feedbackFailed'));
+      send.disabled = false;
     });
   }
 

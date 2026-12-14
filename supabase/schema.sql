@@ -197,23 +197,51 @@ create index if not exists feedback_device_ts on public.feedback (device, ts);
 alter table public.feedback enable row level security;
 revoke all on public.feedback from anon, authenticated;
 
+-- spamfilter: tydligt skräp avvisas, tveksamt sparas men flaggas (flag) och syns inte i feedback_inbox
+alter table public.feedback add column if not exists flag text;
+
 create or replace function public.submit_feedback(p_text text, p_mood text, p_track text, p_ship text, p_diff text, p_quality text, p_kind text, p_device uuid)
 returns void
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  t text;
+  letters text;
+  f text := null;
 begin
-  p_text := btrim(coalesce(p_text, ''));
+  p_text := btrim(regexp_replace(coalesce(p_text, ''), '\s+', ' ', 'g'));
+  t := lower(p_text);
   if char_length(p_text) > 500 then raise exception 'too long'; end if;
   if p_text = '' and p_mood is null then raise exception 'empty'; end if;
-  -- högst 10 per enhet och dygn, så att ingen kan fylla tabellen
-  if (select count(*) from public.feedback where device = p_device and ts > now() - interval '1 day') >= 10 then
-    raise exception 'rate limit';
+  if p_mood is not null and p_mood not in ('good', 'ok', 'bad') then raise exception 'bad mood'; end if;
+  -- länkar, mejladresser och telefonnummer: vanligaste spammet, och skyddar mot personuppgifter
+  if t ~ '(https?://|www\.|\m[a-z0-9-]+\.(com|se|net|org|io|ru|cn|xyz|info|biz|top|link|shop|online|site|app)\M)' then raise exception 'link'; end if;
+  if t ~ '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}' then raise exception 'contact'; end if;
+  if regexp_replace(t, '[^0-9]', '', 'g') ~ '[0-9]{8,}' and t ~ '[0-9][0-9 ()+-]{7,}[0-9]' then raise exception 'contact'; end if;
+  -- takt: högst 10 per enhet och dygn, minst 20 s mellan, och högst 120 per timme totalt
+  if (select count(*) from public.feedback where device = p_device and ts > now() - interval '1 day') >= 10 then raise exception 'rate limit'; end if;
+  if exists (select 1 from public.feedback where device = p_device and ts > now() - interval '20 seconds') then raise exception 'too fast'; end if;
+  if (select count(*) from public.feedback where ts > now() - interval '1 hour') >= 120 then raise exception 'busy'; end if;
+  -- samma text igen från samma enhet
+  if p_text <> '' and exists (select 1 from public.feedback where device = p_device and lower(text) = t and ts > now() - interval '7 days') then raise exception 'duplicate'; end if;
+  -- flaggor (sparas men sorteras bort ur inkorgen)
+  letters := regexp_replace(t, '[^a-zåäöéü]', '', 'g');
+  if t ~ '(.)\1{5,}' then f := 'repeat';
+  elsif char_length(letters) >= 8 and letters !~ '[aeiouyåäöéü]' then f := 'gibberish';
+  elsif char_length(letters) between 12 and 40 and char_length(letters) > 4 * (select count(distinct c) from regexp_split_to_table(letters, '') c) then f := 'gibberish';
+  elsif t ~ '\m(fuck\w*|shit\w*|cunt|bitch\w*|nigg\w*|fag\w*|kuk\w*|fitt\w*|hor[ae]|horunge|bög\w*|neger\w*|knull\w*)\M' then f := 'language';
+  elsif p_text <> '' and char_length(letters) < 3 then f := 'short';
   end if;
-  insert into public.feedback (mood, text, track, ship, diff, quality, kind, device)
-  values (p_mood, p_text, p_track, p_ship, p_diff, p_quality, p_kind, p_device);
+  insert into public.feedback (mood, text, track, ship, diff, quality, kind, device, flag)
+  values (p_mood, p_text, p_track, p_ship, p_diff, p_quality, p_kind, p_device, f);
 end;
 $$;
 revoke all on function public.submit_feedback(text, text, text, text, text, text, text, uuid) from public;
 grant execute on function public.submit_feedback(text, text, text, text, text, text, text, uuid) to anon, authenticated;
+
+-- inkorgen: bara oflaggad feedback, nyast först (bara för dig i Supabase, inte läsbar från spelet)
+create or replace view public.feedback_inbox with (security_invoker = true) as
+  select ts, mood, text, track, ship, diff, quality, kind from public.feedback where flag is null order by ts desc;
+revoke all on public.feedback_inbox from anon, authenticated;

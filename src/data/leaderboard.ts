@@ -145,8 +145,20 @@ export function logPlay(event: 'open' | 'start' | 'finish', kind: 'phone' | 'des
     .catch(() => undefined);
 }
 
-/** Anonym feedback från menyn: text, omdöme och lite sammanhang (bana, skepp, kvalitet). Ingen personinfo. */
-export async function sendFeedback(text: string, mood: string, ctx: { kind: string; ship: string; diff: string; quality: string }): Promise<boolean> {
+/** Länkar, mejladresser och telefonnummer skickas inte (spam och personuppgifter). Samma regler som servern. */
+export function feedbackBlocked(text: string): 'link' | 'contact' | null {
+  const t = text.toLowerCase();
+  if (/(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|se|net|org|io|ru|cn|xyz|info|biz|top|link|shop|online|site|app)\b)/.test(t)) return 'link';
+  if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/.test(t)) return 'contact';
+  if (/[0-9]{8,}/.test(t.replace(/[^0-9]/g, '')) && /[0-9][0-9 ()+-]{7,}[0-9]/.test(t)) return 'contact';
+  return null;
+}
+
+/** Anonym feedback från menyn: text, omdöme och lite sammanhang (bana, skepp, kvalitet). Ingen personinfo.
+ *  Svarar 'ok' eller serverns skäl (link, contact, rate limit, too fast, duplicate, busy …), 'net' vid nätfel. */
+export async function sendFeedback(text: string, mood: string, ctx: { kind: string; ship: string; diff: string; quality: string }): Promise<string> {
+  const blocked = feedbackBlocked(text);
+  if (blocked) return blocked;
   const url = import.meta.env.VITE_SUPABASE_URL || DEFAULT_URL;
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_KEY;
   try {
@@ -158,9 +170,11 @@ export async function sendFeedback(text: string, mood: string, ctx: { kind: stri
         p_quality: ctx.quality, p_kind: ctx.kind, p_device: deviceId(),
       }),
     });
-    return r.ok;
+    if (r.ok) return 'ok';
+    const j = (await r.json().catch(() => null)) as { message?: string } | null;
+    return j?.message ?? 'net';
   } catch {
-    return false;
+    return 'net';
   }
 }
 
