@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { isTV } from '../env';
 import { CityLife, type CitySpot } from './citylife';
 import { emberTime } from './preview';
+import { cityClouds, cloudTime } from './clouds';
 import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
 
 export const WALL_H = 2.6;
@@ -1967,7 +1968,13 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
       new THREE.PointsMaterial({ color: 0xaac8ff, size: 2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8, depthWrite: false }),
     );
     this.stars.frustumCulled = false;
+    this.stars.renderOrder = -9;
     g.add(this.stars);
+    const clouds = cityClouds(theme);
+    if (clouds) {
+      this.skyFollow.push(clouds);
+      g.add(clouds);
+    }
     if (quality === 'low') this.mergeStatic();
   }
 
@@ -2888,6 +2895,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     }
     this.sky.position.copy(camPos);
     this.stars.position.copy(camPos);
+    cloudTime.value += dt;
     for (const o of this.skyFollow) o.position.copy(camPos).add(o.userData.off as THREE.Vector3);
     if (this.sea) this.sea.position.set(Math.round(camPos.x / 200) * 200, this.sea.position.y, Math.round(camPos.z / 200) * 200);
     this.padTex.offset.y -= dt * 0.9;

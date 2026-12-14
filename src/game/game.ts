@@ -555,6 +555,7 @@ export class Game {
     this.post.bloomK = 0.45;
     this.post.halo = 0;
     shipRim.k.value = 0;
+    this.post.dirt = 0;
     this.post.sunDir = null;
     this.post.underwater = 0;
     this.post.motionBlur = 0;
@@ -566,6 +567,7 @@ export class Game {
     this.post.bloomK = bk;
     this.post.halo = hl;
     shipRim.k.value = rimK;
+    this.post.dirt = 0.9;
     this.onFrame(dt);
   }
   private leaveStudio(): void {
