@@ -1,275 +1,821 @@
-diff --git a/src/game/fx.ts b/src/game/fx.ts
-index d7385c8..a842be2 100644
---- a/src/game/fx.ts
-+++ b/src/game/fx.ts
-@@ -81,87 +81,111 @@ export class Streaks {
-   }
- }
- 
--let dotT: THREE.Texture | null = null;
--function dotTex(): THREE.Texture {
--  if (dotT) return dotT;
--  const c = document.createElement('canvas');
--  c.width = c.height = 32;
--  const g = c.getContext('2d')!;
--  const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
--  gr.addColorStop(0, 'rgba(255,255,255,1)');
--  gr.addColorStop(0.35, 'rgba(255,255,255,0.5)');
--  gr.addColorStop(1, 'rgba(255,255,255,0)');
--  g.fillStyle = gr;
--  g.fillRect(0, 0, 32, 32);
--  dotT = new THREE.CanvasTexture(c);
--  return dotT;
--}
--
- /**
-  * Gnistor när skeppet skrapar mot räcket: korta, glödheta streck som sprutar bakåt och faller.
-  * Ligger i världen (inte i kameran), så de blir kvar bakom skeppet när det rusar vidare.
-  */
- export class Sparks {
--  readonly mesh: THREE.LineSegments;
--  private dots: THREE.Points;
--  private dpos: THREE.BufferAttribute;
--  private dcol: THREE.BufferAttribute;
--  private n = 160;
-+  readonly mesh: THREE.Mesh;
-+  private n = 280;
-   private p = new Float32Array(this.n * 3);
-   private v = new Float32Array(this.n * 3);
-+  private floor = new Float32Array(this.n);
-   private life = new Float32Array(this.n);
-   private max = new Float32Array(this.n);
--  private pos: THREE.BufferAttribute;
--  private col: THREE.BufferAttribute;
-+  private heat = new Float32Array(this.n);
-+  private aHead: THREE.BufferAttribute;
-+  private aTail: THREE.BufferAttribute;
-+  private aCol: THREE.BufferAttribute;
-   private next = 0;
-   private acc = 0;
--  private g = new THREE.Vector3();
-+  private ref = new THREE.Vector3();
-+  private uH = { value: 1000 };
- 
-   constructor() {
--    const geo = new THREE.BufferGeometry();
--    this.pos = new THREE.BufferAttribute(new Float32Array(this.n * 6), 3);
--    this.col = new THREE.BufferAttribute(new Float32Array(this.n * 6), 3);
--    this.pos.setUsage(THREE.DynamicDrawUsage);
--    this.col.setUsage(THREE.DynamicDrawUsage);
--    geo.setAttribute('position', this.pos);
--    geo.setAttribute('color', this.col);
--    this.mesh = new THREE.LineSegments(
--      geo,
--      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }),
--    );
-+    // varje gnista = ett tunt, kameravänt band från svans till huvud (rörelseoskärpa som en kortslutare),
-+    // ett par pixlar brett med skarp vit kärna – bloom ger glöden, inte suddiga sprites
-+    const n = this.n, geo = new THREE.BufferGeometry();
-+    const head = new Float32Array(n * 12), tail = new Float32Array(n * 12), col = new Float32Array(n * 12);
-+    const side = new Float32Array(n * 4), end = new Float32Array(n * 4), idx: number[] = [];
-+    for (let i = 0; i < n; i++) {
-+      side.set([-1, 1, -1, 1], i * 4);
-+      end.set([0, 0, 1, 1], i * 4);
-+      const b = i * 4;
-+      idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
-+    }
-+    this.aHead = new THREE.BufferAttribute(head, 3).setUsage(THREE.DynamicDrawUsage);
-+    this.aTail = new THREE.BufferAttribute(tail, 3).setUsage(THREE.DynamicDrawUsage);
-+    this.aCol = new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage);
-+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 12), 3));
-+    geo.setAttribute('aHead', this.aHead);
-+    geo.setAttribute('aTail', this.aTail);
-+    geo.setAttribute('aCol', this.aCol);
-+    geo.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
-+    geo.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
-+    geo.setIndex(idx);
-+    const mat = new THREE.ShaderMaterial({
-+      uniforms: { uH: this.uH },
-+      vertexShader: `
-+attribute vec3 aHead, aTail, aCol; attribute float aSide, aEnd;
-+uniform float uH;
-+varying vec3 vCol; varying float vS, vE;
-+void main() {
-+  vec4 h = modelViewMatrix * vec4(aHead, 1.0), t = modelViewMatrix * vec4(aTail, 1.0);
-+  vec4 p = mix(t, h, aEnd);
-+  vec2 d = h.xy / max(0.05, -h.z) - t.xy / max(0.05, -t.z);
-+  d = length(d) > 1e-5 ? normalize(d) : vec2(1.0, 0.0);
-+  // bredd: ~2 px vid huvudet, smalnar mot svansen – minst en pixel så de inte flimrar bort
-+  float px = 2.0 * max(0.05, -p.z) / (projectionMatrix[1][1] * uH);
-+  float w = max(mix(0.006, 0.016, aEnd), px * mix(0.9, 2.2, aEnd));
-+  p.xy += vec2(-d.y, d.x) * aSide * w;
-+  vCol = aCol; vS = aSide; vE = aEnd;
-+  gl_Position = projectionMatrix * p;
-+}`,
-+      fragmentShader: `
-+varying vec3 vCol; varying float vS, vE;
-+void main() {
-+  float core = 1.0 - smoothstep(0.0, 1.0, abs(vS));
-+  float a = core * core * (0.25 + 0.75 * vE);
-+  // het kärna nästan vit, kanterna i gnistans egen färg
-+  vec3 c = mix(vCol, vec3(max(vCol.r, max(vCol.g, vCol.b))), core * core * vE * 0.5);
-+  gl_FragColor = vec4(c * a, 1.0);
-+}`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+      toneMapped: false,
-+      fog: false,
-+    });
-+    this.mesh = new THREE.Mesh(geo, mat);
-     this.mesh.frustumCulled = false;
--    // glödande huvuden (punkter syns bättre än 1-pixelsstreck på mobilskärmar)
--    const dg = new THREE.BufferGeometry();
--    this.dpos = new THREE.BufferAttribute(new Float32Array(this.n * 3), 3);
--    this.dcol = new THREE.BufferAttribute(new Float32Array(this.n * 3), 3);
--    this.dpos.setUsage(THREE.DynamicDrawUsage);
--    this.dcol.setUsage(THREE.DynamicDrawUsage);
--    dg.setAttribute('position', this.dpos);
--    dg.setAttribute('color', this.dcol);
--    this.dots = new THREE.Points(
--      dg,
--      new THREE.PointsMaterial({ size: 0.85, map: dotTex(), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }),
--    );
--    this.dots.frustumCulled = false;
--    this.mesh.add(this.dots);
-+    this.mesh.renderOrder = 5;
-+    const sz = new THREE.Vector2();
-+    this.mesh.onBeforeRender = (r) => { this.uH.value = r.getDrawingBufferSize(sz).y; };
-   }
- 
-   /** Släpp `count` gnistor vid `at`. `base` = skeppets hastighet (världen), `out` = bort från räcket, `up` = vägens normal. */
-   emit(count: number, at: THREE.Vector3, base: THREE.Vector3, out: THREE.Vector3, up: THREE.Vector3, power = 1): void {
-+    const fl = at.dot(up) - 0.42;
-     for (let k = 0; k < count; k++) {
-       const i = this.next;
-       this.next = (this.next + 1) % this.n;
-       const r = Math.random;
--      this.p[i * 3] = at.x;
--      this.p[i * 3 + 1] = at.y;
--      this.p[i * 3 + 2] = at.z;
--      // släpar efter skeppet (60–85 % av farten), sprätter ut från räcket och uppåt
--      const keep = 0.82 + r() * 0.16;
--      const o = (3 + r() * 9) * power, u = (2 + r() * 8) * power;
--      this.v[i * 3] = base.x * keep + out.x * o + up.x * u + (r() - 0.5) * 4;
--      this.v[i * 3 + 1] = base.y * keep + out.y * o + up.y * u + (r() - 0.5) * 4;
--      this.v[i * 3 + 2] = base.z * keep + out.z * o + up.z * u + (r() - 0.5) * 4;
--      this.max[i] = this.life[i] = 0.25 + r() * 0.4;
-+      const i3 = i * 3;
-+      this.p[i3] = at.x + (r() - 0.5) * 0.3;
-+      this.p[i3 + 1] = at.y + (r() - 0.5) * 0.3;
-+      this.p[i3 + 2] = at.z + (r() - 0.5) * 0.3;
-+      // metallspån: följer skeppet men tappar fart, sprätter snabbt ut i en solfjäder från kontaktpunkten
-+      const keep = 0.78 + r() * 0.18;
-+      const o = (4 + r() * r() * 22) * power, u = (1 + r() * 10) * power, j = 5 * power;
-+      this.v[i3] = base.x * keep + out.x * o + up.x * u + (r() - 0.5) * j;
-+      this.v[i3 + 1] = base.y * keep + out.y * o + up.y * u + (r() - 0.5) * j;
-+      this.v[i3 + 2] = base.z * keep + out.z * o + up.z * u + (r() - 0.5) * j;
-+      this.floor[i] = fl;
-+      // de flesta slocknar snabbt, några få lever länge och studsar på vägen
-+      this.max[i] = this.life[i] = r() < 0.12 ? 0.6 + r() * 0.5 : 0.12 + r() * 0.3;
-+      this.heat[i] = 0.75 + r() * 0.25;
-     }
-   }
- 
-@@ -173,37 +197,54 @@ export class Sparks {
-     if (c > 0) this.emit(c, at, base, out, up, 0.8);
-   }
- 
--  update(dt: number, up: THREE.Vector3): void {
--    const P = this.pos.array as Float32Array, C = this.col.array as Float32Array;
--    const DP = this.dpos.array as Float32Array, DC = this.dcol.array as Float32Array;
--    const g = this.g.copy(up).multiplyScalar(-30 * dt);
-+  /** `ref` = kamerans/skeppets fart: strecklängden följer gnistans fart relativt kameran (som slutartid). */
-+  update(dt: number, up: THREE.Vector3, ref?: THREE.Vector3): void {
-+    if (ref) this.ref.copy(ref);
-+    const H = this.aHead.array as Float32Array, T = this.aTail.array as Float32Array, C = this.aCol.array as Float32Array;
-+    const gx = -up.x * 26 * dt, gy = -up.y * 26 * dt, gz = -up.z * 26 * dt;
-+    const drag = Math.exp(-dt * 0.9);
-+    const R = this.ref, SH = 1 / 45;
-     for (let i = 0; i < this.n; i++) {
--      const j = i * 6;
-+      const i3 = i * 3, q = i * 12;
-       if (this.life[i] <= 0) {
--        P[j] = P[j + 3] = P[j + 1] = P[j + 4] = P[j + 2] = P[j + 5] = 0;
--        C[j] = C[j + 1] = C[j + 2] = C[j + 3] = C[j + 4] = C[j + 5] = 0;
--        DC[i * 3] = DC[i * 3 + 1] = DC[i * 3 + 2] = 0;
-+        if (C[q] !== 0 || C[q + 3] !== 0) C.fill(0, q, q + 12);
-         continue;
-       }
-       this.life[i] -= dt;
--      const i3 = i * 3;
--      this.v[i3] += g.x; this.v[i3 + 1] += g.y; this.v[i3 + 2] += g.z;
--      const x = (this.p[i3] += this.v[i3] * dt), y = (this.p[i3 + 1] += this.v[i3 + 1] * dt), z = (this.p[i3 + 2] += this.v[i3 + 2] * dt);
--      // strecket: från gnistan bakåt längs dess egen fart (relativt vägen syns de som korta glödstreck)
--      const tl = 0.02;
--      P[j] = x; P[j + 1] = y; P[j + 2] = z;
--      P[j + 3] = x - this.v[i3] * tl; P[j + 4] = y - this.v[i3 + 1] * tl; P[j + 5] = z - this.v[i3 + 2] * tl;
--      const k = Math.max(0, this.life[i] / this.max[i]);
--      // vitglödande → orange → röd när de svalnar
--      const hr = 3.2 * k + 0.4, hg = 2.2 * k * k + 0.12 * k, hb = 1.2 * k * k * k;
--      C[j] = hr; C[j + 1] = hg; C[j + 2] = hb;
--      C[j + 3] = hr * 0.3; C[j + 4] = hg * 0.2; C[j + 5] = 0;
--      DP[i3] = x; DP[i3 + 1] = y; DP[i3 + 2] = z;
--      DC[i3] = hr * 0.7; DC[i3 + 1] = hg * 0.7; DC[i3 + 2] = hb * 0.7;
-+      const v = this.v;
-+      v[i3] = (v[i3] + gx) * drag; v[i3 + 1] = (v[i3 + 1] + gy) * drag; v[i3 + 2] = (v[i3 + 2] + gz) * drag;
-+      let x = (this.p[i3] += v[i3] * dt), y = (this.p[i3 + 1] += v[i3 + 1] * dt), z = (this.p[i3 + 2] += v[i3 + 2] * dt);
-+      // studs mot vägbanan: tappar det mesta av farten uppåt, glider vidare och svalnar
-+      const hgt = x * up.x + y * up.y + z * up.z - this.floor[i];
-+      if (hgt < 0) {
-+        const vn = v[i3] * up.x + v[i3 + 1] * up.y + v[i3 + 2] * up.z;
-+        if (vn < 0) {
-+          const kb = -1.35 * vn;
-+          v[i3] += up.x * kb; v[i3 + 1] += up.y * kb; v[i3 + 2] += up.z * kb;
-+          v[i3] *= 0.8; v[i3 + 1] *= 0.8; v[i3 + 2] *= 0.8;
-+          this.heat[i] *= 0.8;
-+        }
-+        x -= up.x * hgt; y -= up.y * hgt; z -= up.z * hgt;
-+        this.p[i3] = x; this.p[i3 + 1] = y; this.p[i3 + 2] = z;
-+      }
-+      // svans: relativ fart × slutartid, minst 12 cm så stillastående gnistor ändå är streck
-+      let rx = (v[i3] - R.x) * SH, ry = (v[i3 + 1] - R.y) * SH, rz = (v[i3 + 2] - R.z) * SH;
-+      const rl = Math.hypot(rx, ry, rz);
-+      if (rl < 0.12) { const s = 0.12 / Math.max(rl, 1e-4); rx *= s; ry *= s; rz *= s; }
-+      else if (rl > 2.2) { const s = 2.2 / rl; rx *= s; ry *= s; rz *= s; }
-+      // svalnar: vitgul → orange → mörkröd, ljuset dör ut sist
-+      const k = Math.max(0, this.life[i] / this.max[i]) * this.heat[i];
-+      const e = 3.4 * Math.min(1, k * 1.6) + 0.35;
-+      const cr = e * (1.0), cg = e * (0.18 + 0.72 * k * k), cb = e * (0.03 + 0.5 * k * k * k);
-+      for (let c = 0; c < 4; c++) {
-+        const o = q + c * 3;
-+        H[o] = x; H[o + 1] = y; H[o + 2] = z;
-+        T[o] = x - rx; T[o + 1] = y - ry; T[o + 2] = z - rz;
-+        C[o] = cr; C[o + 1] = cg; C[o + 2] = cb;
-+      }
-     }
--    this.pos.needsUpdate = true;
--    this.col.needsUpdate = true;
--    this.dpos.needsUpdate = true;
--    this.dcol.needsUpdate = true;
-+    this.aHead.needsUpdate = true;
-+    this.aTail.needsUpdate = true;
-+    this.aCol.needsUpdate = true;
-   }
- }
 diff --git a/src/game/game.ts b/src/game/game.ts
-index eafc314..6cde16d 100644
+index 6cde16d..6910dc5 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
-@@ -1045,11 +1045,11 @@ export class Game {
-         at.copy(f.pos).addScaledVector(f.right, sh.x + side * 1.6).addScaledVector(f.up, 0.45);
-         vel.copy(f.tan).multiplyScalar(sh.speed);
-         out.copy(f.right).multiplyScalar(-side);
--        if (this.sparkBurst) this.sparks.emit(26, at, vel, out, f.up, 1.4);
--        if (sh.scrape) this.sparks.stream(dt, 90 + sh.speed * 0.4, at, vel, out, f.up);
-+        if (this.sparkBurst) this.sparks.emit(48, at, vel, out, f.up, 1.4);
-+        if (sh.scrape) this.sparks.stream(dt, 150 + sh.speed * 0.6, at, vel, out, f.up);
-       }
-       this.sparkBurst = 0;
--      this.sparks.update(dt, f.up);
-+      this.sparks.update(dt, f.up, this.sparkTmp[1].copy(f.tan).multiplyScalar(sh.speed));
+@@ -13,6 +13,7 @@ import { ShipStudio } from './studio';
+ import { buildEnv } from './envmap';
+ import { AiDriver, type Difficulty } from './ai';
+ import { ItemSystem, type ItemId } from './items';
++import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
+ import { ChaseCam } from './camera';
+ import { Ambient } from './ambient';
+ import { Weather, type WeatherMode } from './weather';
+@@ -39,6 +40,8 @@ export interface GameEvents {
+   itemUsed(item: ItemId): void;
+   itemHit(item: ItemId): void;
+   itemScored(item: ItemId): void;
++  /** En special tändes (player = spelarens egen). */
++  special(id: SpecialId, player: boolean): void;
+   /** Spelaren passerar en avfart: true = tog sidovägen. */
+   route(side: boolean, fork: Fork): void;
+   fell(): void;
+@@ -52,6 +55,8 @@ export interface Controls {
+   brake(): boolean;
+   /** Sant en gång per tryck på föremålsknappen. */
+   item(): boolean;
++  /** Sant en gång per tryck på specialknappen. */
++  special?(): boolean;
+ }
+ 
+ export const FIELD = 8; // spelare + 7 datorstyrda
+@@ -781,7 +786,8 @@ export class Game {
+       this.updateRivals(dt, false);
+     } else if (this.state === 'racing') {
+       const prevS = ship.prog;
+-      const r = this.stepShip(ship, dt, this.controls.steer(dt), !this.noBoost && this.controls.boost(), { brake: this.controls.brake() });
++      this.lastSteer = this.controls.steer(dt);
++      const r = this.stepShip(ship, dt, this.lastSteer, !this.noBoost && this.controls.boost(), { brake: this.controls.brake() });
+       this.clock += dt * 1000;
+       if (r.hitWall) {
+         this.sparkBurst = ship.scrape || this.sparkBurst || 1;
+@@ -810,6 +816,7 @@ export class Game {
+       this.updateRivals(dt, true);
+       this.collide(dt);
+       const all = this.allShips();
++      this.updateSpecials(dt, all, true);
+       if (this.controls.item()) this.items.use(this.ship, all);
+       this.items.update(dt, all, this.ship);
+     } else {
+@@ -822,6 +829,29 @@ export class Game {
+     this.render(dt);
+   }
+ 
++  private spCtx: SpecialCtx | null = null;
++  private lastSteer = 0;
++  /** Specialer: ladda alla skepp, spelarens knapp och datorns val. */
++  private updateSpecials(dt: number, all: Ship[], racing: boolean): void {
++    const L = this.track.length;
++    const ctx = (this.spCtx ??= {
++      ships: all,
++      racing,
++      ds: (a, b) => {
++        const d = b.s - a.s;
++        return a.fork ? d : ((((d + L / 2) % L) + L) % L) - L / 2;
++      },
++    });
++    ctx.ships = all;
++    ctx.racing = racing;
++    for (const sh of all) updateSpecial(sh, dt, ctx);
++    if (this.controls.special?.() && activateSpecial(this.ship, this.lastSteer)) this.events.special?.(specialOf(this.ship), true);
++    for (const r of this.rivals) {
++      const sh = r.ship;
++      if (aiWantsSpecial(sh, ctx, !!this.items.threat(sh), dt) && activateSpecial(sh, sh.x > 0 ? -1 : 1)) this.events.special?.(specialOf(sh), false);
++    }
++  }
++
+   /** Banan skeppet kör på just nu (huvudbanan eller en sidoväg). */
+   private trackOf(sh: Ship): Track {
+     return sh.fork ? sh.fork.track : this.track;
+@@ -900,7 +930,7 @@ export class Game {
+         const side = dx === 0 ? (i % 2 ? 1 : -1) : Math.sign(dx);
+         const push = (W - Math.abs(dx)) * 0.5;
+         // överlappet delas efter vikt: det tunga skeppet flyttas minst
+-        const wa = b.mass / (a.mass + b.mass);
++        const wa = (b.mass * b.spMass) / (a.mass * a.spMass + b.mass * b.spMass);
+         a.x += side * push * 2 * wa;
+         b.x -= side * push * 2 * (1 - wa);
+         if (a.contactCd > 0 || b.contactCd > 0) continue;
+@@ -910,13 +940,15 @@ export class Game {
+         const ram = Math.max(0, rear.speed - front.speed);
+         const lat = Math.abs(a.vx - b.vx);
+         const I = 8 + ram * 0.1 + lat * 0.35 + (a.boosting ? 3 : 0) + (b.boosting ? 3 : 0);
+-        const tot = a.mass + b.mass;
++        const am = a.mass * a.spMass, bm = b.mass * b.spMass;
++        const tot = am + bm;
+         const share = (m: number) => Math.min(1.45, Math.max(0.4, (2 * m) / tot));
+-        a.bump(side * I * share(b.mass), 1);
+-        b.bump(-side * I * share(a.mass), 1);
++        // murbräcka: den som rammar delar ut extra hårda knuffar
++        a.bump(side * I * share(bm) * (b.spRam ? 1.8 : 1), 1);
++        b.bump(-side * I * share(am) * (a.spRam ? 1.8 : 1), 1);
+         // fartutbyte efter vikt: ett tungt skepp som kör in i ett lätt tappar lite, det lätta får en rejäl knuff framåt
+-        rear.speed *= 1 - 0.07 * ((2 * front.mass) / tot);
+-        front.speed += 4 * ((2 * rear.mass) / tot);
++        rear.speed *= 1 - 0.07 * ((2 * front.mass * front.spMass) / tot);
++        front.speed += 4 * ((2 * rear.mass * rear.spMass) / tot);
+         if (a === this.ship || b === this.ship) {
+           this.cam.addShake(0.7);
+           this.events.bump?.();
+diff --git a/src/game/items.ts b/src/game/items.ts
+index 2ad18ab..8d92bc5 100644
+--- a/src/game/items.ts
++++ b/src/game/items.ts
+@@ -235,7 +235,7 @@ export class ItemSystem {
+   /** Spelaren (eller AI) trycker på knappen. */
+   use(ship: Ship, ships: Ship[]): void {
+     const item = ship.item;
+-    if (!item || ship.koT > 0 || ship.fork) return; // föremål fungerar inte på sidovägar
++    if (!item || ship.koT > 0 || ship.fork || ship.spJam) return; // föremål fungerar inte på sidovägar eller under störsändaren
+     ships = ships.filter((o) => !o.fork);
+     ship.item = null;
+     ship.itemT = 0;
+@@ -397,6 +397,7 @@ export class ItemSystem {
+       const m = this.missiles[i];
+       m.life -= dt;
+       m.s += m.speed * dt;
++      if (m.target?.spJam) m.target = null; // störsändare: låsningen bryts
+       if (m.target && m.target.koT <= 0) {
+         const want = m.target.x - m.x;
+         // jägaren svänger trögare på slutet: en väjning i rätt ögonblick kan rädda ledaren
+@@ -444,7 +445,7 @@ export class ItemSystem {
+       m.age += dt;
+       let done = m.age > 25;
+       for (const o of ships) {
+-        if (o.koT > 0 || o.airH > 1) continue;
++        if (o.koT > 0 || o.airH > 1 || o.spJam) continue;
+         if (o === m.owner && m.age < 1.2) continue;
+         if (Math.abs(wrapD(o.s - m.s, L)) < 3.6 && Math.abs(o.x - m.x) < 3.2) {
+           if (o.hit(Math.sign(o.x - m.x) || (Math.random() < 0.5 ? 1 : -1))) this.events.hit?.(o, 'mine', m.owner);
+diff --git a/src/game/ship.ts b/src/game/ship.ts
+index 0a928d5..445e932 100644
+--- a/src/game/ship.ts
++++ b/src/game/ship.ts
+@@ -125,6 +125,26 @@ export class Ship {
+   itemT = 0;
+   shieldT = 0;
+   spinT = 0;
++  // ---- special (se specials.ts): laddning 0–1, verkan och nackdel i sekunder, och modifierare som sätts varje bildruta
++  spCharge = 0;
++  spT = 0;
++  spAfter = 0;
++  spHitSeen = false;
++  spJamPulse = 0;
++  spTop = 1;
++  spAcc = 1;
++  spHand = 1;
++  spMass = 1;
++  spRegen = 1;
++  spGrav = 1;
++  spInf = false;
++  spForceBoost = false;
++  spNoKO = false;
++  spNoFall = false;
++  spJam = false;
++  spGuard = false;
++  spRam = false;
++  spMesh: THREE.Mesh;
+   shieldMesh: THREE.Mesh;
+   /** Höjd över vägen under hopp. */
+   airH = 0;
+@@ -237,6 +257,27 @@ export class Ship {
+     );
+     this.shieldMesh.visible = false;
+     this.group.add(this.shieldMesh);
++    // skimmer runt skeppet medan specialen verkar (färg per special)
++    this.spMesh = new THREE.Mesh(
++      new THREE.SphereGeometry(3.1, 24, 16),
++      new THREE.ShaderMaterial({
++        uniforms: { color: { value: new THREE.Color(0xffffff) }, opacity: { value: 0 }, time: { value: 0 } },
++        vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
++void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vP = position; gl_Position = projectionMatrix * mv; }`,
++        fragmentShader: `uniform vec3 color; uniform float opacity; uniform float time; varying vec3 vN; varying vec3 vV; varying vec3 vP;
++void main() {
++  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
++  float bands = 0.75 + 0.25 * sin(vP.z * 3.0 - time * 14.0);
++  gl_FragColor = vec4(color * (rim * 2.2 * bands + 0.05) * opacity, 1.0);
++}`,
++        transparent: true,
++        blending: THREE.AdditiveBlending,
++        depthWrite: false,
++      }),
++    );
++    this.spMesh.scale.set(1, 0.55, 1.5);
++    this.spMesh.visible = false;
++    this.group.add(this.spMesh);
+     this.setModel(def);
+   }
+ 
+@@ -291,6 +332,8 @@ export class Ship {
+ 
+   /** Byt skeppsmodell (även under körning). */
+   def: ShipDef = SHIPS[0];
++  /** färg på specialens skimmer (sätts av spelet) */
++  spColor = 0xffffff;
+   setModel(def: ShipDef): void {
+     this.def = def;
+     for (const c of [...this.body.children]) {
+@@ -349,6 +392,9 @@ export class Ship {
+     this.vxv = 0;
+     this.speed = 0;
+     this.energy = 1;
++    this.spCharge = 0;
++    this.spT = 0;
++    this.spAfter = 0;
+     this.boostK = 0;
+     this.padBoost = 0;
+     this.hitFlash = 0;
+@@ -453,6 +499,10 @@ export class Ship {
+   /** Träffad av ett vapen. Returnerar false om skölden tog smällen. */
+   hit(side: number): boolean {
+     if (this.koT > 0 || this.invuln > 0 || this.flight) return false;
++    if (this.spGuard) {
++      this.hitFlash = 0.8;
++      return false;
++    }
+     if (this.shieldT > 0) {
+       this.shieldT = 0;
+       this.hitFlash = 0.8;
+@@ -545,9 +595,9 @@ export class Ship {
+     this.padCd = Math.max(0, this.padCd - dt);
+     const braking = !!opts.brake && drive;
+     this.braking = braking;
+-    const wantBoost = drive && boostHeld && !braking && this.energy > 0.02 && this.spinT <= 0;
+-    if (wantBoost) this.energy = Math.max(0, this.energy - dt * 0.34 * this.traits.boostDrain);
+-    else this.energy = Math.min(1, this.energy + dt * (this.boosting ? 0 : 0.09 * this.traits.boostRegen));
++    const wantBoost = drive && ((boostHeld && !braking && this.energy > 0.02) || this.spForceBoost) && this.spinT <= 0;
++    if (wantBoost && !this.spInf && !this.spForceBoost) this.energy = Math.max(0, this.energy - dt * 0.34 * this.traits.boostDrain);
++    else if (!wantBoost) this.energy = Math.min(1, this.energy + dt * (this.boosting ? 0 : 0.09 * this.traits.boostRegen * this.spRegen));
+     if (braking) this.padBoost = 0;
+     this.boosting = wantBoost || this.padBoost > 0;
+     if (this.boosting && !this.wasBoosting) res.boostStarted = true;
+@@ -556,8 +606,8 @@ export class Ship {
+ 
+     // fart
+     this.slowT = Math.max(0, this.slowT - dt);
+-    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.62 : this.boosting ? BOOST_SPEED * this.speedK * this.traits.boostTop : BASE_SPEED * this.speedK * (opts.scale ?? 1) * (this.spinT > 0 ? 0.55 : 1) * (this.slowT > 0 ? 0.72 : 1));
+-    const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : this.speed < BASE_SPEED * 0.88 ? 95 : 48) * this.accelK : braking ? 170 : 40);
++    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.62 : (this.boosting ? BOOST_SPEED * this.speedK * this.traits.boostTop : BASE_SPEED * this.speedK * (opts.scale ?? 1) * (this.spinT > 0 ? 0.55 : 1) * (this.slowT > 0 ? 0.72 : 1)) * this.spTop);
++    const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : this.speed < BASE_SPEED * 0.88 ? 95 : 48) * this.accelK * this.spAcc : braking ? 170 : 40);
+     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), acc * dt);
+     if (!drive && !opts.cruise) this.speed = 0;
+     // lågan: broms → nästan släckt, gas/acceleration → full, boost → längst; träff/snurr → hackar
+@@ -573,7 +623,7 @@ export class Ship {
+     // is: sämre grepp, mer glid och tröghet (bromsen hjälper fortfarande, men mindre)
+     const ice = track.def?.theme === 'ice' && !this.inGap && !this.freeAir && !this.flight;
+     const grip = braking ? (ice ? 1.3 : 1.6) : 1; // broms ger mycket bättre grepp i kurvor
+-    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1);
++    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1) * this.spHand;
+     const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK * (ice ? 0.8 : 1));
+     // andra ordningens svar (fjäder + dämpning): mjukt, med lätt tröghet och överslag, som en bubbla i ett vattenpass
+     const W = ice ? 4.6 : 6.5, Z = ice ? 0.5 : 0.78;
+@@ -593,7 +643,7 @@ export class Ship {
+       this.scrape = side;
+       this.x = side * LIMIT;
+       const kickOut = this.kick * side;
+-      if (this.invuln <= 0 && this.shieldT <= 0 && kickOut > 4 + this.stats.shield * 0.95) {
++      if (this.invuln <= 0 && this.shieldT <= 0 && !this.spNoKO && kickOut > 4 + this.stats.shield * 0.95) {
+         this.kick = 0;
+         this.knockOut(side);
+         res.knockedOut = true;
+@@ -641,7 +691,7 @@ export class Ship {
+         if (!this.inGap) {
+           this.inGap = true;
+           this.freeAir = false;
+-          if (this.speed < GAP_MIN * this.traits.gapMin) {
++          if (this.speed < GAP_MIN * this.traits.gapMin && !this.spNoFall) {
+             this.fall(track.wrap(this.s) - (gap.s0 - 30), 0);
+             res.fell = true;
+             return res;
+@@ -669,7 +719,7 @@ export class Ship {
+           this.airH = 0.01;
+         }
+         if (this.freeAir) {
+-          this.vy -= FREE_G * this.traits.airGrav * dt;
++          this.vy -= FREE_G * this.traits.airGrav * this.spGrav * dt;
+           const rel = this.vy - gvy;
+           this.airH += rel * dt;
+           this.airSlope = rel / Math.max(60, this.speed);
+@@ -739,6 +789,18 @@ export class Ship {
+     this.group.quaternion.copy(this.q);
+     if (this.flight) this.placeFlight();
+     this.shieldMesh.visible = this.shieldT > 0 && (this.shieldT > 1.5 || Math.floor(this.t * 10) % 2 === 0);
++    {
++      const on = this.spT > 0 ? 1 : this.spAfter > 0 ? 0.35 : 0;
++      this.spMesh.visible = on > 0;
++      if (on > 0) {
++        const u = (this.spMesh.material as THREE.ShaderMaterial).uniforms;
++        u.color.value.setHex(this.spColor);
++        const fade = this.spT > 0 ? Math.min(1, this.spT / 0.4) : 1;
++        u.opacity.value = (0.85 + Math.sin(this.t * 9) * 0.15) * on * fade;
++        u.time.value = this.t;
++      }
++      this.spJamPulse = Math.max(0, this.spJamPulse - 0.03);
++    }
+     if (this.shieldMesh.visible) (this.shieldMesh.material as THREE.MeshBasicMaterial).opacity = 0.2 + Math.sin(this.t * 6) * 0.06;
+     // blink efter återkomst + ljusstråle
+     const blink = this.invuln > 0 ? Math.floor(this.t * 16) % 2 === 0 : true;
+diff --git a/src/game/specials.ts b/src/game/specials.ts
+new file mode 100644
+index 0000000..7c5d2d7
+--- /dev/null
++++ b/src/game/specials.ts
+@@ -0,0 +1,222 @@
++import type { Ship } from './ship';
++import type { ShipId } from './shipmodels';
++
++/**
++ * Skeppens egna specialer. Mätaren laddas av bra körning (fart, ligga i släpet, köra nära andra),
++ * tappar vid räckesskrap och träffar. Fylld mätare = en aktivering med kort verkan och en nackdel.
++ */
++export type SpecialId = 'jammer' | 'slip' | 'fortress' | 'ram' | 'dash' | 'glide' | 'overcharge' | 'afterburner';
++
++export const SHIP_SPECIAL: Record<ShipId, SpecialId> = {
++  vektor: 'jammer',
++  kestrel: 'slip',
++  bastion: 'fortress',
++  mammoth: 'ram',
++  shard: 'dash',
++  corvid: 'glide',
++  helix: 'overcharge',
++  ember: 'afterburner',
++};
++
++interface SpecDef {
++  /** verkan i sekunder (0 = ögonblicklig) */
++  dur: number;
++  /** nackdel efteråt i sekunder */
++  after: number;
++  /** laddningstakt (1 = ungefär ett varv) */
++  fill: number;
++  /** färg på skimret runt skeppet */
++  color: number;
++}
++
++export const SPECIALS: Record<SpecialId, SpecDef> = {
++  jammer: { dur: 6, after: 0, fill: 1, color: 0x7cf2ff },
++  slip: { dur: 8, after: 0, fill: 1, color: 0x9dff5a },
++  fortress: { dur: 6, after: 0, fill: 0.95, color: 0x4a8cff },
++  ram: { dur: 4, after: 0, fill: 1, color: 0xff7a1a },
++  dash: { dur: 0.6, after: 0, fill: 1.8, color: 0xff4fd8 },
++  glide: { dur: 8, after: 0, fill: 1.1, color: 0xb8f0ff },
++  overcharge: { dur: 4, after: 8, fill: 0.9, color: 0xffe14a },
++  afterburner: { dur: 3, after: 2, fill: 0.9, color: 0xff5a2a },
++};
++
++/** Grundladdning per sekund: ~45 s ren körning för en full mätare. */
++const BASE_FILL = 1 / 45;
++
++/** Nollställ alla modifierare (anropas varje bildruta innan specialen sätter sina). */
++function resetMods(s: Ship): void {
++  s.spTop = 1;
++  s.spAcc = 1;
++  s.spHand = 1;
++  s.spMass = 1;
++  s.spRegen = 1;
++  s.spGrav = 1;
++  s.spInf = false;
++  s.spForceBoost = false;
++  s.spNoKO = false;
++  s.spNoFall = false;
++  s.spJam = false;
++  s.spGuard = false;
++  s.spRam = false;
++}
++
++export interface SpecialCtx {
++  ships: Ship[];
++  /** avstånd längs banan b - a, inlindat till ±L/2 */
++  ds(a: Ship, b: Ship): number;
++  racing: boolean;
++}
++
++export function specialOf(s: Ship): SpecialId {
++  return SHIP_SPECIAL[s.def.id as ShipId] ?? 'jammer';
++}
++
++/** Ladda mätaren, räkna ner verkan/nackdel och sätt skeppets modifierare för den här bildrutan. */
++export function updateSpecial(s: Ship, dt: number, ctx: SpecialCtx): void {
++  const id = specialOf(s);
++  const D = SPECIALS[id];
++  resetMods(s);
++  s.spColor = D.color;
++  if (!ctx.racing) return;
++  // laddning (inte medan specialen verkar eller i nackdelsfasen)
++  if (s.spT <= 0 && s.spAfter <= 0 && s.spCharge < 1 && s.koT <= 0) {
++    let r = 0;
++    if (s.speed > 150 && !s.scrape) r += BASE_FILL;
++    for (const o of ctx.ships) {
++      if (o === s || o.koT > 0 || o.fork !== s.fork) continue;
++      const d = ctx.ds(s, o);
++      const dx = Math.abs(o.x - s.x);
++      if (d > 4 && d < 45 && dx < 5) r += BASE_FILL * 1.2; // i släpet
++      else if (Math.abs(d) < 12 && dx < 9) r += BASE_FILL * 0.6; // sida vid sida
++    }
++    if (s.scrape) r -= 0.12;
++    s.spCharge = Math.max(0, Math.min(1, s.spCharge + r * D.fill * dt));
++  }
++  if (s.spinT > 0 && !s.spHitSeen) {
++    s.spHitSeen = true;
++    s.spCharge = Math.max(0, s.spCharge - 0.2); // träffad: tappar laddning
++  } else if (s.spinT <= 0) s.spHitSeen = false;
++
++  if (s.spT > 0) {
++    s.spT = Math.max(0, s.spT - dt);
++    applyActive(s, id, ctx);
++    if (s.spT <= 0) {
++      s.spAfter = D.after;
++      if (id === 'overcharge') s.energy = 0;
++    }
++  } else if (s.spAfter > 0) {
++    s.spAfter = Math.max(0, s.spAfter - dt);
++    applyAfter(s, id);
++  }
++}
++
++function applyActive(s: Ship, id: SpecialId, ctx: SpecialCtx): void {
++  switch (id) {
++    case 'jammer':
++      // störsändare: missiler tappar låsningen, minor reagerar inte – men egna föremål går inte att använda
++      s.spJam = true;
++      s.spTop = 0.98;
++      break;
++    case 'slip': {
++      // släpström: extra fart och dragkraft bakom andra skepp
++      let behind = false;
++      for (const o of ctx.ships) {
++        if (o === s || o.koT > 0 || o.fork !== s.fork) continue;
++        const d = ctx.ds(s, o);
++        if (d > 3 && d < 70 && Math.abs(o.x - s.x) < 7) behind = true;
++      }
++      if (behind) {
++        s.spTop = 1.14;
++        s.spAcc = 1.7;
++      }
++      break;
++    }
++    case 'fortress':
++      // fästning: tål en träff i taget (ingen snurr), tung och kan inte prejas – men lite långsammare
++      s.spGuard = true;
++      s.spMass = 3;
++      s.spNoKO = true;
++      s.spTop = 0.95;
++      break;
++    case 'ram':
++      // murbräcka: knuffar undan allt den kör på, kan inte prejas – men segare acceleration och styrning
++      s.spMass = 5;
++      s.spRam = true;
++      s.spNoKO = true;
++      s.spAcc = 0.6;
++      s.spHand = 0.8;
++      break;
++    case 'dash':
++      // sidohopp: kort stund där föremål inte biter
++      s.spGuard = true;
++      break;
++    case 'glide':
++      // glidflykt: faller inte i hål, lätt i luften och bättre styrning där
++      s.spNoFall = true;
++      s.spGrav = 0.4;
++      s.spHand = 1.12;
++      break;
++    case 'overcharge':
++      // överladdning: obegränsad boost en kort stund
++      s.spInf = true;
++      s.energy = 1;
++      s.spTop = 1.04;
++      break;
++    case 'afterburner':
++      // efterbrännare: kraftigaste boosten, men svår att styra
++      s.spForceBoost = true;
++      s.spTop = 1.16;
++      s.spAcc = 1.5;
++      s.spHand = 0.65;
++      break;
++  }
++}
++
++function applyAfter(s: Ship, id: SpecialId): void {
++  if (id === 'overcharge') s.spRegen = 0.35; // tom mätare som fylls långsamt
++  if (id === 'afterburner') s.spTop = 0.82; // överhettad motor
++}
++
++/** Försök aktivera specialen. `steer` = styrriktning (för sidohoppet). Returnerar true om den tändes. */
++export function activateSpecial(s: Ship, steer: number): boolean {
++  if (s.spCharge < 1 || s.spT > 0 || s.spAfter > 0 || s.koT > 0 || s.flight) return false;
++  const id = specialOf(s);
++  s.spCharge = 0;
++  s.spT = SPECIALS[id].dur;
++  if (id === 'dash') {
++    const dir = Math.abs(steer) > 0.15 ? Math.sign(steer) : s.x > 0 ? -1 : 1;
++    s.kick += dir * 26;
++    s.speed *= 0.97;
++  }
++  if (id === 'jammer') s.spJamPulse = 1;
++  return true;
++}
++
++/** Datorns val: när är det läge att använda specialen? */
++export function aiWantsSpecial(s: Ship, ctx: SpecialCtx, threatened: boolean, dt: number): boolean {
++  if (s.spCharge < 1 || s.spT > 0 || s.spAfter > 0) return false;
++  const id = specialOf(s);
++  let ahead = false;
++  let near = false;
++  for (const o of ctx.ships) {
++    if (o === s || o.koT > 0 || o.fork !== s.fork) continue;
++    const d = ctx.ds(s, o);
++    const dx = Math.abs(o.x - s.x);
++    if (d > 3 && d < 60 && dx < 7) ahead = true;
++    if (Math.abs(d) < 10 && dx < 6) near = true;
++  }
++  switch (id) {
++    case 'jammer':
++      return threatened;
++    case 'fortress':
++      return threatened || near;
++    case 'dash':
++      return threatened || (ahead && Math.random() < dt * 0.5); // väjer eller kör om
++    case 'slip':
++      return ahead;
++    case 'ram':
++      return near || ahead;
++    default:
++      return Math.random() < dt * 0.25; // överladdning, efterbrännare, glid: inom några sekunder när den är laddad
++  }
++}
+diff --git a/src/gamepad.ts b/src/gamepad.ts
+index 2e35f97..0056e77 100644
+--- a/src/gamepad.ts
++++ b/src/gamepad.ts
+@@ -1,9 +1,9 @@
+ /** Handkontroll (Gamepad API): körning, menynavigering och TV-läge. */
+ 
+-type Btn = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'start' | 'lb' | 'rb';
++type Btn = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'y' | 'start' | 'lb' | 'rb';
+ 
+ const DEAD = 0.14;
+-const MAP: Record<number, Btn> = { 0: 'a', 1: 'b', 2: 'x', 3: 'x', 4: 'lb', 5: 'rb', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
++const MAP: Record<number, Btn> = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+ 
+ export class Pads {
+   /** En kontroll är ansluten och har använts nyligen. */
+diff --git a/src/input.ts b/src/input.ts
+index 8906095..281392b 100644
+--- a/src/input.ts
++++ b/src/input.ts
+@@ -29,6 +29,7 @@ export class Input {
+   private brakeBtn = false;
+   private keys = new Set<string>();
+   private itemReq = false;
++  private specialReq = false;
+   onPause: () => void = () => {};
+   readonly pads = new Pads();
+ 
+@@ -38,6 +39,7 @@ export class Input {
+       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyA', 'KeyD', 'KeyS', 'ArrowDown', 'ShiftLeft', 'KeyE', 'KeyF', 'ControlLeft'].includes(e.code)) e.preventDefault();
+       if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
+       if (!e.repeat && ['KeyE', 'KeyF', 'Enter', 'ControlLeft'].includes(e.code)) this.itemReq = true;
++      if (!e.repeat && ['KeyQ', 'KeyR'].includes(e.code)) this.specialReq = true;
+       this.keys.add(e.code);
+     });
+     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+@@ -48,12 +50,13 @@ export class Input {
+     this.pads.onPress = (b) => {
+       if (this.menuNav(b)) return;
+       if (b === 'x') this.itemReq = true;
++      if (b === 'y') this.specialReq = true;
+       if (b === 'start') this.onPause();
+     };
+   }
+ 
+   /** Meny öppen? Sätts av main: ger styrkorset till menynavigeringen. */
+-  menuNav: (b: 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'start' | 'lb' | 'rb') => boolean = () => false;
++  menuNav: (b: 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'y' | 'start' | 'lb' | 'rb') => boolean = () => false;
+ 
+   /** Måste anropas direkt i ett tryck-/klick-handler (iOS kräver användargest). */
+   async requestGyro(): Promise<GyroResult> {
+@@ -151,6 +154,20 @@ export class Input {
+     });
+   }
+ 
++  /** Specialknapp (en tryckning = en aktivering). */
++  bindSpecial(el: HTMLElement): void {
++    el.addEventListener('pointerdown', (e) => {
++      e.preventDefault();
++      this.specialReq = true;
++    });
++  }
++
++  special(): boolean {
++    const r = this.specialReq;
++    this.specialReq = false;
++    return r;
++  }
++
+   item(): boolean {
+     const r = this.itemReq;
+     this.itemReq = false;
+@@ -159,6 +176,7 @@ export class Input {
+ 
+   releaseAll(): void {
+     this.itemReq = false;
++    this.specialReq = false;
+     this.left = this.right = this.boostBtn = this.brakeBtn = false;
+     this.keys.clear();
+   }
+diff --git a/src/main.ts b/src/main.ts
+index 173a984..86ad0b9 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -22,6 +22,7 @@ import { AudioEngine } from './audio/audio';
+ import { Music } from './audio/music';
+ import { UI, Actions, SettingsState } from './ui/ui';
+ import { createStore, logPlay, setLeaderboardTrack } from './data/leaderboard';
++import { specialOf } from './game/specials';
+ import { fmtTime } from './data/format';
+ import { shareTime, copyLink } from './data/share';
+ import { wakeLock } from './wakelock';
+@@ -69,7 +70,7 @@ game.setQuality(quality);
+ game.setDifficulty(diff);
+ game.ship.setModel(shipDef(shipId));
+ game.bestLapMs = bestLapMs;
+-game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake(), item: () => input.item() };
++game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake(), item: () => input.item(), special: () => input.special() };
+ 
+ window.addEventListener('beforeinstallprompt', (e) => {
+   e.preventDefault();
+@@ -259,6 +260,7 @@ const actions: Actions = {
+ const ui = new UI(root, actions);
+ input.bindButtons(ui.leftBtn, ui.rightBtn, ui.boostBtn, ui.brakeBtn);
+ input.bindItem(ui.itemBtn);
++input.bindSpecial(ui.specialBtn);
+ // --- handkontroll + TV-läge ---
+ if (isTV) document.documentElement.classList.add('tv');
+ const padNav = new PadNav(root.querySelector<HTMLElement>('.screen-host')!);
+@@ -485,6 +487,12 @@ game.events = {
+     buzz([60, 30, 90]);
+     ui.banner(t(id === 'seeker' ? 'hitSeeker' : id === 'missile' ? 'hitMissile' : id === 'mine' ? 'hitMine' : 'hitPulse'), 'hot');
+   },
++  special: (id, player) => {
++    if (!player) return;
++    audio.boostSfx(false);
++    buzz([20, 30, 40]);
++    ui.banner(t(('sp_' + id) as 'sp_jammer').toUpperCase() + '!', 'gold');
++  },
+   itemScored: (id) => {
+     audio.hitSfx(id);
+     ui.banner(t(id === 'seeker' ? 'scoreSeeker' : id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
+@@ -616,6 +624,7 @@ game.onFrame = () => {
+   const best = Math.min(bestLapMs, ...game.lapTimes);
+   ui.minimap.update(game.track, s, game.rivals.map((r) => r.ship));
+   updateMissileWarn();
++  ui.setSpecial(t(('sp_' + specialOf(s)) as 'sp_jammer'), s.spCharge, s.spT > 0, s.spAfter > 0);
+   ui.updateHud({
+     lap: game.lapNumber,
+     laps: game.laps,
+diff --git a/src/strings.ts b/src/strings.ts
+index 7b565bc..9ebecfc 100644
+--- a/src/strings.ts
++++ b/src/strings.ts
+@@ -220,6 +220,23 @@ const sv = {
+   fellOff: 'Föll av banan!',
+   item: 'Item',
+   item_missile: 'Missil',
++  special: 'Special',
++  sp_jammer: 'Störsändare',
++  sp_slip: 'Släpström',
++  sp_fortress: 'Fästning',
++  sp_ram: 'Murbräcka',
++  sp_dash: 'Sidohopp',
++  sp_glide: 'Glidflykt',
++  sp_overcharge: 'Överladdning',
++  sp_afterburner: 'Efterbrännare',
++  spd_jammer: 'Missiler tappar låsningen och minor reagerar inte i 6 s. Du kan inte använda föremål under tiden.',
++  spd_slip: 'Extra fart och dragkraft bakom andra skepp i 8 s. Hjälper inte om du ligger först.',
++  spd_fortress: 'Tål träffar och kan inte prejas i 6 s. Lite långsammare under tiden.',
++  spd_ram: 'Knuffar undan allt du kör på i 4 s. Segare acceleration och styrning.',
++  spd_dash: 'Snabbt hopp i sidled åt det håll du styr. Laddas snabbt.',
++  spd_glide: 'Faller inte i hål, svävar längre och styr bättre i luften i 8 s.',
++  spd_overcharge: 'Obegränsad boost i 4 s. Efteråt är mätaren tom och fylls långsamt.',
++  spd_afterburner: 'Kraftigaste boosten i 3 s men svår att styra. Motorn överhettas efteråt.',
+   item_seeker: 'Jägare',
+   seekerWarn: 'Jägare låst på dig!',
+   hitSeeker: 'JÄGARTRÄFF!',
+@@ -465,6 +482,23 @@ const en: Dictionary = {
+   fellOff: 'Fell off the track!',
+   item: 'Item',
+   item_missile: 'Missile',
++  special: 'Special',
++  sp_jammer: 'Jammer',
++  sp_slip: 'Slipstream',
++  sp_fortress: 'Fortress',
++  sp_ram: 'Ram',
++  sp_dash: 'Side dash',
++  sp_glide: 'Glide',
++  sp_overcharge: 'Overcharge',
++  sp_afterburner: 'Afterburner',
++  spd_jammer: 'Missiles lose their lock and mines ignore you for 6 s. You cannot use items meanwhile.',
++  spd_slip: 'Extra speed and pull behind other ships for 8 s. No help when you lead.',
++  spd_fortress: 'Shrugs off hits and cannot be knocked out for 6 s. Slightly slower meanwhile.',
++  spd_ram: 'Shoves aside anything you hit for 4 s. Slower acceleration and steering.',
++  spd_dash: 'Quick sideways jump in the direction you steer. Charges fast.',
++  spd_glide: 'No falling into gaps, longer hang time and better air steering for 8 s.',
++  spd_overcharge: 'Unlimited boost for 4 s. Afterwards the meter is empty and refills slowly.',
++  spd_afterburner: 'Strongest boost for 3 s but hard to steer. The engine overheats afterwards.',
+   item_seeker: 'Hunter',
+   seekerWarn: 'Hunter locked on you!',
+   hitSeeker: 'HUNTER HIT!',
+diff --git a/src/style.css b/src/style.css
+index 992cda8..6edad7f 100644
+--- a/src/style.css
++++ b/src/style.css
+@@ -25,7 +25,7 @@ html, body {
+ }
+ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+ #ui { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+-#ui button, #ui input, #ui .screen, .inapp, .hud .boost-btn, .hud .item-btn, .hud .brake-btn, .hud .pad-btn { pointer-events: auto; }
++#ui button, #ui input, #ui .screen, .inapp, .hud .boost-btn, .hud .item-btn, .hud .special-btn, .hud .brake-btn, .hud .pad-btn { pointer-events: auto; }
+ .hidden { display: none !important; }
+ .muted { color: var(--muted); }
+ .center { text-align: center; }
+@@ -252,6 +252,8 @@ button:focus:not(:focus-visible) { outline: none; }
+   clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px)); box-shadow: inset 0 0 0 1px var(--edge); }
+ .ss-kicker { font: 700 0.75em var(--body); letter-spacing: 0.28em; text-transform: uppercase; color: var(--cyan); }
+ .ss-name { margin: 0; font: 900 2.2em var(--display); letter-spacing: 0.14em; text-transform: uppercase; background: linear-gradient(100deg, #fff, var(--cyan) 60%, var(--magenta)); -webkit-background-clip: text; background-clip: text; color: transparent; }
++.ss-special { margin: 0; font-size: 0.8em; line-height: 1.35; color: var(--muted); border-left: 2px solid #b6ff2a; padding-left: 0.6em; }
++.ss-special b { color: #b6ff2a; font: 700 1em var(--display); letter-spacing: 0.06em; text-transform: uppercase; display: block; }
+ .ss-role { margin: 0; color: var(--muted); font-size: 0.95em; line-height: 1.35; min-height: 2.7em; }
+ .ss-stats { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6em; width: 100%; }
+ .ss-stats li { display: grid; grid-template-columns: 8em 1fr 1.6em; gap: 0.7em; align-items: center; font: 700 0.8em var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+@@ -295,6 +297,15 @@ button:focus:not(:focus-visible) { outline: none; }
+ .missile-warn.seek::before { background: radial-gradient(60% 100% at calc(50% + var(--x, 0px)) 100%, rgba(170, 70, 255, 0.55), rgba(170, 70, 255, 0) 70%); }
+ .item-btn[data-item=pulse] i { clip-path: none; border-radius: 50%; background: transparent; border: 3px solid var(--lime); box-shadow: 0 0 0 4px rgba(182, 255, 42, 0.35); opacity: 1; }
+ .item-btn.down { filter: brightness(1.5); }
++.special-btn { position: absolute; right: calc(var(--pad) + var(--sar) + var(--bs) * 0.8 + 12px); bottom: calc(var(--pad) + var(--sab) + var(--bs) + 14px); width: calc(var(--bs) * 0.68); height: calc(var(--bs) * 0.68); border: 0; border-radius: 50%; padding: 0; color: var(--text); pointer-events: auto; touch-action: none;
++  background: radial-gradient(closest-side, rgba(10, 12, 34, 0.92) 80%, transparent 82%), conic-gradient(#b6ff2a calc(var(--p) * 1%), rgba(182, 255, 42, 0.14) 0); display: grid; place-items: center; font: 800 0.55em var(--display); letter-spacing: 0.04em; text-transform: uppercase; text-align: center; line-height: 1.1; opacity: 0.6; transition: opacity 0.15s, box-shadow 0.15s, filter 0.15s; }
++.special-btn span { max-width: 84%; overflow-wrap: normal; word-break: normal; hyphens: auto; font-size: 0.92em; }
++.special-btn.long span { font-size: 0.74em; letter-spacing: 0; }
++.special-btn.ready { opacity: 1; box-shadow: 0 0 26px rgba(182, 255, 42, 0.7); animation: spReady 0.9s ease-in-out infinite; }
++.special-btn.on { opacity: 1; filter: brightness(1.5); box-shadow: 0 0 40px rgba(182, 255, 42, 0.95); }
++.special-btn.after { opacity: 0.35; filter: grayscale(1); }
++@keyframes spReady { 50% { box-shadow: 0 0 44px rgba(182, 255, 42, 0.95); } }
++html.padmode .hud .special-btn { pointer-events: none; }
+ @keyframes itemPulse { 50% { box-shadow: 0 0 40px rgba(255, 43, 214, 0.9), inset 0 0 0 2px var(--magenta); } }
+ @media (prefers-reduced-motion: reduce) { .item-btn:not(:disabled) { animation: none; } }
+ 
+diff --git a/src/ui/ui.ts b/src/ui/ui.ts
+index ef43fc1..7eba467 100644
+--- a/src/ui/ui.ts
++++ b/src/ui/ui.ts
+@@ -7,6 +7,7 @@ import type { ItemId } from '../game/items';
+ import { fmtTime } from '../data/format';
+ import type { ScoreEntry } from '../data/leaderboard';
+ import { Minimap } from './minimap';
++import { SHIP_SPECIAL } from '../game/specials';
+ 
+ /** Skeppets namn för topplistan (tomt för gamla tider utan skepp). */
+ const shipLabel = (id?: string | null): string => {
+@@ -155,6 +156,9 @@ export class UI {
+   readonly boostBtn: HTMLButtonElement;
+   readonly brakeBtn: HTMLButtonElement;
+   readonly itemBtn: HTMLButtonElement;
++  get specialBtn(): HTMLElement {
++    return this.fields.special;
++  }
+   readonly leftBtn: HTMLButtonElement;
+   readonly rightBtn: HTMLButtonElement;
+   private hud = el('div', 'hud hidden');
+@@ -194,6 +198,7 @@ export class UI {
+       <div class="missile-warn" data-f="mwarn"><div class="mw-tag"><svg viewBox="0 0 24 24"><path d="M12 2 23 21H1zM11 9v6h2V9zm0 8v2h2v-2z" fill-rule="evenodd"/></svg><span>${t('missileWarn')}</span></div></div>
+       <button class="brake-btn" data-f="brake"><span>${t('brake')}</span></button>
+       <button class="item-btn" data-f="item" disabled><i data-f="itemIco"></i><span data-f="itemName">${t('item')}</span></button>
++      <button class="special-btn" data-f="special" style="--p:0"><span data-f="spName">${t('special')}</span></button>
+       <button class="boost-btn" data-f="boost" style="--p:100"><span>${t('boost')}</span></button>`;
+     this.hud.append(this.minimap.canvas);
+     this.fields = {};
+@@ -230,6 +235,28 @@ export class UI {
      }
-     if (isTV && !this.showcase && this.state !== 'menu') {
-       // TV: rivaler långt bort ritas inte alls, och deras underljus bara på nära håll
+   }
+   readonly minimap = new Minimap();
++  /** Specialknappen: namn, laddning 0–1, aktiv/nackdel. */
++  setSpecial(name: string, charge: number, active: boolean, after: boolean): void {
++    const el = this.fields.special;
++    if (this.cache.spName !== name) {
++      this.cache.spName = name;
++      this.fields.spName.textContent = name;
++      el.classList.toggle('long', name.length > 9);
++    }
++    const p = String(Math.round(charge * 100));
++    if (this.cache.spP !== p) {
++      this.cache.spP = p;
++      el.style.setProperty('--p', p);
++    }
++    const st = active ? 'on' : after ? 'after' : charge >= 1 ? 'ready' : '';
++    if (this.cache.spSt !== st) {
++      this.cache.spSt = st;
++      el.classList.toggle('ready', st === 'ready');
++      el.classList.toggle('on', st === 'on');
++      el.classList.toggle('after', st === 'after');
++    }
++  }
++
+   /** Missilvarning: `eta` sekunder kvar (null = ingen), `side` -1..1 var den kommer ifrån. */
+   setMissileWarn(eta: number | null, side = 0, seek = false): void {
+     const el = this.fields.mwarn;
+@@ -653,6 +680,7 @@ export class UI {
+          <h2 class="ss-name">${t(def.nameKey)}</h2>
+          <p class="ss-role">${t(def.roleKey)}</p>
+          <ul class="ss-stats">${bars}</ul>
++         <p class="ss-special"><b>${t('special')}: ${t(('sp_' + SHIP_SPECIAL[def.id]) as StringKey)}</b> ${t(('spd_' + SHIP_SPECIAL[def.id]) as StringKey)}</p>
+          <ul class="ss-traits"><li class="pro">${t(('pro' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li><li class="con">${t(('con' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li></ul>
+          <div class="ss-nav">
+            <button class="btn icon" data-act="prev" aria-label="${t('prev')}"><svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7-1.6 1.8L4 12l9.4-8.8z"/></svg></button>
