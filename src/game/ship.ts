@@ -310,7 +310,8 @@ export class Ship {
     this.accelK = 0.8 + (st.accel - 1) * 0.044;
     this.handlingK = 0.88 + (st.handling - 1) * 0.0267;
     this.gripK = 0.9 + (st.handling - 1) * 0.0222;
-    this.mass = 0.7 + st.shield * 0.1;
+    // tyngd växer kvadratiskt med skölden: tunga skepp (9) väger ~3,5× lätta (3)
+    this.mass = 0.6 + st.shield * st.shield * 0.03;
     (this.beam.material as THREE.MeshBasicMaterial).color.setHex(def.glow);
     const model = buildShipModel(def);
     this.body.add(model.group);
@@ -592,7 +593,7 @@ export class Ship {
       this.scrape = side;
       this.x = side * LIMIT;
       const kickOut = this.kick * side;
-      if (this.invuln <= 0 && this.shieldT <= 0 && kickOut > 5 + this.stats.shield * 0.5) {
+      if (this.invuln <= 0 && this.shieldT <= 0 && kickOut > 4 + this.stats.shield * 0.95) {
         this.kick = 0;
         this.knockOut(side);
         res.knockedOut = true;

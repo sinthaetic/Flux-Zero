@@ -899,8 +899,10 @@ export class Game {
         if (Math.abs(dx) > W) continue;
         const side = dx === 0 ? (i % 2 ? 1 : -1) : Math.sign(dx);
         const push = (W - Math.abs(dx)) * 0.5;
-        a.x += side * push;
-        b.x -= side * push;
+        // överlappet delas efter vikt: det tunga skeppet flyttas minst
+        const wa = b.mass / (a.mass + b.mass);
+        a.x += side * push * 2 * wa;
+        b.x -= side * push * 2 * (1 - wa);
         if (a.contactCd > 0 || b.contactCd > 0) continue;
         a.contactCd = b.contactCd = 0.4;
         const rear = ds >= 0 ? b : a;
@@ -909,10 +911,12 @@ export class Game {
         const lat = Math.abs(a.vx - b.vx);
         const I = 8 + ram * 0.1 + lat * 0.35 + (a.boosting ? 3 : 0) + (b.boosting ? 3 : 0);
         const tot = a.mass + b.mass;
-        a.bump(side * I * ((2 * b.mass) / tot), 1);
-        b.bump(-side * I * ((2 * a.mass) / tot), 1);
-        rear.speed *= 0.93;
-        front.speed += 4;
+        const share = (m: number) => Math.min(1.45, Math.max(0.4, (2 * m) / tot));
+        a.bump(side * I * share(b.mass), 1);
+        b.bump(-side * I * share(a.mass), 1);
+        // fartutbyte efter vikt: ett tungt skepp som kör in i ett lätt tappar lite, det lätta får en rejäl knuff framåt
+        rear.speed *= 1 - 0.07 * ((2 * front.mass) / tot);
+        front.speed += 4 * ((2 * rear.mass) / tot);
         if (a === this.ship || b === this.ship) {
           this.cam.addShake(0.7);
           this.events.bump?.();
