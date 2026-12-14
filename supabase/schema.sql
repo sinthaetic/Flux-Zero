@@ -19,7 +19,12 @@ create policy "read scores" on public.scores for select to anon, authenticated u
 revoke all on public.scores from anon, authenticated;
 grant select (track, name, ms, ts) on public.scores to anon, authenticated;
 
-create or replace function public.submit_score(p_track text, p_name text, p_ms integer, p_device uuid)
+-- skeppet tiden kördes med (null på gamla tider)
+alter table public.scores add column if not exists ship text check (ship ~ '^[a-z]{1,12}$');
+grant select (ship) on public.scores to anon, authenticated;
+
+drop function if exists public.submit_score(text, text, integer, uuid);
+create or replace function public.submit_score(p_track text, p_name text, p_ms integer, p_device uuid, p_ship text default null)
 returns void
 language plpgsql
 security definer
@@ -42,19 +47,22 @@ begin
   if min_ms is null then raise exception 'unknown track'; end if;
   if p_name !~ '^[A-Z0-9]{3}$' then raise exception 'bad name'; end if;
   if p_ms < min_ms or p_ms > 600000 then raise exception 'implausible time'; end if;
+  if p_ship is not null and p_ship !~ '^[a-z]{1,12}$' then raise exception 'bad ship'; end if;
 
-  insert into public.scores (track, device, name, ms, ts)
-  values (p_track, p_device, p_name, p_ms, (extract(epoch from now()) * 1000)::bigint)
+  insert into public.scores (track, device, name, ms, ts, ship)
+  values (p_track, p_device, p_name, p_ms, (extract(epoch from now()) * 1000)::bigint, p_ship)
   on conflict (track, device) do update
     set name = excluded.name,
         ms   = least(public.scores.ms, excluded.ms),
-        ts   = case when excluded.ms < public.scores.ms then excluded.ts else public.scores.ts end
-    where excluded.ms < public.scores.ms or excluded.name <> public.scores.name;
+        ts   = case when excluded.ms < public.scores.ms then excluded.ts else public.scores.ts end,
+        ship = case when excluded.ms < public.scores.ms then excluded.ship else coalesce(public.scores.ship, excluded.ship) end
+    where excluded.ms < public.scores.ms or excluded.name <> public.scores.name
+       or (public.scores.ship is null and excluded.ship is not null and excluded.ms = public.scores.ms);
 end;
 $$;
 
-revoke all on function public.submit_score(text, text, integer, uuid) from public;
-grant execute on function public.submit_score(text, text, integer, uuid) to anon, authenticated;
+revoke all on function public.submit_score(text, text, integer, uuid, text) from public;
+grant execute on function public.submit_score(text, text, integer, uuid, text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Dagens utmaning: en bästa tid per enhet och dag (UTC).

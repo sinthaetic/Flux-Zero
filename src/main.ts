@@ -56,7 +56,7 @@ let diff = load<Difficulty>('diff', 'normal');
 let shipId = load<ShipId>('ship', 'vektor');
 const shipDef = (id: string) => SHIPS.find((s) => s.id === id) ?? SHIPS[0];
 let started = false; // Starta har tryckts minst en gång (ljud/sensorer upplåsta)
-let lastResult: { bestMs: number } | null = null;
+let lastResult: { bestMs: number; ship: string } | null = null;
 let installEvt: (Event & { prompt: () => Promise<void> }) | null = null;
 let returnTo: 'menu' | 'pause' | 'guide' = 'menu';
 let lastScoreTs = 0;
@@ -195,7 +195,7 @@ const actions: Actions = {
     }
     if (!lastResult) return;
     lastScoreTs = Date.now();
-    void store.submit({ name, ms: lastResult.bestMs, ts: lastScoreTs });
+    void store.submit({ name, ms: lastResult.bestMs, ts: lastScoreTs, ship: lastResult.ship });
     save('initials', name);
   },
   setting: (key, v) => {
@@ -558,7 +558,7 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
     save(bestKey(), best);
   }
   const qualifies = await store.qualifies(best);
-  lastResult = { bestMs: best };
+  lastResult = { bestMs: best, ship: activeShip() };
   input.releaseAll();
   audio.finishSfx();
   buzz([30, 60, 30, 60, 90]);

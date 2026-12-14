@@ -4,6 +4,7 @@ export interface ScoreEntry {
   name: string; // 3 bokstäver
   ms: number; // bästa varvtid
   ts: number;
+  ship?: string | null; // skeppet tiden kördes med (saknas på gamla tider)
 }
 
 /** Gränssnitt som både lokal lagring och Supabase implementerar. Byt i createStore(). */
@@ -80,7 +81,9 @@ export class SupabaseStore implements LeaderboardStore {
     }
   }
   async top(n = MAX): Promise<ScoreEntry[]> {
-    const r = await this.call(`/rest/v1/scores?select=name,ms,ts&track=eq.${currentTrack}&order=ms.asc&limit=${n}`);
+    const q = (cols: string) => this.call(`/rest/v1/scores?select=${cols}&track=eq.${currentTrack}&order=ms.asc&limit=${n}`);
+    let r = await q('name,ms,ts,ship');
+    if (!r.ok) r = await q('name,ms,ts'); // servern saknar skeppskolumnen (gammalt schema)
     if (!r.ok) throw new Error('leaderboard fetch failed');
     return (await r.json()) as ScoreEntry[];
   }
@@ -91,7 +94,7 @@ export class SupabaseStore implements LeaderboardStore {
   async submit(e: ScoreEntry, track = currentTrack): Promise<void> {
     const r = await this.call('/rest/v1/rpc/submit_score', {
       method: 'POST',
-      body: JSON.stringify({ p_track: track, p_name: asciiName(e.name), p_ms: Math.round(e.ms), p_device: deviceId() }),
+      body: JSON.stringify({ p_track: track, p_name: asciiName(e.name), p_ms: Math.round(e.ms), p_device: deviceId(), ...(e.ship ? { p_ship: e.ship } : {}) }),
     });
     if (!r.ok) throw new Error('leaderboard submit failed');
   }

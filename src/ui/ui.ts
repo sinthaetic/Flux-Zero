@@ -7,6 +7,12 @@ import type { ItemId } from '../game/items';
 import { fmtTime } from '../data/format';
 import type { ScoreEntry } from '../data/leaderboard';
 import { Minimap } from './minimap';
+
+/** Skeppets namn för topplistan (tomt för gamla tider utan skepp). */
+const shipLabel = (id?: string | null): string => {
+  const d = id ? SHIPS.find((x) => x.id === id) : undefined;
+  return d ? t(d.nameKey) : '';
+};
 import { isAndroid, isIOS } from '../env';
 
 export interface Actions {
@@ -450,7 +456,7 @@ export class UI {
 
   showLeaderboard(entries: ScoreEntry[], highlightTs?: number, trackName?: string, source?: 'global' | 'local', kind: 'track' | 'daily' = 'track'): void {
     const row = (e: ScoreEntry | undefined, i: number) =>
-      `<li class="${e && e.ts === highlightTs ? 'me' : ''}"><i>${i + 1}</i><b>${e ? esc(e.name) : '–––'}</b><span>${e ? fmtTime(e.ms) : t('noTime')}</span>${e && e.ts === highlightTs ? `<em>${t('lbYou')}</em>` : ''}</li>`;
+      `<li class="${e && e.ts === highlightTs ? 'me' : ''}"><i>${i + 1}</i><b>${e ? esc(e.name) : '–––'}</b><small class="lb-ship">${e ? esc(shipLabel(e.ship)) : ''}</small><span>${e ? fmtTime(e.ms) : t('noTime')}</span>${e && e.ts === highlightTs ? `<em>${t('lbYou')}</em>` : ''}</li>`;
     const list = Array.from({ length: 10 }, (_, i) => row(entries[i], i));
     const s = this.open(
       'leaderboard',

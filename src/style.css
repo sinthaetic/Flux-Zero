@@ -148,10 +148,11 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 
 .lb-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.6em; }
 .lb-cols ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3em; align-content: start; }
-.lb-cols li { display: grid; grid-template-columns: 1.6em 3.2em 1fr auto; align-items: baseline; gap: 0.4em; padding: 0.35em 0.6em; background: rgba(25, 230, 255, 0.06); border-radius: 6px; }
+.lb-cols li { display: grid; grid-template-columns: 1.6em 3.2em 1fr auto auto; align-items: baseline; gap: 0.4em; padding: 0.35em 0.6em; background: rgba(25, 230, 255, 0.06); border-radius: 6px; }
 .lb-cols li i { font: normal 700 0.9em var(--display); color: var(--muted); }
 .lb-cols li b { font: 700 1em var(--display); letter-spacing: 0.1em; }
 .lb-cols li span { font: 600 0.95em var(--display); font-variant-numeric: tabular-nums; text-align: right; color: var(--cyan); }
+.lb-cols li .lb-ship { font: 600 0.62em var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lb-cols li em { font-style: normal; font-size: 0.7em; color: var(--lime); text-transform: uppercase; }
 .lb-cols li.me { background: rgba(182, 255, 42, 0.16); box-shadow: inset 0 0 0 1.5px var(--lime); }
 .lb-cols li:nth-child(-n+3) i { color: var(--orange); }
