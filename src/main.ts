@@ -627,7 +627,7 @@ document.addEventListener(
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => navigator.serviceWorker.register(`${BASE_URL}sw.js`).catch(() => undefined));
+  window.addEventListener('load', () => navigator.serviceWorker.register(`${BASE_URL}sw.js?v=2`).catch(() => undefined));
 }
 
 // ---------- Start ----------
