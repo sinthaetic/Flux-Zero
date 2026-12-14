@@ -104,7 +104,7 @@ void main() {
   vec3 blm = texture2D(tBloom, uv).rgb;
   col += blm * strength;
   // linssmuts: syns bara där starkt ljus (bloom) träffar linsen – fläckar och fingeravtryck i motljus
-  col += max(blm - 0.25, 0.0) * texture2D(tDirt, vUv).rgb * dirtK * strength;
+  col += max(blm - 0.6, 0.0) * texture2D(tDirt, vUv).rgb * dirtK * strength;
   // linshalo (Kaiten Tokyo): bara de allra starkaste ljuspunkterna ger strimmor/ring – resten av neonet påverkar inte,
   // så effekten dyker upp ibland (när en stark lampa hamnar i bild) i stället för att ligga som dis över allt
   if (halo > 0.001) {
@@ -278,7 +278,7 @@ export class Post {
   /** Linshalo (0–1). */
   halo = 0;
   /** Linssmuts i motljus (0 = av). */
-  dirt = 0.9;
+  dirt = 0.6;
   /** Linssmutsen tänds bara ibland: en kort glimt med 8–22 s mellanrum, inte hela tiden. */
   private flareT = -1;
   private flareWait = 6 + Math.random() * 10;
@@ -293,14 +293,15 @@ export class Post {
       return 0;
     }
     this.flareT += dt;
-    const D = 1.5;
+    // kort glimt (användaren: den gamla på 1,5 s kändes långdragen)
+    const D = 0.6;
     if (this.flareT >= D) {
       this.flareT = -1;
       this.flareWait = 8 + Math.random() * 14;
       return 0;
     }
     const t = this.flareT;
-    return Math.min(1, t / 0.25) * (1 - Math.max(0, (t - 0.35) / (D - 0.35)) ** 1.5);
+    return Math.min(1, t / 0.1) * (1 - Math.max(0, (t - 0.15) / (D - 0.15)) ** 1.5);
   }
 
   setThreshold(v: number): void {
@@ -352,7 +353,7 @@ export class Post {
       mblur: { value: 0 },
       gLift: { value: new THREE.Vector3() },
       tDirt: { value: dirtTexture() },
-      dirtK: { value: 0.9 },
+      dirtK: { value: 0.6 },
       gGain: { value: new THREE.Vector3(1, 1, 1) },
       gSat: { value: 1 },
       gCon: { value: 1 },
