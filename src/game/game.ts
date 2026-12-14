@@ -317,7 +317,7 @@ export class Game {
     if (PREVIEW) {
       const RC: Record<string, [number, number, number]> = {
         day: [0x19e6ff, 0xff2bd6, 0x2c2f38], dusk: [0xff3a6a, 0xffb020, 0x2a2328], water: [0x2affd0, 0xff2bd6, 0x10262c],
-        ice: [0x19e6ff, 0xff5ae0, 0x5d6e82], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
+        ice: [0x19e6ff, 0xff5ae0, 0x2c3848], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
       };
       const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
       this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length);
@@ -330,7 +330,7 @@ export class Game {
     }
     if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
       this.pvFacade ??= facadeMaterial();
-      this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
+      this.pvFacade.color.setHex(th === 'ice' ? 0x3a4860 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
       this.pvFacade.roughness = th === 'ice' ? 0.22 : 0.34;
       facadeSnow.value = th === 'ice' ? 1 : 0;
       this.pvFacade.envMap = this.env ?? null;

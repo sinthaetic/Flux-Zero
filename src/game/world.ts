@@ -26,7 +26,7 @@ export const THEMES: Record<Theme, ThemeCfg> = {
   mecha: { fog: 0x14100e, near: 70, far: 1050, hemiSky: 0xb0c4d8, hemiGround: 0x3a1a10, hemiI: 1.5, sun: 0xffa060, sunI: 1.5, sunPos: [-0.5, 0.55, 0.45] },
   cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
   water: { fog: 0x04243a, near: 50, far: 900, hemiSky: 0x4ad0ff, hemiGround: 0x0a2a40, hemiI: 1.7, sun: 0x7affe8, sunI: 1.4, sunPos: [-0.3, 0.9, 0.3] },
-  ice: { fog: 0x142a4a, near: 90, far: 1400, hemiSky: 0xbfe0ff, hemiGround: 0x40608a, hemiI: 1.9, sun: 0xcfe8ff, sunI: 1.6, sunPos: [-0.4, 0.5, 0.5] },
+  ice: { fog: 0x0e2040, near: 90, far: 1400, hemiSky: 0xa8d0f8, hemiGround: 0x2a4468, hemiI: 1.35, sun: 0xcfe8ff, sunI: 1.15, sunPos: [-0.4, 0.5, 0.5] },
   dusk: { fog: 0x9a4458, near: 140, far: 1800, hemiSky: 0xffb48a, hemiGround: 0x502040, hemiI: 1.6, sun: 0xffa050, sunI: 1.7, sunPos: [-0.6, 0.28, 0.4] },
   day: { fog: 0xbcdcf4, near: 160, far: 2100, hemiSky: 0xd8ecff, hemiGround: 0x9a7a55, hemiI: 1.9, sun: 0xfff0d0, sunI: 2.1, sunPos: [-0.5, 0.7, 0.45] },
 };

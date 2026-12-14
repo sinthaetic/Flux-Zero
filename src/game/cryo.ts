@@ -41,7 +41,7 @@ vec2 crP;
   float edge = smoothstep(6.0, 12.5, ax + n * 3.0);
   float drift = smoothstep(0.62, 0.8, crN(crP * vec2(0.18, 0.05)) + n * 0.2);
   crFrost = clamp(edge * (0.55 + 0.45 * n) + drift * 0.35 * n, 0.0, 1.0);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.86, 1.0) * (0.75 + 0.25 * n), crFrost * 0.8);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.68, 0.85) * (0.75 + 0.25 * n), crFrost * 0.55);
   roughnessFactor = mix(roughnessFactor, 0.55, crFrost);
 }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -189,7 +189,7 @@ vec2 iP = vIceW.xz / 38.0;
 float iCr = iCrack(iP + iN(iP * 3.0) * 0.25);
 float iCr2 = iCrack(iP * 3.1 + 7.0);
 float iSnow = smoothstep(0.55, 0.75, iN(vIceW.xz * 0.006) + iN(vIceW.xz * 0.03) * 0.25);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.75, 0.92), iSnow * 0.85);`)
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.44, 0.58), iSnow * 0.8);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.8, iSnow);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>

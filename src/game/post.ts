@@ -247,7 +247,7 @@ const LOOKS: Record<string, Look> = {
   // The Deep: djupt grönblått
   water: { lift: [0.0, 0.02, 0.03], gain: [0.9, 1.02, 1.06], sat: 1.02, con: 1.04 },
   // Cryo Circuit: isigt, lite avmättat
-  ice: { lift: [0.01, 0.016, 0.03], gain: [0.97, 1.0, 1.06], sat: 0.93, con: 1.05 },
+  ice: { lift: [0.0, 0.008, 0.02], gain: [0.88, 0.92, 0.98], sat: 0.95, con: 1.08 },
   // Titan Works: industriellt, varmt stål och hårdare kontrast
   mecha: { lift: [0.012, 0.008, 0.0], gain: [1.05, 1.0, 0.94], sat: 0.95, con: 1.1 },
   // Kaiten Tokyo: magenta och cyan, mättat
