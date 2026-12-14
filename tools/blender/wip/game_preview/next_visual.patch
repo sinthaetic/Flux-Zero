@@ -1,1662 +1,348 @@
-diff --git a/src/game/citylife.ts b/src/game/citylife.ts
-index 242353b..cc79dd5 100644
---- a/src/game/citylife.ts
-+++ b/src/game/citylife.ts
-@@ -368,7 +368,8 @@ export class CityLife {
-       { y: ty - 170, c: hz[1], o: theme === 'cyber' || theme === 'mecha' ? 0.14 : theme === 'ice' ? 0.12 : theme === 'tokyo' ? 0.08 : 0.22 },
-       { y: ty - 230, c: hz[2], o: theme === 'tokyo' ? 0.07 : 0.18 },
-     ];
--    for (const L of layers) {
-+    // The Deep: inga dislager (de syns som ringar under ytan; djupet har egen dimma)
-+    for (const L of theme === 'water' ? [] : layers) {
-       const t = ht.clone();
-       t.repeat.set(6, 6);
-       t.needsUpdate = true;
-diff --git a/src/game/cryo.ts b/src/game/cryo.ts
-new file mode 100644
-index 0000000..f1bba73
---- /dev/null
-+++ b/src/game/cryo.ts
-@@ -0,0 +1,342 @@
-+import * as THREE from 'three';
-+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-+import type { Track } from './track';
-+import { emberTime } from './preview';
-+
-+/**
-+ * Cryo Circuit: frusen megastad i en glaciär. Norrsken på himlen, iskristaller och glaciärväggar
-+ * längs banan, en frusen sjö med lysande sprickor under staden, frost på vägen och stilla snöfall.
-+ */
-+
-+const rng = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-+
-+/** Frost längs vägkanterna och små glittrande iskorn (kedjas efter förhandsvägens shader). */
-+export function addFrost(m: THREE.MeshStandardMaterial): void {
-+  if (m.userData.crFrost) return;
-+  m.userData.crFrost = true;
-+  const prev = m.onBeforeCompile;
-+  const prevKey = m.customProgramCacheKey.bind(m);
-+  m.onBeforeCompile = (sh, r) => {
-+    prev.call(m, sh, r);
-+    sh.uniforms.crT = emberTime;
-+    sh.vertexShader = sh.vertexShader
-+      .replace('#include <common>', '#include <common>\nvarying vec2 vCrUv;')
-+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCrUv = uv;');
-+    sh.fragmentShader = sh.fragmentShader
-+      .replace('#include <common>', `#include <common>
-+varying vec2 vCrUv;
-+uniform float crT;
-+float crH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+float crN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+  return mix(mix(crH(i), crH(i + vec2(1, 0)), f.x), mix(crH(i + vec2(0, 1)), crH(i + vec2(1, 1)), f.x), f.y); }`)
-+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-+float crFrost;
-+vec2 crP;
-+{
-+  // meter över vägen: x från mitten, y längs banan
-+  crP = vec2((vCrUv.x - 0.5) * 26.0, vCrUv.y * 26.0);
-+  float ax = abs(crP.x);
-+  float n = crN(crP * 0.7) * 0.6 + crN(crP * 2.3) * 0.3 + crN(crP * 7.0) * 0.1;
-+  // frost kryper in från kanterna, i fläckar; spåren mitt i filerna hålls rena
-+  float edge = smoothstep(6.0, 12.5, ax + n * 3.0);
-+  float drift = smoothstep(0.62, 0.8, crN(crP * vec2(0.18, 0.05)) + n * 0.2);
-+  crFrost = clamp(edge * (0.55 + 0.45 * n) + drift * 0.35 * n, 0.0, 1.0);
-+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.68, 0.85) * (0.75 + 0.25 * n), crFrost * 0.55);
-+  roughnessFactor = mix(roughnessFactor, 0.55, crFrost);
-+}`)
-+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-+{
-+  // glitter: små iskorn som blixtrar till när man kör förbi
-+  vec2 g = floor(crP * 5.0);
-+  float h = crH(g);
-+  float tw = pow(max(0.0, sin(crT * 3.0 + h * 60.0 + crP.y * 0.4)), 30.0);
-+  float sz = smoothstep(0.32, 0.0, length(fract(crP * 5.0) - 0.5));
-+  float aa = 1.0 - smoothstep(0.05, 0.3, fwidth(crP.y));
-+  totalEmissiveRadiance += vec3(0.75, 0.92, 1.0) * step(0.93, h) * tw * sz * crFrost * aa * 3.0;
-+}`);
-+  };
-+  m.customProgramCacheKey = () => prevKey() + '_crfrost';
-+  m.needsUpdate = true;
-+}
-+
-+export class Cryo {
-+  readonly group = new THREE.Group();
-+  private sky = new THREE.Group();
-+  private ice: THREE.Mesh;
-+  private snowMat: THREE.ShaderMaterial;
-+  private mats: THREE.Material[] = [];
-+  private geos: THREE.BufferGeometry[] = [];
-+
-+  constructor(
-+    readonly track: Track,
-+    quality: 'high' | 'low',
-+    env: THREE.Texture | null,
-+  ) {
-+    const tracks = [track, ...track.forks.map((f) => f.track)];
-+    let minY = Infinity;
-+    for (const t of tracks) for (let i = 0; i < t.n; i++) minY = Math.min(minY, t.pos[i * 3 + 1]);
-+    const iceY = minY - 45;
-+    const hi = quality === 'high';
-+    this.buildAurora();
-+    this.group.add(this.sky);
-+    this.ice = this.buildIce(iceY, env);
-+    this.group.add(this.ice);
-+    this.buildCrystals(tracks, iceY, env, hi ? 650 : 320);
-+    this.snowMat = this.buildSnow(hi ? 1600 : 800);
-+  }
-+
-+  private keep(m: THREE.Material, g?: THREE.BufferGeometry): void {
-+    this.mats.push(m);
-+    if (g) this.geos.push(g);
-+  }
-+
-+  /** Norrsken: några långa, veckade ljusridåer högt upp som böljar långsamt. */
-+  private buildAurora(): void {
-+    const mat = new THREE.ShaderMaterial({
-+      uniforms: { t: emberTime },
-+      vertexShader: /* glsl */ `
-+        uniform float t;
-+        varying vec2 vUv; varying float vSeed;
-+        void main() {
-+          vUv = uv;
-+          vSeed = fract(modelMatrix[3][0] * 0.001 + modelMatrix[3][2] * 0.0013);
-+          vec3 p = position;
-+          float u = uv.x;
-+          // veck som vandrar längs ridån
-+          p.z += sin(u * 18.0 + t * 0.25 + vSeed * 6.0) * 90.0 + sin(u * 41.0 - t * 0.4) * 35.0;
-+          p.y += sin(u * 9.0 + t * 0.15) * 60.0;
-+          gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0);
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float t;
-+        varying vec2 vUv; varying float vSeed;
-+        void main() {
-+          float u = vUv.x, v = vUv.y;
-+          // vertikala strålar som flimrar, starkast längs nederkanten
-+          float rays = 0.55 + 0.45 * sin(u * 260.0 + sin(u * 37.0 + t * 0.6) * 4.0 + t * 0.8);
-+          rays *= 0.6 + 0.4 * sin(u * 90.0 - t * 0.35 + vSeed * 10.0);
-+          float bottom = smoothstep(0.0, 0.08, v) * (1.0 - smoothstep(0.08, 1.0, v));
-+          float ends = smoothstep(0.0, 0.15, u) * smoothstep(1.0, 0.85, u);
-+          float breathe = 0.65 + 0.35 * sin(t * 0.21 + u * 6.0 + vSeed * 9.0);
-+          vec3 green = vec3(0.15, 1.0, 0.55), teal = vec3(0.1, 0.8, 1.0), pink = vec3(0.95, 0.25, 0.85);
-+          vec3 c = mix(green, teal, smoothstep(0.2, 0.7, v + 0.2 * sin(u * 5.0)));
-+          c = mix(c, pink, smoothstep(0.55, 1.0, v) * 0.8);
-+          float a = rays * bottom * ends * breathe;
-+          gl_FragColor = vec4(c * a * 0.75, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+      fog: false,
-+    });
-+    const g = new THREE.PlaneGeometry(3400, 520, 160, 1).translate(0, 260, 0);
-+    const curtains = [
-+      { a: -0.5, d: 2300, y: 520 },
-+      { a: 0.9, d: 2500, y: 620 },
-+      { a: 2.4, d: 2200, y: 480 },
-+      { a: 3.9, d: 2600, y: 700 },
-+      { a: 5.2, d: 2400, y: 560 },
-+    ];
-+    for (const c of curtains) {
-+      const m = new THREE.Mesh(g, mat);
-+      m.position.set(Math.cos(c.a) * c.d, c.y, Math.sin(c.a) * c.d);
-+      m.lookAt(0, c.y, 0);
-+      m.rotateX(-0.25); // lutar in över staden
-+      m.frustumCulled = false;
-+      m.renderOrder = -2;
-+      this.sky.add(m);
-+    }
-+    this.keep(mat, g);
-+  }
-+
-+  /** Frusen sjö: mörk blank is med lysande sprickor och snödrivor. */
-+  private buildIce(y: number, env: THREE.Texture | null): THREE.Mesh {
-+    const g = new THREE.PlaneGeometry(9000, 9000, 1, 1).rotateX(-Math.PI / 2);
-+    const m = new THREE.MeshStandardMaterial({ color: 0x0c2240, roughness: 0.12, metalness: 0.2, envMap: env, envMapIntensity: 1.3 });
-+    m.onBeforeCompile = (sh) => {
-+      sh.uniforms.crT = emberTime;
-+      sh.vertexShader = sh.vertexShader
-+        .replace('#include <common>', '#include <common>\nvarying vec3 vIceW;')
-+        .replace('#include <project_vertex>', '#include <project_vertex>\nvIceW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-+      sh.fragmentShader = sh.fragmentShader
-+        .replace('#include <common>', `#include <common>
-+varying vec3 vIceW;
-+uniform float crT;
-+vec2 iH2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
-+float iH(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-+float iN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+  return mix(mix(iH(i), iH(i + vec2(1, 0)), f.x), mix(iH(i + vec2(0, 1)), iH(i + vec2(1, 1)), f.x), f.y); }
-+// avstånd till närmaste cellkant (Voronoi) = sprickor
-+float iCrack(vec2 p) {
-+  vec2 n = floor(p), f = fract(p);
-+  vec2 mg, mr; float md = 8.0;
-+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-+    vec2 g = vec2(float(i), float(j)); vec2 o = iH2(n + g); vec2 r = g + o - f;
-+    float d = dot(r, r); if (d < md) { md = d; mr = r; mg = g; }
-+  }
-+  md = 8.0;
-+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
-+    vec2 g = mg + vec2(float(i), float(j)); vec2 o = iH2(n + g); vec2 r = g + o - f;
-+    if (dot(mr - r, mr - r) > 0.00001) md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
-+  }
-+  return md;
-+}`)
-+        .replace('#include <map_fragment>', `#include <map_fragment>
-+float iDist = length(vIceW - cameraPosition);
-+float iFar = smoothstep(150.0, 900.0, iDist);
-+vec2 iP = vIceW.xz / 38.0;
-+float iCr = iCrack(iP + iN(iP * 3.0) * 0.25);
-+float iCr2 = iCrack(iP * 3.1 + 7.0);
-+float iSnow = smoothstep(0.55, 0.75, iN(vIceW.xz * 0.006) + iN(vIceW.xz * 0.03) * 0.25);
-+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.44, 0.58), iSnow * 0.8);`)
-+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-+roughnessFactor = mix(roughnessFactor, 0.8, iSnow);`)
-+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-+{
-+  float aa = fwidth(iCr) * 1.5 + 0.004;
-+  float line = 1.0 - smoothstep(0.0, 0.025 + aa, iCr);
-+  float line2 = (1.0 - smoothstep(0.0, 0.03 + fwidth(iCr2) * 1.5, iCr2)) * 0.4;
-+  float glow = exp(-iCr * 14.0) * 0.35;
-+  float pulse = 0.75 + 0.25 * sin(crT * 0.8 + iH(floor(iP)) * 6.28);
-+  vec3 cc = vec3(0.2, 0.75, 1.0);
-+  totalEmissiveRadiance += cc * (line * 1.4 + line2 + glow) * pulse * (1.0 - iSnow * 0.8) * (1.0 - iFar * 0.85);
-+}`);
-+    };
-+    m.customProgramCacheKey = () => 'crice';
-+    const mesh = new THREE.Mesh(g, m);
-+    mesh.position.y = y;
-+    mesh.frustumCulled = false;
-+    this.keep(m, g);
-+    return mesh;
-+  }
-+
-+  /** Iskristaller i klungor längs banan och höga glaciärväggar där banan går lågt. */
-+  private buildCrystals(tracks: Track[], iceY: number, env: THREE.Texture | null, count: number): void {
-+    // kristall: sexkantigt prisma med spets
-+    const prism = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0);
-+    const tip = new THREE.ConeGeometry(1, 0.45, 6, 1, true).translate(0, 1.225, 0);
-+    const geo = mergeGeometries([prism.toNonIndexed(), tip.toNonIndexed()])!;
-+    geo.computeVertexNormals();
-+    prism.dispose();
-+    tip.dispose();
-+    const mat = new THREE.MeshStandardMaterial({ color: 0x3a6a9c, roughness: 0.1, metalness: 0.3, envMap: env, envMapIntensity: 0.85, flatShading: true });
-+    mat.onBeforeCompile = (sh) => {
-+      sh.uniforms.crT = emberTime;
-+      sh.vertexShader = sh.vertexShader
-+        .replace('#include <common>', '#include <common>\nvarying float vCrH;\nvarying float vCrS;\nvarying vec3 vCrW;')
-+        .replace('#include <project_vertex>', `#include <project_vertex>
-+vCrH = position.y;
-+vCrS = fract(instanceMatrix[3][0] * 0.0371 + instanceMatrix[3][2] * 0.0193);
-+vCrW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
-+      sh.fragmentShader = sh.fragmentShader
-+        .replace('#include <common>', '#include <common>\nvarying float vCrH;\nvarying float vCrS;\nvarying vec3 vCrW;\nuniform float crT;')
-+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-+{
-+  // ljus inifrån isen: djupblått nertill, ljust turkost mot spetsen, och en långsam puls
-+  vec3 vd = normalize(cameraPosition - vCrW);
-+  float facing = abs(dot(normal, normalize((viewMatrix * vec4(vd, 0.0)).xyz)));
-+  vec3 deep = vec3(0.03, 0.18, 0.45), lite = vec3(0.35, 0.95, 1.0);
-+  vec3 inner = mix(deep, lite, smoothstep(0.1, 1.2, vCrH));
-+  float pulse = 0.7 + 0.3 * sin(crT * 0.9 + vCrS * 30.0 + vCrH * 2.0);
-+  if (vCrS > 0.86) inner = mix(inner, vec3(1.0, 0.35, 0.9), 0.55); // några rosa
-+  totalEmissiveRadiance += inner * (0.15 + 0.6 * (1.0 - facing) + 0.25 * facing) * pulse * 0.42;
-+}`);
-+    };
-+    mat.customProgramCacheKey = () => 'crcrystal';
-+    const r = rng(5151);
-+    const near = (x: number, y: number, z: number, rad: number, h: number): boolean => {
-+      for (const t of tracks) {
-+        for (let i = 0; i < t.n; i += 2) {
-+          const dx = t.pos[i * 3] - x, dz = t.pos[i * 3 + 2] - z;
-+          const dy = t.pos[i * 3 + 1] - y;
-+          if (dx * dx + dz * dz < (rad + t.half[i] + 6) ** 2 && dy > -12 && dy < h + 14) return true;
-+        }
-+      }
-+      return false;
-+    };
-+    const list: THREE.Matrix4[] = [];
-+    const q = new THREE.Quaternion();
-+    const e = new THREE.Euler();
-+    const t0 = tracks[0];
-+    let guard = 0;
-+    while (list.length < count && guard++ < count * 12) {
-+      const i = Math.floor(r() * t0.n);
-+      const px = t0.pos[i * 3], py = t0.pos[i * 3 + 1], pz = t0.pos[i * 3 + 2];
-+      const rx = t0.right[i * 3], rz = t0.right[i * 3 + 2];
-+      const low = py < -50; // glaciärdal: höga väggar
-+      const side = r() < 0.5 ? -1 : 1;
-+      const off = t0.half[i] + (low ? 14 + r() * 70 : 10 + r() * 120);
-+      const cx = px + rx * side * off, cz = pz + rz * side * off;
-+      // klunga på 3–7 kristaller ur isen (eller nära vägens höjd på bergsidor)
-+      const baseY = low ? iceY : Math.max(iceY, py - 30 - r() * 60);
-+      const big = low ? 1.6 + r() * 2.2 : 0.6 + r() * 1.2;
-+      const n = 3 + Math.floor(r() * 5);
-+      for (let k = 0; k < n && list.length < count; k++) {
-+        const x = cx + (r() - 0.5) * 14 * big, z = cz + (r() - 0.5) * 14 * big;
-+        const rad = (2 + r() * 4) * big;
-+        const h = (py - baseY) + (low ? 20 + r() * 60 : 6 + r() * 30) * big * 0.7;
-+        if (h < 4 || near(x, baseY, z, rad, h)) continue;
-+        e.set((r() - 0.5) * 0.28, r() * Math.PI, (r() - 0.5) * 0.28);
-+        q.setFromEuler(e);
-+        list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, baseY - 4, z), q, new THREE.Vector3(rad, h, rad)));
-+      }
-+    }
-+    const im = new THREE.InstancedMesh(geo, mat, list.length);
-+    list.forEach((m4, i) => im.setMatrixAt(i, m4));
-+    im.frustumCulled = false;
-+    this.group.add(im);
-+    this.keep(mat, geo);
-+  }
-+
-+  /** Stilla snöfall runt kameran. */
-+  private buildSnow(n: number): THREE.ShaderMaterial {
-+    const g = new THREE.BufferGeometry();
-+    const P = new Float32Array(n * 3);
-+    for (let i = 0; i < n * 3; i++) P[i] = Math.random() * 120;
-+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-+    const mat = new THREE.ShaderMaterial({
-+      uniforms: { t: emberTime, cam: { value: new THREE.Vector3() }, px: { value: 1 }, k: { value: 1 } },
-+      vertexShader: /* glsl */ `
-+        uniform float t; uniform vec3 cam; uniform float px;
-+        varying float vA;
-+        void main() {
-+          vec3 p = position + vec3(sin(t * 0.5 + position.y * 0.3) * 3.0, -t * 4.0, cos(t * 0.4 + position.x * 0.3) * 3.0);
-+          p = mod(p - cam + 60.0, 120.0) - 60.0 + cam;
-+          vec4 mv = viewMatrix * vec4(p, 1.0);
-+          float d = -mv.z;
-+          vA = (1.0 - smoothstep(25.0, 60.0, d)) * smoothstep(1.0, 3.0, d);
-+          gl_PointSize = clamp(px * 14.0 / max(d, 0.5), 1.0, 7.0 * px);
-+          gl_Position = projectionMatrix * mv;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float k; varying float vA;
-+        void main() {
-+          float a = smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5)) * vA * k;
-+          gl_FragColor = vec4(vec3(0.85, 0.93, 1.0) * a * 0.7, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+    });
-+    const pts = new THREE.Points(g, mat);
-+    pts.frustumCulled = false;
-+    this.group.add(pts);
-+    this.keep(mat, g);
-+    return mat;
-+  }
-+
-+  update(camPos: THREE.Vector3, pixelRatio: number, snowing: number): void {
-+    this.sky.position.set(camPos.x, 0, camPos.z);
-+    this.ice.position.set(Math.round(camPos.x / 100) * 100, this.ice.position.y, Math.round(camPos.z / 100) * 100);
-+    this.snowMat.uniforms.cam.value.copy(camPos);
-+    this.snowMat.uniforms.px.value = pixelRatio;
-+    // vädrets eget snöfall tar över när det snöar ordentligt
-+    this.snowMat.uniforms.k.value = 1 - 0.7 * snowing;
-+  }
-+
-+  dispose(): void {
-+    for (const m of this.mats) m.dispose();
-+    for (const g of this.geos) g.dispose();
-+  }
-+}
-diff --git a/src/game/deep.ts b/src/game/deep.ts
-new file mode 100644
-index 0000000..1edf3b6
---- /dev/null
-+++ b/src/game/deep.ts
-@@ -0,0 +1,731 @@
-+import * as THREE from 'three';
-+import type { Track } from './track';
-+import { emberTime } from './preview';
-+
-+/**
-+ * The Deep: den översvämmade neonstaden. Ovanför ytan en blank, vågig vattenyta; under ytan
-+ * ljusstrålar genom vattnet, kaustikljus på väg och hus, glastunnel runt vägen, kelpskog,
-+ * glödande maneter, havsbotten och kupolhabitat. Allt instansierat och billigt.
-+ */
-+
-+/** Delad tid + vattenytans höjd för kaustikskuggningen. */
-+export const deepU = {
-+  t: emberTime,
-+  waterY: { value: -1e6 },
-+  cauK: { value: 0 },
-+};
-+
-+/** Kaustikmönster (ljusnät från vågor ovanför). Klassisk iterativ variant, tilar var ~22:e meter. */
-+const CAUSTIC_GLSL = /* glsl */ `
-+uniform float dpT;
-+uniform float dpWaterY;
-+uniform float dpCauK;
-+float dpCaustic(vec2 w, float t) {
-+  vec2 p = mod(w * 0.045 * 6.28318, 6.28318) - 250.0;
-+  vec2 i = p;
-+  float c = 1.0;
-+  for (int n = 0; n < 4; n++) {
-+    float tt = t * 0.45 * (1.0 - (3.5 / float(n + 1)));
-+    i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
-+    c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
-+  }
-+  c /= 4.0;
-+  c = 1.17 - pow(c, 1.4);
-+  return clamp(pow(abs(c), 8.0), 0.0, 2.0);
-+}
-+`;
-+
-+/**
-+ * Lägg kaustikljus på ett standardmaterial: bara under vattenytan, starkast nära ytan och på
-+ * uppåtvända ytor. Kedjar på materialets egna onBeforeCompile.
-+ */
-+export function addCaustics(m: THREE.MeshStandardMaterial, strength = 1): void {
-+  if (m.userData.dpCau) return;
-+  m.userData.dpCau = true;
-+  const prev = m.onBeforeCompile;
-+  const prevKey = m.customProgramCacheKey.bind(m);
-+  m.onBeforeCompile = (sh, r) => {
-+    prev.call(m, sh, r);
-+    sh.uniforms.dpT = deepU.t;
-+    sh.uniforms.dpWaterY = deepU.waterY;
-+    sh.uniforms.dpCauK = deepU.cauK;
-+    sh.vertexShader = sh.vertexShader
-+      .replace('#include <common>', '#include <common>\nvarying vec3 vDpW;')
-+      .replace(
-+        '#include <project_vertex>',
-+        `#include <project_vertex>
-+        {
-+          vec4 dpw = vec4(transformed, 1.0);
-+          #ifdef USE_INSTANCING
-+            dpw = instanceMatrix * dpw;
-+          #endif
-+          vDpW = (modelMatrix * dpw).xyz;
-+        }`,
-+      );
-+    sh.fragmentShader = sh.fragmentShader
-+      .replace('#include <common>', `#include <common>\nvarying vec3 vDpW;\n${CAUSTIC_GLSL}`)
-+      .replace(
-+        '#include <emissivemap_fragment>',
-+        `#include <emissivemap_fragment>
-+        if (dpCauK > 0.0 && vDpW.y < dpWaterY) {
-+          float dpD = dpWaterY - vDpW.y;
-+          vec3 dpN = (vec4(normal, 0.0) * viewMatrix).xyz;
-+          float up = 0.25 + 0.75 * clamp(dpN.y, 0.0, 1.0);
-+          float dpK = smoothstep(0.0, 3.0, dpD) * exp(-dpD / 85.0) * up;
-+          float fade = 1.0 - smoothstep(60.0, 220.0, length(vDpW - cameraPosition));
-+          float cz = dpCaustic(vDpW.xz + vec2(vDpW.y * 0.3), dpT);
-+          totalEmissiveRadiance += vec3(0.35, 1.0, 0.92) * cz * dpK * fade * dpCauK * ${strength.toFixed(2)};
-+        }`,
-+      );
-+  };
-+  m.customProgramCacheKey = () => prevKey() + '_dpcau';
-+  m.needsUpdate = true;
-+}
-+
-+const rng = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-+
-+export class Deep {
-+  readonly group = new THREE.Group();
-+  /** bara synligt under ytan */
-+  private underGroup = new THREE.Group();
-+  private snow: THREE.Points;
-+  private snowMat: THREE.ShaderMaterial;
-+  private rayMat: THREE.ShaderMaterial;
-+  private mats: THREE.Material[] = [];
-+  private geos: THREE.BufferGeometry[] = [];
-+  private seabed: THREE.Mesh;
-+  private surface: THREE.Mesh | null = null;
-+
-+  constructor(
-+    readonly track: Track,
-+    readonly waterY: number,
-+    quality: 'high' | 'low',
-+    env: THREE.Texture | null,
-+  ) {
-+    deepU.waterY.value = waterY;
-+    deepU.cauK.value = 1;
-+    const tracks = [track, ...track.forks.map((f) => f.track)];
-+    let minY = Infinity;
-+    for (const t of tracks) for (let i = 0; i < t.n; i++) minY = Math.min(minY, t.pos[i * 3 + 1]);
-+    const bedY = minY - 34;
-+    const hi = quality === 'high';
-+
-+    // platser under ytan (för strålar, kelp, maneter)
-+    const under: { p: THREE.Vector3; r: THREE.Vector3; hw: number }[] = [];
-+    for (const t of tracks) {
-+      for (let i = 0; i < t.n; i += 2) {
-+        const y = t.pos[i * 3 + 1];
-+        if (y < waterY - 6) under.push({ p: new THREE.Vector3(t.pos[i * 3], y, t.pos[i * 3 + 2]), r: new THREE.Vector3(t.right[i * 3], t.right[i * 3 + 1], t.right[i * 3 + 2]), hw: t.half[i] });
-+      }
-+    }
-+    const r = rng(9031);
-+    const nearRoad = (p: THREE.Vector3, minD: number): boolean => {
-+      for (const t of tracks) {
-+        for (let i = 0; i < t.n; i += 3) {
-+          const dx = t.pos[i * 3] - p.x, dz = t.pos[i * 3 + 2] - p.z;
-+          if (dx * dx + dz * dz < minD * minD) {
-+            const dy = t.pos[i * 3 + 1] - p.y;
-+            if (Math.abs(dy) < 40) return true;
-+          }
-+        }
-+      }
-+      return false;
-+    };
-+    const spot = (minOff: number, maxOff: number): THREE.Vector3 | null => {
-+      if (!under.length) return null;
-+      const u = under[Math.floor(r() * under.length)];
-+      const side = r() < 0.5 ? -1 : 1;
-+      return u.p.clone().addScaledVector(u.r, side * (u.hw + minOff + r() * (maxOff - minOff)));
-+    };
-+
-+    this.seabed = this.buildSeabed(bedY);
-+    this.group.add(this.seabed);
-+    this.surface = this.buildSurface(env);
-+    this.group.add(this.surface);
-+    this.buildTubes(tracks);
-+    this.rayMat = this.buildRays(spot, bedY, hi ? 46 : 26);
-+    this.buildKelp(spot, bedY, nearRoad, hi ? 420 : 200);
-+    this.buildJellies(spot, bedY, nearRoad, hi ? 90 : 45);
-+    this.buildDomes(under, bedY, r);
-+    const sm = this.buildSnow(hi ? 1400 : 700);
-+    this.snow = sm.pts;
-+    this.snowMat = sm.mat;
-+    this.underGroup.add(this.snow);
-+    this.group.add(this.underGroup);
-+  }
-+
-+  private track2(m: THREE.Material, g?: THREE.BufferGeometry): void {
-+    this.mats.push(m);
-+    if (g) this.geos.push(g);
-+  }
-+
-+  /** Mörk sandbotten med kaustik, följer kameran. */
-+  private buildSeabed(y: number): THREE.Mesh {
-+    const g = new THREE.PlaneGeometry(5200, 5200, 1, 1).rotateX(-Math.PI / 2);
-+    const m = new THREE.MeshStandardMaterial({ color: 0x0d2b30, roughness: 0.95, metalness: 0 });
-+    m.onBeforeCompile = (sh) => {
-+      sh.vertexShader = sh.vertexShader
-+        .replace('#include <common>', '#include <common>\nvarying vec3 vBedW;')
-+        .replace('#include <project_vertex>', '#include <project_vertex>\nvBedW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-+      sh.fragmentShader = sh.fragmentShader
-+        .replace('#include <common>', `#include <common>
-+varying vec3 vBedW;
-+float bH(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-+float bN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+  return mix(mix(bH(i), bH(i + vec2(1, 0)), f.x), mix(bH(i + vec2(0, 1)), bH(i + vec2(1, 1)), f.x), f.y); }`)
-+        .replace('#include <map_fragment>', `#include <map_fragment>
-+{
-+  // sandrevlar och mörka fläckar
-+  float rip = 0.5 + 0.5 * sin(vBedW.x * 0.35 + bN(vBedW.xz * 0.05) * 9.0);
-+  float blot = bN(vBedW.xz * 0.012);
-+  diffuseColor.rgb *= 0.65 + 0.35 * rip * 0.6 + 0.4 * blot;
-+}`);
-+    };
-+    m.customProgramCacheKey = () => 'dpbed';
-+    addCaustics(m, 1.6);
-+    const mesh = new THREE.Mesh(g, m);
-+    mesh.position.y = y;
-+    mesh.frustumCulled = false;
-+    this.track2(m, g);
-+    return mesh;
-+  }
-+
-+  /** Vattenytan: blank och vågig ovanifrån (speglar neonmiljön), ljusnät och "fönstret mot himlen" underifrån. */
-+  private buildSurface(env: THREE.Texture | null): THREE.Mesh {
-+    const g = new THREE.PlaneGeometry(9000, 9000, 1, 1).rotateX(-Math.PI / 2);
-+    const m = new THREE.MeshStandardMaterial({ color: 0x03161c, roughness: 0.16, metalness: 0.0, envMap: env, envMapIntensity: 1.2, transparent: true, opacity: 0.93, side: THREE.DoubleSide, depthWrite: false });
-+    m.onBeforeCompile = (sh) => {
-+      sh.uniforms.dpT = deepU.t;
-+      sh.vertexShader = sh.vertexShader
-+        .replace('#include <common>', '#include <common>\nvarying vec3 vSfW;')
-+        .replace('#include <project_vertex>', '#include <project_vertex>\nvSfW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-+      sh.fragmentShader = sh.fragmentShader
-+        .replace('#include <common>', `#include <common>
-+varying vec3 vSfW;
-+${CAUSTIC_GLSL.replace('uniform float dpT;', '')}
-+uniform float dpT;
-+vec2 sfGrad(vec2 p, float fade) {
-+  vec2 g = vec2(0.0);
-+  float a = 1.0, f = 0.022;
-+  for (int i = 0; i < 6; i++) {
-+    float fi = float(i);
-+    float an = fi * 2.39996 + 0.7;
-+    vec2 d = vec2(cos(an), sin(an));
-+    float ph = dot(d, p) * f + dpT * (0.8 + fi * 0.3) + fi * 1.3;
-+    g += d * cos(ph) * a * f * (i < 3 ? 1.0 : fade);
-+    a *= 0.72; f *= 1.55;
-+  }
-+  return g;
-+}`)
-+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-+float sfDist = length(vSfW - cameraPosition);
-+float sfFade = 1.0 - smoothstep(60.0, 400.0, sfDist);
-+vec2 sfG = sfGrad(vSfW.xz, sfFade) * 3.2 * (0.35 + 0.65 * sfFade);
-+{
-+  vec3 nW = normalize(vec3(-sfG.x, 1.0, -sfG.y));
-+  if (!gl_FrontFacing) nW = -nW;
-+  normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
-+}`)
-+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-+{
-+  vec3 vdir = normalize(cameraPosition - vSfW);
-+  float glance = 1.0 - clamp(abs(vdir.y), 0.0, 1.0);
-+  totalEmissiveRadiance += vec3(0.0, 0.07, 0.08) * (0.4 + glance);
-+}`)
-+        .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-+if (!gl_FrontFacing) {
-+  // underifrån: ljust, rörligt ljusnät; snett uppåt speglas djupet (totalreflektion) och blir mörkt
-+  vec3 vd = normalize(vSfW - cameraPosition);
-+  float upLook = clamp(vd.y, 0.0, 1.0);
-+  float win = smoothstep(0.55, 0.85, upLook);
-+  float net = smoothstep(0.0, 1.4, dpCaustic(vSfW.xz * 0.35 + sfG * 20.0, dpT * 1.1)) * 0.55 * (0.15 + 0.85 * smoothstep(0.25, 0.75, upLook));
-+  vec3 under = mix(vec3(0.015, 0.11, 0.14), vec3(0.3, 0.85, 0.9), win) + vec3(0.45, 1.0, 0.92) * net * (0.25 + 0.5 * win) * (1.0 - smoothstep(40.0, 180.0, sfDist));
-+  float far = smoothstep(60.0, 420.0, sfDist);
-+  gl_FragColor = vec4(mix(under, vec3(0.015, 0.11, 0.14), far * 0.8), 0.95);
-+}`);
-+    };
-+    m.customProgramCacheKey = () => 'dpsurface';
-+    const mesh = new THREE.Mesh(g, m);
-+    mesh.position.y = this.waterY;
-+    mesh.frustumCulled = false;
-+    mesh.renderOrder = 2;
-+    this.track2(m, g);
-+    return mesh;
-+  }
-+
-+  /** Glastunnel med ljusringar runt vägen där den går under ytan. */
-+  private buildTubes(tracks: Track[]): void {
-+    const pos: number[] = [];
-+    const nrm: number[] = [];
-+    const uv: number[] = [];
-+    const idx: number[] = [];
-+    const ribs: THREE.Matrix4[] = [];
-+    const SEG = 14;
-+    for (const t of tracks) {
-+      let run: number[] = [];
-+      const flush = () => {
-+        if (run.length > 3) {
-+          const base = pos.length / 3;
-+          run.forEach((i, k) => {
-+            const px = t.pos[i * 3], py = t.pos[i * 3 + 1], pz = t.pos[i * 3 + 2];
-+            const rx = t.right[i * 3], ry = t.right[i * 3 + 1], rz = t.right[i * 3 + 2];
-+            const ux = t.up[i * 3], uy = t.up[i * 3 + 1], uz = t.up[i * 3 + 2];
-+            const R = t.half[i] + 2.5;
-+            for (let j = 0; j <= SEG; j++) {
-+              const a = (j / SEG) * Math.PI;
-+              const c = Math.cos(a), s = Math.sin(a);
-+              // halvcirkel, lite tillplattad på höjden
-+              const ox = rx * c * R + ux * s * R * 0.62, oy = ry * c * R + uy * s * R * 0.62, oz = rz * c * R + uz * s * R * 0.62;
-+              pos.push(px + ox, py + oy - uy * 0.6, pz + oz);
-+              const l = Math.hypot(ox, oy, oz) || 1;
-+              nrm.push(ox / l, oy / l, oz / l);
-+              uv.push(j / SEG, (k * t.ds) / 6);
-+            }
-+            if (k > 0) {
-+              const a0 = base + (k - 1) * (SEG + 1), a1 = base + k * (SEG + 1);
-+              for (let j = 0; j < SEG; j++) idx.push(a0 + j, a1 + j, a0 + j + 1, a0 + j + 1, a1 + j, a1 + j + 1);
-+            }
-+            if (k % 4 === 0) {
-+              const m4 = new THREE.Matrix4().makeBasis(new THREE.Vector3(rx, ry, rz), new THREE.Vector3(ux, uy, uz), new THREE.Vector3(rx, ry, rz).cross(new THREE.Vector3(ux, uy, uz)));
-+              m4.scale(new THREE.Vector3(R, R * 0.62, 1));
-+              m4.setPosition(px - ux * 0.6, py - uy * 0.6, pz - uz * 0.6);
-+              ribs.push(m4);
-+            }
-+          });
-+        }
-+        run = [];
-+      };
-+      const inTunnel = (s: number) => !!t.tunnel && s > t.tunnel[0] - 10 && s < t.tunnel[1] + 10;
-+      for (let i = 0; i < t.n; i++) {
-+        const y = t.pos[i * 3 + 1];
-+        const s = i * t.ds;
-+        const gap = t.gaps.some((g) => s > g.s0 - 6 && s < g.s1 + 6);
-+        if (y < this.waterY - 4 && !gap && !inTunnel(s)) run.push(i);
-+        else flush();
-+      }
-+      flush();
-+    }
-+    if (!pos.length) return;
-+    const g = new THREE.BufferGeometry();
-+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-+    g.setIndex(idx);
-+    const glass = new THREE.ShaderMaterial({
-+      uniforms: { t: deepU.t },
-+      vertexShader: /* glsl */ `
-+        varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying float vD;
-+        void main() {
-+          vec4 w = modelMatrix * vec4(position, 1.0);
-+          vN = normalize(mat3(modelMatrix) * normal);
-+          vV = normalize(cameraPosition - w.xyz);
-+          vD = length(cameraPosition - w.xyz);
-+          vUv = uv;
-+          gl_Position = projectionMatrix * viewMatrix * w;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float t;
-+        varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying float vD;
-+        void main() {
-+          float fr = pow(1.0 - abs(dot(vN, vV)), 3.0);
-+          // tunna längsgående lister + svagt skimmer som vandrar
-+          float strip = smoothstep(0.035, 0.0, abs(fract(vUv.x * 6.0) - 0.5) - 0.465);
-+          float sweep = pow(0.5 + 0.5 * sin(vUv.y * 0.9 - t * 2.2), 12.0);
-+          vec3 c = vec3(0.25, 0.95, 1.0) * (fr * 0.28 + strip * 0.12 + sweep * 0.08);
-+          // nära kameran (inne i tunneln) nästan osynligt glas, längre bort syns skalet
-+          c *= 0.15 + 0.85 * smoothstep(8.0, 60.0, vD);
-+          gl_FragColor = vec4(c, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+    });
-+    const tube = new THREE.Mesh(g, glass);
-+    tube.frustumCulled = false;
-+    tube.renderOrder = 3;
-+    this.group.add(tube);
-+    this.track2(glass, g);
-+    // ljusringar
-+    const rg = new THREE.TorusGeometry(1, 0.03, 6, 28, Math.PI);
-+    const rm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2.2, 2.4), toneMapped: false });
-+    const im = new THREE.InstancedMesh(rg, rm, ribs.length);
-+    ribs.forEach((m4, i) => im.setMatrixAt(i, m4));
-+    im.frustumCulled = false;
-+    this.group.add(im);
-+    this.track2(rm, rg);
-+  }
-+
-+  /** Ljusstrålar från ytan ner genom vattnet (öppna koner, additiva, svajar långsamt). */
-+  private buildRays(spot: (a: number, b: number) => THREE.Vector3 | null, bedY: number, count: number): THREE.ShaderMaterial {
-+    const H = this.waterY - bedY + 20;
-+    const g = new THREE.CylinderGeometry(5, 15, H, 14, 1, true).translate(0, -H / 2, 0);
-+    const mat = new THREE.ShaderMaterial({
-+      uniforms: { t: deepU.t, k: { value: 0 } },
-+      vertexShader: /* glsl */ `
-+        varying vec2 vUv; varying float vSeed; varying vec3 vN; varying vec3 vV;
-+        void main() {
-+          vUv = uv;
-+          vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
-+          vSeed = fract(instanceMatrix[3][0] * 0.0137 + instanceMatrix[3][2] * 0.0211);
-+          vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
-+          vV = normalize(cameraPosition - w.xyz);
-+          gl_Position = projectionMatrix * viewMatrix * w;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float t; uniform float k;
-+        varying vec2 vUv; varying float vSeed; varying vec3 vN; varying vec3 vV;
-+        void main() {
-+          float side = abs(dot(vN, vV));
-+          float streak = 0.55 + 0.45 * sin(vUv.x * 40.0 + sin(vUv.x * 13.0 + t * 0.4 + vSeed * 9.0) * 3.0);
-+          float fall = pow(vUv.y, 1.6);
-+          float flick = 0.75 + 0.25 * sin(t * (0.6 + vSeed) + vSeed * 20.0);
-+          float a = side * side * streak * fall * flick * k * 0.16;
-+          gl_FragColor = vec4(vec3(0.45, 1.0, 0.95) * a, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+    });
-+    const im = new THREE.InstancedMesh(g, mat, count);
-+    const m4 = new THREE.Matrix4();
-+    const q = new THREE.Quaternion();
-+    const e = new THREE.Euler();
-+    let n = 0;
-+    for (let i = 0; i < count; i++) {
-+      const p = spot(-10, 160);
-+      if (!p) break;
-+      e.set((Math.random() - 0.5) * 0.35, Math.random() * Math.PI, 0.18 + Math.random() * 0.1);
-+      q.setFromEuler(e);
-+      const s = 0.7 + Math.random() * 1.1;
-+      m4.compose(new THREE.Vector3(p.x, this.waterY + 8, p.z), q, new THREE.Vector3(s, 1, s));
-+      im.setMatrixAt(n++, m4);
-+    }
-+    im.count = n;
-+    im.frustumCulled = false;
-+    im.renderOrder = 4;
-+    this.underGroup.add(im);
-+    this.track2(mat, g);
-+    return mat;
-+  }
-+
-+  /** Kelpskog: svajande band med självlysande toppar. */
-+  private buildKelp(spot: (a: number, b: number) => THREE.Vector3 | null, bedY: number, near: (p: THREE.Vector3, d: number) => boolean, count: number): void {
-+    const g = new THREE.PlaneGeometry(1.6, 1, 1, 10).translate(0, 0.5, 0);
-+    const mat = new THREE.ShaderMaterial({
-+      uniforms: { t: deepU.t, fogC: { value: new THREE.Color(0x02303a) } },
-+      vertexShader: /* glsl */ `
-+        uniform float t;
-+        varying float vH; varying float vSeed; varying float vDist;
-+        void main() {
-+          vH = uv.y;
-+          vSeed = fract(instanceMatrix[3][0] * 0.0731 + instanceMatrix[3][2] * 0.0419);
-+          vec3 p = position;
-+          float sw = sin(t * 0.7 + vSeed * 6.28 + p.y * 2.2) * 0.9 + sin(t * 1.3 + vSeed * 3.0 + p.y * 4.0) * 0.3;
-+          vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0);
-+          w.x += sw * vH * vH * 3.5;
-+          w.z += cos(t * 0.6 + vSeed * 4.0 + p.y * 1.7) * vH * vH * 2.5;
-+          vDist = length(w.xyz - cameraPosition);
-+          gl_Position = projectionMatrix * viewMatrix * w;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        uniform vec3 fogC;
-+        varying float vH; varying float vSeed; varying float vDist;
-+        void main() {
-+          vec3 base = mix(vec3(0.01, 0.06, 0.05), vec3(0.03, 0.2, 0.14), vH);
-+          // självlysande knoppar längs bladet
-+          float bud = pow(0.5 + 0.5 * sin(vH * 46.0 + vSeed * 30.0), 18.0) * smoothstep(0.3, 1.0, vH);
-+          vec3 glow = mix(vec3(0.2, 1.0, 0.7), vec3(1.0, 0.25, 0.85), step(0.72, vSeed)) * (bud * 2.4 + smoothstep(0.9, 1.0, vH) * 1.2);
-+          vec3 c = base + glow;
-+          float f = smoothstep(30.0, 260.0, vDist);
-+          gl_FragColor = vec4(mix(c, fogC, f), 1.0);
-+        }`,
-+      side: THREE.DoubleSide,
-+    });
-+    const im = new THREE.InstancedMesh(g, mat, count);
-+    const m4 = new THREE.Matrix4();
-+    const q = new THREE.Quaternion();
-+    let n = 0;
-+    for (let i = 0; i < count * 3 && n < count; i++) {
-+      const p = spot(6, 70);
-+      if (!p) break;
-+      p.y = bedY;
-+      const h = 55 + Math.random() * 90;
-+      // bara där den inte når upp i vägen
-+      if (near(new THREE.Vector3(p.x, bedY + h * 0.5, p.z), 22)) continue;
-+      // tuvor: 3–5 band nära varandra
-+      const tuft = 3 + Math.floor(Math.random() * 3);
-+      for (let k = 0; k < tuft && n < count; k++) {
-+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI);
-+        m4.compose(new THREE.Vector3(p.x + (Math.random() - 0.5) * 6, bedY, p.z + (Math.random() - 0.5) * 6), q, new THREE.Vector3(1, h * (0.7 + Math.random() * 0.4), 1));
-+        im.setMatrixAt(n++, m4);
-+      }
-+    }
-+    im.count = n;
-+    im.frustumCulled = false;
-+    this.group.add(im);
-+    this.track2(mat, g);
-+    this.kelpFog = mat.uniforms.fogC.value;
-+  }
-+  private kelpFog: THREE.Color | null = null;
-+  private jellyFog: THREE.Color | null = null;
-+
-+  /** Maneter: pulserande genomskinliga klockor med lysande tentakler. */
-+  private buildJellies(spot: (a: number, b: number) => THREE.Vector3 | null, bedY: number, near: (p: THREE.Vector3, d: number) => boolean, count: number): void {
-+    const bell = new THREE.SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
-+    // tentakler: några smala band under klockan
-+    const tent = new THREE.BufferGeometry();
-+    {
-+      const P: number[] = [], U: number[] = [], I: number[] = [];
-+      const N = 7, SEGS = 8;
-+      for (let k = 0; k < N; k++) {
-+        const a = (k / N) * Math.PI * 2;
-+        const cx = Math.cos(a) * 0.55, cz = Math.sin(a) * 0.55;
-+        const tx = -Math.sin(a) * 0.06, tz = Math.cos(a) * 0.06;
-+        const b = P.length / 3;
-+        for (let j = 0; j <= SEGS; j++) {
-+          const y = -(j / SEGS) * 3.2;
-+          P.push(cx - tx, y, cz - tz, cx + tx, y, cz + tz);
-+          U.push(0, j / SEGS, 1, j / SEGS);
-+          if (j) {
-+            const a0 = b + (j - 1) * 2, a1 = b + j * 2;
-+            I.push(a0, a1, a0 + 1, a0 + 1, a1, a1 + 1);
-+          }
-+        }
-+      }
-+      tent.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-+      tent.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-+      tent.setIndex(I);
-+    }
-+    const vsHead = /* glsl */ `
-+      uniform float t;
-+      varying float vSeed; varying float vDist;
-+      vec3 jellyMove(inout vec3 p, out float pulse) {
-+        vSeed = fract(instanceMatrix[3][0] * 0.0917 + instanceMatrix[3][2] * 0.0533 + instanceMatrix[3][1] * 0.031);
-+        float ph = t * (1.1 + vSeed * 0.6) + vSeed * 20.0;
-+        pulse = 0.5 + 0.5 * sin(ph);
-+        return vec3(sin(t * 0.2 + vSeed * 9.0) * 3.0, sin(ph - 1.2) * 0.6 + sin(t * 0.13 + vSeed * 5.0) * 4.0, cos(t * 0.17 + vSeed * 7.0) * 3.0);
-+      }`;
-+    const fogC = new THREE.Color(0x02303a);
-+    const bellMat = new THREE.ShaderMaterial({
-+      uniforms: { t: deepU.t, fogC: { value: fogC } },
-+      vertexShader: vsHead + /* glsl */ `
-+        varying vec3 vN; varying vec3 vV; varying float vY;
-+        void main() {
-+          vec3 p = position; float pulse;
-+          vec3 off = jellyMove(p, pulse);
-+          p.xz *= 1.0 + 0.16 * pulse; p.y *= 1.0 - 0.18 * pulse;
-+          vY = position.y;
-+          vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0); w.xyz += off;
-+          vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
-+          vV = normalize(cameraPosition - w.xyz);
-+          vDist = length(w.xyz - cameraPosition);
-+          gl_Position = projectionMatrix * viewMatrix * w;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        uniform vec3 fogC; uniform float t;
-+        varying vec3 vN; varying vec3 vV; varying float vY; varying float vSeed; varying float vDist;
-+        void main() {
-+          float fr = pow(1.0 - abs(dot(vN, vV)), 2.2);
-+          vec3 col = mix(vec3(0.3, 1.0, 0.9), vec3(1.0, 0.3, 0.9), step(0.6, vSeed));
-+          float core = smoothstep(0.75, 1.0, vY);
-+          float rim = smoothstep(0.15, 0.0, vY);
-+          vec3 c = col * (0.25 + fr * 1.5 + core * 0.6 + rim * 1.2);
-+          c *= 1.0 - smoothstep(60.0, 300.0, vDist);
-+          gl_FragColor = vec4(c, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+    });
-+    const tentMat = new THREE.ShaderMaterial({
-+      uniforms: { t: deepU.t },
-+      vertexShader: vsHead + /* glsl */ `
-+        varying float vV2;
-+        void main() {
-+          vec3 p = position; float pulse;
-+          vec3 off = jellyMove(p, pulse);
-+          float d = -p.y;
-+          p.xz *= 1.0 + 0.16 * pulse;
-+          p.x += sin(t * 1.6 + d * 1.3 + vSeed * 10.0) * 0.25 * d;
-+          p.z += cos(t * 1.3 + d * 1.1 + vSeed * 7.0) * 0.25 * d;
-+          vV2 = uv.y;
-+          vec4 w = modelMatrix * instanceMatrix * vec4(p, 1.0); w.xyz += off;
-+          vDist = length(w.xyz - cameraPosition);
-+          gl_Position = projectionMatrix * viewMatrix * w;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        varying float vV2; varying float vSeed; varying float vDist;
-+        void main() {
-+          vec3 col = mix(vec3(0.3, 1.0, 0.9), vec3(1.0, 0.3, 0.9), step(0.6, vSeed));
-+          float a = (1.0 - vV2) * 0.9;
-+          a *= 1.0 - smoothstep(60.0, 300.0, vDist);
-+          gl_FragColor = vec4(col * a, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+    });
-+    const ib = new THREE.InstancedMesh(bell, bellMat, count);
-+    const it = new THREE.InstancedMesh(tent, tentMat, count);
-+    const m4 = new THREE.Matrix4();
-+    let n = 0;
-+    for (let i = 0; i < count * 4 && n < count; i++) {
-+      const p = spot(6, 90);
-+      if (!p) break;
-+      p.y = bedY + 15 + Math.random() * (this.waterY - bedY - 25);
-+      if (near(p, 16)) continue;
-+      const s = 1.2 + Math.random() * 2.6;
-+      m4.makeScale(s, s, s).setPosition(p);
-+      ib.setMatrixAt(n, m4);
-+      it.setMatrixAt(n, m4);
-+      n++;
-+    }
-+    ib.count = it.count = n;
-+    ib.frustumCulled = it.frustumCulled = false;
-+    ib.renderOrder = it.renderOrder = 4;
-+    this.underGroup.add(ib, it);
-+    this.track2(bellMat, bell);
-+    this.track2(tentMat, tent);
-+    this.jellyFog = fogC;
-+  }
-+
-+  /** Kupolhabitat på botten och en jättekupol som sticker upp ur vattnet. */
-+  private buildDomes(under: { p: THREE.Vector3; r: THREE.Vector3; hw: number }[], bedY: number, r: () => number): void {
-+    const ico = new THREE.IcosahedronGeometry(1, 3).toNonIndexed();
-+    // barycentriska koordinater för kanter i shadern
-+    const bc: number[] = [];
-+    for (let i = 0; i < ico.attributes.position.count / 3; i++) bc.push(1, 0, 0, 0, 1, 0, 0, 0, 1);
-+    ico.setAttribute('bary', new THREE.Float32BufferAttribute(bc, 3));
-+    const mat = new THREE.ShaderMaterial({
-+      uniforms: { t: deepU.t, waterY: deepU.waterY },
-+      vertexShader: /* glsl */ `
-+        attribute vec3 bary;
-+        varying vec3 vB; varying vec3 vN; varying vec3 vV; varying vec3 vW;
-+        void main() {
-+          vB = bary;
-+          vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
-+          vW = w.xyz;
-+          vN = normalize(mat3(modelMatrix * instanceMatrix) * normal);
-+          vV = normalize(cameraPosition - w.xyz);
-+          gl_Position = projectionMatrix * viewMatrix * w;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float t; uniform float waterY;
-+        varying vec3 vB; varying vec3 vN; varying vec3 vV; varying vec3 vW;
-+        void main() {
-+          float e = min(min(vB.x, vB.y), vB.z);
-+          float aa = fwidth(e) * 1.5;
-+          float edge = 1.0 - smoothstep(0.0, 0.02 + aa, e);
-+          float fr = pow(1.0 - abs(dot(vN, vV)), 3.0);
-+          float wave = 0.6 + 0.4 * sin(vW.y * 0.05 - t * 1.4);
-+          vec3 c = vec3(0.3, 1.0, 0.95) * (edge * 1.6 * wave + fr * 0.35);
-+          // ovanför ytan: rosa neonkant mot natthimlen
-+          c = mix(c, vec3(1.0, 0.3, 0.85) * (edge * 1.8 + fr * 0.3), step(waterY, vW.y));
-+          float dist = length(vW - cameraPosition);
-+          c *= 1.0 - smoothstep(500.0, 2600.0, dist) * 0.7;
-+          gl_FragColor = vec4(c, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+    });
-+    const list: THREE.Matrix4[] = [];
-+    // jättekupol: halvt under ytan, en bit från banan
-+    if (under.length) {
-+      let cx = 0, cz = 0;
-+      for (const u of under) { cx += u.p.x; cz += u.p.z; }
-+      cx /= under.length; cz /= under.length;
-+      // flytta ut från banans mittpunkt tills den inte krockar
-+      const tr = this.track;
-+      let best: THREE.Vector3 | null = null;
-+      for (let a = 0; a < 24 && !best; a++) {
-+        const an = (a / 24) * Math.PI * 2;
-+        for (let d = 500; d < 1600; d += 100) {
-+          const p = new THREE.Vector3(cx + Math.cos(an) * d, 0, cz + Math.sin(an) * d);
-+          let ok = true;
-+          for (let i = 0; i < tr.n && ok; i += 4) {
-+            const dx = tr.pos[i * 3] - p.x, dz = tr.pos[i * 3 + 2] - p.z;
-+            if (dx * dx + dz * dz < 330 * 330) ok = false;
-+          }
-+          if (ok) { best = p; break; }
-+        }
-+      }
-+      if (best) list.push(new THREE.Matrix4().makeScale(300, 300, 300).setPosition(best.x, this.waterY - 120, best.z));
-+    }
-+    // små habitat på botten nära undervattenssträckorna
-+    for (let i = 0; i < 10 && under.length; i++) {
-+      const u = under[Math.floor(r() * under.length)];
-+      const side = r() < 0.5 ? -1 : 1;
-+      const p = u.p.clone().addScaledVector(u.r, side * (u.hw + 60 + r() * 140));
-+      const s = 18 + r() * 26;
-+      list.push(new THREE.Matrix4().makeScale(s, s * 0.8, s).setPosition(p.x, bedY, p.z));
-+    }
-+    const im = new THREE.InstancedMesh(ico, mat, list.length);
-+    list.forEach((m4, i) => im.setMatrixAt(i, m4));
-+    im.frustumCulled = false;
-+    im.renderOrder = 3;
-+    this.group.add(im);
-+    this.track2(mat, ico);
-+  }
-+
-+  /** Havssnö: små partiklar som driver runt kameran. */
-+  private buildSnow(n: number): { pts: THREE.Points; mat: THREE.ShaderMaterial } {
-+    const g = new THREE.BufferGeometry();
-+    const P = new Float32Array(n * 3);
-+    for (let i = 0; i < n * 3; i++) P[i] = Math.random() * 80;
-+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-+    const mat = new THREE.ShaderMaterial({
-+      uniforms: { t: deepU.t, cam: { value: new THREE.Vector3() }, k: { value: 0 }, px: { value: 1 } },
-+      vertexShader: /* glsl */ `
-+        uniform float t; uniform vec3 cam; uniform float px;
-+        varying float vA;
-+        void main() {
-+          vec3 p = position + vec3(sin(t * 0.3 + position.y) * 2.0, -t * 0.8, cos(t * 0.25 + position.x) * 2.0);
-+          p = mod(p - cam + 40.0, 80.0) - 40.0 + cam;
-+          vec4 mv = viewMatrix * vec4(p, 1.0);
-+          float d = -mv.z;
-+          vA = (1.0 - smoothstep(10.0, 40.0, d)) * smoothstep(0.5, 2.0, d);
-+          gl_PointSize = clamp(px * 9.0 / max(d, 0.5), 1.0, 6.0 * px);
-+          gl_Position = projectionMatrix * mv;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float k; varying float vA;
-+        void main() {
-+          vec2 q = gl_PointCoord - 0.5;
-+          float a = smoothstep(0.5, 0.0, length(q)) * vA * k;
-+          gl_FragColor = vec4(vec3(0.6, 1.0, 0.95) * a * 0.55, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+    });
-+    const pts = new THREE.Points(g, mat);
-+    pts.frustumCulled = false;
-+    this.track2(mat, g);
-+    return { pts, mat };
-+  }
-+
-+  /** `under` 0–1: hur mycket kameran är under ytan. `fog`: dimfärgen just nu. */
-+  update(camPos: THREE.Vector3, under: number, fog: THREE.Color, pixelRatio: number): void {
-+    this.seabed.position.set(Math.round(camPos.x / 100) * 100, this.seabed.position.y, Math.round(camPos.z / 100) * 100);
-+    if (this.surface) this.surface.position.set(Math.round(camPos.x / 100) * 100, this.waterY, Math.round(camPos.z / 100) * 100);
-+    this.underGroup.visible = under > 0.02;
-+    this.rayMat.uniforms.k.value = under;
-+    this.snowMat.uniforms.k.value = under;
-+    this.snowMat.uniforms.cam.value.copy(camPos);
-+    this.snowMat.uniforms.px.value = pixelRatio;
-+    this.kelpFog?.copy(fog);
-+    this.jellyFog?.copy(fog);
-+  }
-+
-+  dispose(): void {
-+    deepU.cauK.value = 0;
-+    for (const m of this.mats) m.dispose();
-+    for (const g of this.geos) g.dispose();
-+  }
-+}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index cc240cd..5866d1e 100644
+index 5866d1e..6a050d8 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
-@@ -14,6 +14,10 @@ import { buildEnv } from './envmap';
- import { AiDriver, setPressLookup, type Difficulty } from './ai';
- import { ItemSystem, type ItemId } from './items';
- import { Hazards, type HazardKind } from './hazards';
-+import { Deep, addCaustics, deepU } from './deep';
-+import { Cryo, addFrost } from './cryo';
-+import { Mecha, addMechDetail } from './mecha';
-+import { ChromeSpire } from './spire';
+@@ -18,6 +18,7 @@ import { Deep, addCaustics, deepU } from './deep';
+ import { Cryo, addFrost } from './cryo';
+ import { Mecha, addMechDetail } from './mecha';
+ import { ChromeSpire } from './spire';
++import { NeonCity, addNeonRoad } from './neoncity';
  import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
  import { ChaseCam } from './camera';
  import { Ambient } from './ambient';
-@@ -89,6 +93,11 @@ export class Game {
-   world: World;
-   items!: ItemSystem;
-   hazards: Hazards | null = null;
-+  private deep: Deep | null = null;
-+  private cryo: Cryo | null = null;
-+  private mecha: Mecha | null = null;
-+  private spire: ChromeSpire | null = null;
-+  private spireTrack: unknown = null;
+@@ -98,6 +99,7 @@ export class Game {
+   private mecha: Mecha | null = null;
+   private spire: ChromeSpire | null = null;
+   private spireTrack: unknown = null;
++  private neonCity: NeonCity | null = null;
    private hemi = new THREE.HemisphereLight();
    private sunLight = new THREE.DirectionalLight();
    private worldQuality: 'high' | 'low';
-@@ -128,6 +137,7 @@ export class Game {
-   private pvDir = new THREE.Vector3();
-   private underK = 0;
-   private underCol = new THREE.Color(0x06607a);
-+  private underDeep = new THREE.Color(0x02202e);
-   private gloomCol = new THREE.Color(0x2c3442);
-   private post: Post;
-   state: GameState = 'menu';
-@@ -312,7 +322,7 @@ export class Game {
-     if (PREVIEW) {
-       const RC: Record<string, [number, number, number]> = {
-         day: [0x19e6ff, 0xff2bd6, 0x2c2f38], dusk: [0xff3a6a, 0xffb020, 0x2a2328], water: [0x2affd0, 0xff2bd6, 0x10262c],
--        ice: [0x19e6ff, 0xff5ae0, 0x5d6e82], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
-+        ice: [0x19e6ff, 0xff5ae0, 0x2c3848], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
-       };
-       const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
-       this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length);
-@@ -325,13 +335,74 @@ export class Game {
+@@ -399,6 +401,19 @@ export class Game {
+       this.world.hideSpire();
+       this.scene.add(this.spire.group);
      }
-     if (PREVIEW && this.pvCity && th !== 'day' && th !== 'dusk') {
-       this.pvFacade ??= facadeMaterial();
--      this.pvFacade.color.setHex(th === 'ice' ? 0x5a6a80 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
-+      this.pvFacade.color.setHex(th === 'ice' ? 0x3a4860 : th === 'water' ? 0x0c262c : th === 'mecha' ? 0x1c1a1c : 0x151a26);
-       this.pvFacade.roughness = th === 'ice' ? 0.22 : 0.34;
-       facadeSnow.value = th === 'ice' ? 1 : 0;
-       this.pvFacade.envMap = this.env ?? null;
-       if (th === 'mecha' && this.pvMech) this.world.previewMecha(this.pvMech, this.env ?? null);
-       this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');
-     }
-+    // The Deep: undervattensmiljö (ytan, glastunnel, strålar, kelp, maneter, kupoler, kaustik)
-+    if (this.deep && this.deep.track !== this.track) {
-+      this.scene.remove(this.deep.group);
-+      this.deep.dispose();
-+      this.deep = null;
++    // Neon City: kretskortsväg, holografisk måne, strålkastare och reklamluftskepp
++    if (this.neonCity && this.neonCity.track !== this.track) {
++      this.scene.remove(this.neonCity.group);
++      this.neonCity.dispose();
++      this.neonCity = null;
 +    }
-+    deepU.cauK.value = 0;
-+    if (PREVIEW && th === 'water' && this.world.waterY !== null) {
-+      if (!this.deep) {
-+        this.deep = new Deep(this.track, this.world.waterY, this.worldQuality === 'low' ? 'low' : 'high', this.env ?? null);
-+        this.scene.add(this.deep.group);
-+        this.world.hideWaterPlane();
-+      }
-+      deepU.cauK.value = 1;
-+      for (const m of this.world.roadMaterials) addCaustics(m);
-+      if (this.pvFacade) addCaustics(this.pvFacade, 0.7);
-+    }
-+    // Cryo Circuit: norrsken, iskristaller, frusen sjö, frost och snöfall
-+    if (this.cryo && this.cryo.track !== this.track) {
-+      this.scene.remove(this.cryo.group);
-+      this.cryo.dispose();
-+      this.cryo = null;
-+    }
-+    if (PREVIEW && th === 'ice') {
-+      if (!this.cryo) {
-+        this.cryo = new Cryo(this.track, this.worldQuality === 'low' ? 'low' : 'high', this.env ?? null);
-+        this.scene.add(this.cryo.group);
-+      }
-+      for (const m of this.world.roadMaterials) addFrost(m);
-+    }
-+    // Titan Works: robotdetaljer, smält metall, kranar, ugnar och gnistor
-+    if (this.mecha && this.mecha.track !== this.track) {
-+      this.scene.remove(this.mecha.group);
-+      this.mecha.dispose();
-+      this.mecha = null;
-+    }
-+    if (PREVIEW && th === 'mecha') {
-+      for (const a of this.world.mechArmor) addMechDetail(a.mat, a.kind);
-+      if (!this.mecha) {
-+        const fy = this.world.mechFloor ?? -220;
-+        const robots = this.world.mechPlaces.map((p) => ({ x: p.x, z: p.z }));
-+        this.mecha = new Mecha(this.track, fy, robots, this.worldQuality === 'low' ? 'low' : 'high', this.env ?? null);
-+        this.scene.add(this.mecha.group);
++    if (PREVIEW && th === 'night') {
++      for (const m of this.world.roadMaterials) addNeonRoad(m);
++      if (!this.neonCity) {
++        this.neonCity = new NeonCity(this.track, this.worldQuality === 'low' ? 'low' : 'high', this.env ?? null);
++        this.scene.add(this.neonCity.group);
 +      }
 +    }
-+    // Chrome Spire: kromspira i stället för den gamla mörka pelaren, kromglans på fasaderna
-+    if (this.spire && this.spireTrack !== this.track) {
-+      this.scene.remove(this.spire.group);
-+      this.spire.dispose();
-+      this.spire = null;
-+    }
-+    if (PREVIEW && th === 'cyber' && this.world.spireInfo && !this.spire) {
-+      this.spire = new ChromeSpire(this.world.spireInfo, this.env ?? null);
-+      this.spireTrack = this.track;
-+      this.world.hideSpire();
-+      this.scene.add(this.spire.group);
-+    }
-+    if (PREVIEW && th === 'cyber' && this.pvFacade) {
-+      this.pvFacade.metalness = 0.85;
-+      this.pvFacade.roughness = 0.2;
-+    } else if (this.pvFacade) this.pvFacade.metalness = 0.6;
-     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
-       this.world.previewDusk(this.pvEmber);
-       this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
-@@ -1160,11 +1231,20 @@ export class Game {
-     const wy = this.world.waterY;
-     const uw = wy === null ? 0 : Math.min(1, Math.max(0, (wy - this.cam.camera.position.y) / 3 + 0.5));
-     this.underK += (uw - this.underK) * Math.min(1, dt * 8);
--    if (this.underK > 0.001) this.fogTmp.lerp(this.underCol, this.underK);
-+    if (this.underK > 0.001) {
-+      // djupare = mörkare och blåare vatten, så att ljusen lyser fram
-+      const depth = wy === null ? 0 : Math.min(1, Math.max(0, (wy - this.cam.camera.position.y) / 110));
-+      if (PREVIEW) this.underCol.setHex(0x0a5f78).lerp(this.underDeep, depth);
-+      this.fogTmp.lerp(this.underCol, this.underK);
-+    }
-     fog.color.copy(this.fogTmp);
-     fog.near = this.base.near * this.fogMul * (1 - 0.45 * v) * (1 - 0.95 * this.underK);
-     fog.far = this.base.far * this.fogMul * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
-     this.post.underwater = this.underK;
-+    this.deep?.update(this.cam.camera.position, this.underK, this.fogTmp, this.renderer.getPixelRatio());
-+    this.cryo?.update(this.cam.camera.position, this.renderer.getPixelRatio(), w.rain);
-+    this.mecha?.update(dt, this.cam.camera.position, this.renderer.getPixelRatio());
-+    this.spire?.update(dt);
+     if (PREVIEW && th === 'cyber' && this.pvFacade) {
+       this.pvFacade.metalness = 0.85;
+       this.pvFacade.roughness = 0.2;
+@@ -1245,6 +1260,7 @@ export class Game {
+     this.cryo?.update(this.cam.camera.position, this.renderer.getPixelRatio(), w.rain);
+     this.mecha?.update(dt, this.cam.camera.position, this.renderer.getPixelRatio());
+     this.spire?.update(dt);
++    this.neonCity?.update(dt, this.cam.camera.position);
      if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
      else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
      this.renderer.setClearColor(this.fogTmp);
-diff --git a/src/game/mecha.ts b/src/game/mecha.ts
+diff --git a/src/game/neoncity.ts b/src/game/neoncity.ts
 new file mode 100644
-index 0000000..d8c766c
+index 0000000..fa88619
 --- /dev/null
-+++ b/src/game/mecha.ts
-@@ -0,0 +1,419 @@
++++ b/src/game/neoncity.ts
+@@ -0,0 +1,298 @@
 +import * as THREE from 'three';
-+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 +import type { Track } from './track';
 +import { emberTime } from './preview';
 +
 +/**
-+ * Titan Works: robotfabriken. Paneldetaljer på robotarna, golv av järnplåt med kanaler av smält
-+ * metall, gnistregn, tornkranar med hängande last och smältugnar som häller glödande metall.
++ * Neon City: egen vägyta med kretsbanor där datapulser rusar framåt,
++ * en holografisk måne, svepande strålkastare och reklamluftskepp.
 + */
 +
-+const rng = (seed: number) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-+
-+/** Paneler, nitar, varningsränder och smuts på robotarnas pansar (världskoordinater, så skalan blir rätt). */
-+export function addMechDetail(m: THREE.MeshStandardMaterial, kind: string): void {
-+  if (m.userData.mcDetail) return;
-+  m.userData.mcDetail = true;
++/** Kretskortsväg: lägger kretsbanor, lödpunkter och pulser ovanpå förhandsvägen (previewRoad måste ha körts först). */
++export function addNeonRoad(m: THREE.MeshStandardMaterial): void {
++  if (m.userData.ncRoad || !m.userData.pvRoad) return;
++  m.userData.ncRoad = true;
 +  const prev = m.onBeforeCompile;
 +  const prevKey = m.customProgramCacheKey.bind(m);
-+  const armor = kind.startsWith('armor');
 +  m.onBeforeCompile = (sh, r) => {
 +    prev.call(m, sh, r);
-+    sh.vertexShader = sh.vertexShader
-+      .replace('#include <common>', '#include <common>\nvarying vec3 vMcW;\nvarying vec3 vMcN;')
-+      .replace('#include <project_vertex>', `#include <project_vertex>
++    sh.fragmentShader = sh.fragmentShader.replace(
++      '#include <emissivemap_fragment>',
++      `#include <emissivemap_fragment>
 +{
-+  vec4 w = vec4(transformed, 1.0);
-+  mat3 nm = mat3(modelMatrix);
-+  #ifdef USE_INSTANCING
-+    w = instanceMatrix * w;
-+    nm = nm * mat3(instanceMatrix);
-+  #endif
-+  vMcW = (modelMatrix * w).xyz;
-+  vMcN = normalize(nm * objectNormal);
-+}`);
-+    sh.fragmentShader = sh.fragmentShader
-+      .replace('#include <common>', `#include <common>
-+varying vec3 vMcW;
-+varying vec3 vMcN;
-+float mcH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+float mcN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+  return mix(mix(mcH(i), mcH(i + vec2(1, 0)), f.x), mix(mcH(i + vec2(0, 1)), mcH(i + vec2(1, 1)), f.x), f.y); }
-+float mcL(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
-+      .replace('#include <map_fragment>', `#include <map_fragment>
-+float mcEdge = 0.0;
-+{
-+  // triplanar: välj de två axlar som ligger i ytan
-+  vec3 an = abs(normalize(vMcN));
-+  vec2 uv = an.x > an.y && an.x > an.z ? vMcW.zy : (an.y > an.z ? vMcW.xz : vMcW.xy);
-+  float far = 1.0 - smoothstep(0.3, 1.2, max(fwidth(uv.x), fwidth(uv.y)) / 3.0);
-+  // stora plåtar (6 m) delade i mindre (2 m) i vissa rutor
-+  vec2 big = uv / 6.0;
-+  vec2 cell = floor(big);
-+  float split = step(0.8, mcH(cell));
-+  vec2 g = split > 0.5 ? uv / 3.0 : big;
-+  vec2 fg = abs(fract(g) - 0.5);
-+  float seam = max(mcL(0.5 - fg.x, 0.012), mcL(0.5 - fg.y, 0.012));
-+  // nitar längs plåtkanterna
-+  vec2 rv = fract(uv / 0.75) - 0.5;
-+  float rivet = mcL(length(rv), 0.09) * step(0.4, max(fg.x, fg.y)) * step(max(fg.x, fg.y), 0.47);
-+  // varningsränder på några plåtar
-+  float hz = ${armor ? '1.0' : '0.0'} * step(0.965, mcH(cell + 17.0));
-+  float stripe = step(0.5, fract((uv.x + uv.y) / 1.4)) * hz;
-+  // smuts: mörkare nertill och i skarvar, lite rost/oljefläckar
-+  float dirt = mcN(uv * 0.35) * 0.6 + mcN(uv * 1.7) * 0.4;
-+  float grime = smoothstep(0.45, 0.9, dirt) * 0.35;
-+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.05, 0.045), stripe * 0.85);
-+  diffuseColor.rgb *= 1.0 - (seam * 0.4 + grime * 0.8) * far;
-+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.6 + vec3(0.05), rivet * far * 0.6);
-+  mcEdge = seam * far;
-+}`)
-+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-+roughnessFactor = clamp(roughnessFactor + mcEdge * 0.25, 0.0, 1.0);`);
++  // lugnare grundlinjer, så att kretsarna bär ytan
++  roadGlow *= 0.6;
++  float trace = 0.0, pad = 0.0;
++  vec3 pulse = vec3(0.0), traceC = vec3(0.0);
++  float fy = fract(ry / 12.0) * 12.0;
++  float cell = floor(ry / 12.0);
++  for (int k = 0; k < 4; k++) {
++    float fk = float(k);
++    float baseX = -8.6 + fk * 5.733;
++    float h = rH(vec2(fk, cell)), h2 = rH(vec2(fk, cell + 1.0));
++    float x0 = baseX + (h - 0.5) * 2.2, x1 = baseX + (h2 - 0.5) * 2.2;
++    // banan byter spår i en snedsträcka mot nästa block
++    float tj = smoothstep(8.5, 11.0, fy);
++    float x = mix(x0, x1, tj);
++    float slope = (x1 - x0) / 2.5 * step(8.5, fy) * step(fy, 11.0);
++    float d = abs(rx - x) / sqrt(1.0 + slope * slope);
++    float on = step(0.18, h);
++    trace += rLine(d, 0.045) * on;
++    // lödpunkt med hål i mitten vid blockets början
++    float pd = length(vec2(rx - x0, fy - 1.5));
++    pad += rLine(abs(pd - 0.2), 0.06) * on * step(0.55, h);
++    // datapuls: ljust huvud med svans bakåt, rusar framåt längs banan
++    float hk = rH(vec2(fk, 7.0));
++    float P = 38.0 + 30.0 * hk;
++    float sp = 26.0 + 22.0 * rH(vec2(fk, 3.0));
++    float back = fract((pvT * sp - ry) / P + hk) * P;
++    float tail = exp(-back / 3.5) * (1.0 - smoothstep(0.0, 0.05, -back));
++    vec3 pc = mod(fk, 2.0) < 0.5 ? pvRoadA : pvRoadB;
++    pulse += pc * rLine(d, 0.09) * tail * on;
++    traceC += pc * rLine(d, 0.045) * on;
++  }
++  float aaN = 1.0 - smoothstep(0.08, 0.45, fwidth(ry));
++  roadGlow += (traceC * 0.7 + vec3(0.9, 0.95, 1.0) * pad * 0.9) * aaN + pulse * 5.0 * aaN;
++  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.03), clamp(trace, 0.0, 1.0) * 0.5);
++}`,
++    );
 +  };
-+  m.customProgramCacheKey = () => prevKey() + '_mcdet';
++  m.customProgramCacheKey = () => prevKey() + '_ncroad';
 +  m.needsUpdate = true;
 +}
 +
-+/** Sätt uv så att ett mönster upprepas per meter oavsett lådans storlek (för fackverk). */
-+function boxUv(w: number, h: number, d: number, per: number): THREE.BufferGeometry {
-+  const g = new THREE.BoxGeometry(w, h, d);
-+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-+  const n = g.getAttribute('normal') as THREE.BufferAttribute;
-+  for (let i = 0; i < uv.count; i++) {
-+    const nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i));
-+    const [su, sv] = nx > 0.5 ? [d, h] : ny > 0.5 ? [w, d] : [w, h];
-+    uv.setXY(i, (uv.getX(i) * su) / per, (uv.getY(i) * sv) / per);
-+  }
-+  return g.toNonIndexed();
-+}
-+
-+export class Mecha {
++export class NeonCity {
 +  readonly group = new THREE.Group();
++  private moon: THREE.Group;
++  private moonDir = new THREE.Vector3(0.55, 0.32, -0.77).normalize();
++  private lights: Array<{ mesh: THREE.Mesh; ph: number; sp: number; tilt: number }> = [];
++  private ships: Array<{ g: THREE.Group; r: number; a: number; sp: number; y: number }> = [];
++  private center = new THREE.Vector3();
 +  private mats: THREE.Material[] = [];
 +  private geos: THREE.BufferGeometry[] = [];
-+  private floor: THREE.Mesh;
-+  private lights: THREE.MeshBasicMaterial;
 +  private t = 0;
 +
 +  constructor(
 +    readonly track: Track,
-+    floorY: number,
-+    robots: { x: number; z: number }[],
 +    quality: 'high' | 'low',
 +    env: THREE.Texture | null,
 +  ) {
++    const tracks = [track, ...track.forks.map((f) => f.track)];
++    let minY = Infinity, maxY = -Infinity;
++    const box = new THREE.Box3();
++    for (const t of tracks) for (let i = 0; i < t.n; i++) {
++      const y = t.pos[i * 3 + 1];
++      minY = Math.min(minY, y);
++      maxY = Math.max(maxY, y);
++      box.expandByPoint(new THREE.Vector3(t.pos[i * 3], y, t.pos[i * 3 + 2]));
++    }
++    box.getCenter(this.center);
++    const size = box.getSize(new THREE.Vector3());
 +    const hi = quality === 'high';
-+    this.floor = this.buildFloor(floorY, env);
-+    this.group.add(this.floor);
-+    const r = rng(2024);
-+    const cranes = this.siteSpots(r, hi ? 11 : 7, 140, 320, robots);
-+    this.cranePos = cranes;
-+    this.lights = this.buildCranes(cranes, floorY, r, env);
-+    const furn = this.siteSpots(r, hi ? 6 : 4, 90, 220, robots);
-+    this.buildFurnaces(furn, floorY, env);
-+    this.buildSparks(cranes, furn, robots, floorY, hi ? 60 : 30);
++    this.moon = this.buildMoon();
++    this.group.add(this.moon);
++    this.buildSearchlights(track, minY - 25, hi ? 12 : 6);
++    this.buildAirships(env, maxY, Math.max(size.x, size.z) * 0.5, hi ? 3 : 2);
 +  }
 +
-+  private keep(m: THREE.Material, g?: THREE.BufferGeometry): void {
++  private keep<T extends THREE.Material>(m: T, g?: THREE.BufferGeometry): T {
 +    this.mats.push(m);
 +    if (g) this.geos.push(g);
++    return m;
 +  }
 +
-+  /** Platser en bit från banan (och från robotarna), med vägens höjd där. */
-+  private siteSpots(r: () => number, n: number, dMin: number, dMax: number, avoid: { x: number; z: number }[]): { x: number; z: number; y: number }[] {
-+    const t = this.track;
-+    const out: { x: number; z: number; y: number }[] = [];
-+    let guard = 0;
-+    while (out.length < n && guard++ < n * 60) {
-+      const i = Math.floor(r() * t.n);
-+      const side = r() < 0.5 ? -1 : 1;
-+      const d = dMin + r() * (dMax - dMin);
-+      const x = t.pos[i * 3] + t.right[i * 3] * side * d, z = t.pos[i * 3 + 2] + t.right[i * 3 + 2] * side * d;
-+      let ok = true;
-+      for (let k = 0; k < t.n && ok; k += 3) {
-+        const dx = t.pos[k * 3] - x, dz = t.pos[k * 3 + 2] - z;
-+        if (dx * dx + dz * dz < (dMin * 0.8) ** 2) ok = false;
-+      }
-+      for (const a of [...avoid, ...out]) if (Math.hypot(a.x - x, a.z - z) < 260) ok = false;
-+      if (ok) out.push({ x, z, y: t.pos[i * 3 + 1] });
-+    }
-+    return out;
-+  }
-+
-+  /** Golv av järnplåt med kanaler av smält metall som rinner långsamt. */
-+  private buildFloor(y: number, env: THREE.Texture | null): THREE.Mesh {
-+    const g = new THREE.PlaneGeometry(9000, 9000, 1, 1).rotateX(-Math.PI / 2);
-+    const m = new THREE.MeshStandardMaterial({ color: 0x24201e, roughness: 0.55, metalness: 0.7, envMap: env, envMapIntensity: 0.6 });
-+    m.onBeforeCompile = (sh) => {
-+      sh.uniforms.mcT = emberTime;
-+      sh.vertexShader = sh.vertexShader
-+        .replace('#include <common>', '#include <common>\nvarying vec3 vFlW;')
-+        .replace('#include <project_vertex>', '#include <project_vertex>\nvFlW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-+      sh.fragmentShader = sh.fragmentShader
-+        .replace('#include <common>', `#include <common>
-+varying vec3 vFlW;
-+uniform float mcT;
-+float fH(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-+float fN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+  return mix(mix(fH(i), fH(i + vec2(1, 0)), f.x), mix(fH(i + vec2(0, 1)), fH(i + vec2(1, 1)), f.x), f.y); }
-+float fL(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
-+        .replace('#include <map_fragment>', `#include <map_fragment>
-+float flDist = length(vFlW - cameraPosition);
-+float flFar = smoothstep(200.0, 1200.0, flDist);
-+vec2 fp = vFlW.xz;
-+// plåtar 12 m med skarvar och slitage
-+vec2 pc = floor(fp / 12.0);
-+vec2 pf = abs(fract(fp / 12.0) - 0.5);
-+float pseam = max(fL(0.5 - pf.x, 0.006), fL(0.5 - pf.y, 0.006)) * (1.0 - flFar);
-+diffuseColor.rgb *= (0.8 + 0.35 * fH(pc)) * (1.0 - pseam * 0.6) * (0.85 + 0.3 * fN(fp * 0.08));
-+// kanaler: slingrande band i ett grovt rutnät
-+float cx = abs(fract((fp.x + sin(fp.y * 0.004) * 60.0) / 260.0) - 0.5) * 260.0;
-+float cz = abs(fract((fp.y + sin(fp.x * 0.005) * 50.0) / 340.0) - 0.5) * 340.0;
-+float ch = min(cx, cz);
-+float molten = 1.0 - smoothstep(3.0, 5.0, ch);
-+float rim = (1.0 - smoothstep(5.0, 9.0, ch)) - molten;
-+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.03, 0.02), clamp(rim, 0.0, 1.0));`)
-+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-+{
-+  // flytande metall: ljusa ådror som rör sig, svalnad skorpa i fläckar
-+  vec2 fl = fp * 0.05 + vec2(mcT * 0.15, mcT * 0.1);
-+  float flow = fN(fl) * 0.6 + fN(fl * 2.7 - mcT * 0.2) * 0.4;
-+  float crust = smoothstep(0.55, 0.75, fN(fp * 0.09 + mcT * 0.03));
-+  vec3 hot = mix(vec3(1.0, 0.28, 0.03), vec3(1.0, 0.75, 0.25), smoothstep(0.4, 0.85, flow));
-+  totalEmissiveRadiance += hot * molten * (1.6 + 1.4 * flow) * (1.0 - crust * 0.75);
-+  // glöd som sprider sig ut på plåtarna bredvid
-+  totalEmissiveRadiance += vec3(0.9, 0.25, 0.04) * exp(-max(ch - 4.0, 0.0) / 9.0) * 0.22 * (1.0 - molten);
-+}`);
-+    };
-+    m.customProgramCacheKey = () => 'mcfloor';
-+    const mesh = new THREE.Mesh(g, m);
-+    mesh.position.y = y;
-+    mesh.frustumCulled = false;
-+    this.keep(m, g);
-+    return mesh;
-+  }
-+
-+  /** Tornkranar i fackverk: mast, utliggare, motvikt, vajer med hängande last och blinkande ljus. */
-+  private buildCranes(spots: { x: number; z: number; y: number }[], floorY: number, r: () => number, env: THREE.Texture | null): THREE.MeshBasicMaterial {
-+    // fackverksmönster: kryss i rutor (alfa)
-+    const c = document.createElement('canvas');
-+    c.width = c.height = 64;
-+    const g2 = c.getContext('2d')!;
-+    g2.clearRect(0, 0, 64, 64);
-+    g2.strokeStyle = '#fff';
-+    g2.lineWidth = 6;
-+    g2.strokeRect(3, 3, 58, 58);
-+    g2.lineWidth = 4;
-+    g2.beginPath();
-+    g2.moveTo(4, 4); g2.lineTo(60, 60);
-+    g2.moveTo(60, 4); g2.lineTo(4, 60);
-+    g2.stroke();
-+    const tex = new THREE.CanvasTexture(c);
-+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-+    tex.anisotropy = 4;
-+    const truss = new THREE.MeshStandardMaterial({ color: 0xffa020, roughness: 0.5, metalness: 0.4, alphaMap: tex, alphaTest: 0.5, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.8 });
-+    const solid = new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.5, metalness: 0.6, envMap: env, envMapIntensity: 0.8 });
-+    const load = new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.4, metalness: 0.3, envMap: env, envMapIntensity: 1 });
-+    const lights = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.2, 0.15), toneMapped: false });
-+    const T: THREE.BufferGeometry[] = [], S: THREE.BufferGeometry[] = [], Ld: THREE.BufferGeometry[] = [], Lt: THREE.BufferGeometry[] = [];
-+    const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, yaw: number) => {
-+      geo.rotateY(yaw);
-+      geo.translate(x, y, z);
-+      return geo;
-+    };
-+    for (const sp of spots) {
-+      const top = sp.y + 90 + r() * 110;
-+      const H = top - floorY;
-+      const yaw = r() * Math.PI * 2;
-+      const W = 5;
-+      const jib = 90 + r() * 70;
-+      const cj = jib * 0.32;
-+      // mast
-+      T.push(put(boxUv(W, H, W, 3.2), sp.x, floorY + H / 2, sp.z, yaw));
-+      // utliggare och motviktsarm
-+      const jx = (jib - cj) / 2;
-+      const jg = boxUv(jib + cj, 4, 4, 3.2).translate(jx, 0, 0);
-+      T.push(put(jg, sp.x, top + 2, sp.z, yaw));
-+      // toppspira
-+      T.push(put(boxUv(3, 16, 3, 3.2).translate(0, 8, 0), sp.x, top + 4, sp.z, yaw));
-+      // förarhytt och motvikt
-+      S.push(put(new THREE.BoxGeometry(7, 6, 6).translate(3, -3, 0).toNonIndexed(), sp.x, top, sp.z, yaw));
-+      S.push(put(new THREE.BoxGeometry(12, 8, 7).translate(-cj + 6, -4, 0).toNonIndexed(), sp.x, top + 2, sp.z, yaw));
-+      // vagn, vajer och last (en containerliknande del eller en robotarm)
-+      const tro = jib * (0.45 + r() * 0.5);
-+      const drop = 30 + r() * Math.min(120, top - sp.y + 40);
-+      S.push(put(new THREE.BoxGeometry(5, 2, 5).translate(tro, -1, 0).toNonIndexed(), sp.x, top, sp.z, yaw));
-+      S.push(put(new THREE.BoxGeometry(0.3, drop, 0.3).translate(tro, -drop / 2, 0).toNonIndexed(), sp.x, top, sp.z, yaw));
-+      const lw = 8 + r() * 8, lh = 5 + r() * 6;
-+      Ld.push(put(new THREE.BoxGeometry(lw, lh, lw * 0.6).translate(tro, -drop - lh / 2, 0).toNonIndexed(), sp.x, top, sp.z, yaw));
-+      // varningsljus: toppen, utliggarens spets och motvikten
-+      for (const [lx, ly] of [[0, 20], [jib, 1], [-cj, 2]] as [number, number][]) {
-+        Lt.push(put(new THREE.SphereGeometry(0.9, 8, 6).translate(lx, ly, 0).toNonIndexed(), sp.x, top + 2, sp.z, yaw));
-+      }
-+    }
-+    const add = (list: THREE.BufferGeometry[], mat: THREE.Material) => {
-+      if (!list.length) return;
-+      for (const gg of list) {
-+        for (const k of Object.keys(gg.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') gg.deleteAttribute(k);
-+        if (!gg.getAttribute('uv')) gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(gg.getAttribute('position').count * 2), 2));
-+      }
-+      const geo = mergeGeometries(list)!;
-+      for (const gg of list) gg.dispose();
-+      const mesh = new THREE.Mesh(geo, mat);
-+      mesh.frustumCulled = false;
-+      this.group.add(mesh);
-+      this.keep(mat, geo);
-+    };
-+    add(T, truss);
-+    add(S, solid);
-+    add(Ld, load);
-+    add(Lt, lights);
-+    this.keep(truss);
-+    tex.dispose();
-+    return lights;
-+  }
-+
-+  /** Smältugnar: grova cylindrar med glödande mynning och en stråle smält metall ner i en kanal. */
-+  private buildFurnaces(spots: { x: number; z: number; y: number }[], floorY: number, env: THREE.Texture | null): void {
-+    const body = new THREE.MeshStandardMaterial({ color: 0x2a2624, roughness: 0.6, metalness: 0.6, envMap: env, envMapIntensity: 0.6 });
-+    body.onBeforeCompile = (sh) => {
-+      sh.vertexShader = sh.vertexShader
-+        .replace('#include <common>', '#include <common>\nvarying vec3 vFuW;')
-+        .replace('#include <project_vertex>', '#include <project_vertex>\nvFuW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-+      sh.fragmentShader = sh.fragmentShader
-+        .replace('#include <common>', '#include <common>\nvarying vec3 vFuW;')
-+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-+// värmen lyser upp ugnens överdel och ringarna
-+float band = step(0.82, fract(vFuW.y / 9.0));
-+totalEmissiveRadiance += vec3(1.0, 0.35, 0.06) * band * 0.5;`);
-+    };
-+    body.customProgramCacheKey = () => 'mcfurnace';
-+    const pourMat = new THREE.ShaderMaterial({
++  /** Holografisk måne: blek skiva med kratrar, svepande rasterlinjer, glitchband och tunna ringar. */
++  private buildMoon(): THREE.Group {
++    const g = new THREE.Group();
++    const disc = new THREE.PlaneGeometry(1, 1);
++    const mat = this.keep(new THREE.ShaderMaterial({
 +      uniforms: { t: emberTime },
 +      vertexShader: /* glsl */ `
 +        varying vec2 vUv;
 +        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
 +      fragmentShader: /* glsl */ `
-+        uniform float t; varying vec2 vUv;
++        uniform float t;
++        varying vec2 vUv;
++        float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
++        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
++          return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 +        void main() {
-+          float flow = 0.6 + 0.4 * sin(vUv.y * 40.0 + t * 14.0 + sin(vUv.x * 6.28) * 2.0);
-+          vec3 c = mix(vec3(1.0, 0.3, 0.04), vec3(1.0, 0.85, 0.4), flow);
-+          gl_FragColor = vec4(c * 2.2, 1.0);
++          vec2 p = vUv * 2.0 - 1.0;
++          // glitch: ibland förskjuts ett band i sidled
++          float band = floor(p.y * 14.0 + floor(t * 3.0) * 7.0);
++          float gl = step(0.93, h(vec2(band, floor(t * 5.0)))) * (h(vec2(band, 2.0)) - 0.5) * 0.09;
++          p.x += gl;
++          float r = length(p) / 0.62;
++          float disc = 1.0 - smoothstep(0.985, 1.0, r);
++          // kratrar och mare
++          vec2 q = p * 3.2;
++          float m = n(q) * 0.55 + n(q * 2.3) * 0.3 + n(q * 6.0) * 0.15;
++          float sh = 0.55 + 0.45 * smoothstep(0.35, 0.75, m);
++          float limb = sqrt(max(0.0, 1.0 - r * r));
++          vec3 col = mix(vec3(0.55, 0.45, 0.95), vec3(0.95, 0.9, 1.0), sh) * (0.45 + 0.55 * limb);
++          // rasterlinjer och en ljus svep som rullar nedåt
++          float scan = 0.8 + 0.2 * sin(vUv.y * 420.0);
++          float sweep = exp(-pow((fract(vUv.y + t * 0.07) - 0.5) * 18.0, 2.0));
++          col *= scan;
++          col += vec3(0.4, 1.0, 1.0) * sweep * 0.35 * disc;
++          // kantglöd i cyan och yttre magentahalo
++          float rim = exp(-pow((r - 1.0) * 22.0, 2.0));
++          float halo = exp(-max(0.0, r - 1.0) * 5.0) * (1.0 - disc);
++          // två tunna ringar
++          float ring = exp(-pow((r - 1.32) * 90.0, 2.0)) * (0.6 + 0.4 * sin(atan(p.y, p.x) * 3.0 + t * 0.6))
++                     + exp(-pow((r - 1.5) * 140.0, 2.0)) * 0.5;
++          vec3 c = col * disc * 1.15 + vec3(0.3, 1.0, 1.0) * rim * 1.4 + vec3(1.0, 0.25, 0.85) * (halo * 0.45 + ring * 0.9);
++          // färgförskjutning i glitchbandet
++          c += vec3(1.0, 0.1, 0.6) * abs(gl) * 9.0 * disc;
++          gl_FragColor = vec4(c * 0.75, 1.0);
 +        }`,
-+      toneMapped: false,
-+    });
-+    const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.9, 0.2), toneMapped: false });
-+    const B: THREE.BufferGeometry[] = [], P: THREE.BufferGeometry[] = [], G: THREE.BufferGeometry[] = [];
-+    for (const sp of spots) {
-+      const H = sp.y - floorY + 40 + Math.random() * 60;
-+      const R = 18 + Math.random() * 10;
-+      B.push(new THREE.CylinderGeometry(R * 0.8, R, H, 16, 1).translate(sp.x, floorY + H / 2, sp.z));
-+      // skorsten
-+      B.push(new THREE.CylinderGeometry(4, 5, 60, 10, 1).translate(sp.x + R * 0.4, floorY + H + 30, sp.z));
-+      // glödande mynning högst upp
-+      G.push(new THREE.CylinderGeometry(R * 0.62, R * 0.62, 1.2, 16, 1).translate(sp.x, floorY + H + 0.4, sp.z));
-+      // pip och stråle ner på golvet
-+      const a = Math.random() * Math.PI * 2;
-+      const px = sp.x + Math.cos(a) * (R + 6), pz = sp.z + Math.sin(a) * (R + 6);
-+      const py = floorY + H * 0.6;
-+      const spout = new THREE.BoxGeometry(R + 8, 3, 4).translate((R + 8) / 2, 0, 0).rotateY(-a).translate(sp.x, py, sp.z);
-+      B.push(spout);
-+      P.push(new THREE.CylinderGeometry(1.4, 2.2, py - floorY, 10, 1, true).translate(px, floorY + (py - floorY) / 2, pz));
-+      G.push(new THREE.CylinderGeometry(9, 9, 0.6, 16, 1).translate(px, floorY + 0.3, pz));
-+    }
-+    const add = (list: THREE.BufferGeometry[], mat: THREE.Material) => {
-+      if (!list.length) return;
-+      const geo = mergeGeometries(list.map((x) => x.toNonIndexed()))!;
-+      for (const gg of list) gg.dispose();
++      transparent: true,
++      blending: THREE.AdditiveBlending,
++      depthWrite: false,
++      fog: false,
++    }), disc);
++    const m = new THREE.Mesh(disc, mat);
++    m.scale.setScalar(1100);
++    m.renderOrder = -1;
++    m.frustumCulled = false;
++    g.add(m);
++    return g;
++  }
++
++  /** Strålkastare från gatunivå: genomskinliga ljuskäglor som sveper över himlen. */
++  private buildSearchlights(track: Track, groundY: number, count: number): void {
++    const H = 1100;
++    const geo = new THREE.CylinderGeometry(70, 1.5, H, 28, 1, true).translate(0, H / 2, 0);
++    this.geos.push(geo);
++    const cols = [0x2af0ff, 0xff3ad0, 0xd8e4ff];
++    for (let k = 0; k < count; k++) {
++      const mat = this.keep(new THREE.ShaderMaterial({
++        uniforms: { col: { value: new THREE.Color(cols[k % 3]) }, H: { value: H } },
++        vertexShader: /* glsl */ `
++          varying float vY; varying vec3 vN; varying vec3 vV; varying float vD;
++          void main() {
++            vY = position.y;
++            vec4 wp = modelMatrix * vec4(position, 1.0);
++            vN = normalize(mat3(modelMatrix) * normal);
++            vV = normalize(cameraPosition - wp.xyz);
++            vD = distance(cameraPosition, wp.xyz);
++            gl_Position = projectionMatrix * viewMatrix * wp;
++          }`,
++        fragmentShader: /* glsl */ `
++          uniform vec3 col; uniform float H;
++          varying float vY; varying vec3 vN; varying vec3 vV; varying float vD;
++          void main() {
++            float along = vY / H;
++            float fall = pow(1.0 - along, 1.6) * smoothstep(0.0, 0.02, along);
++            float edge = pow(abs(dot(normalize(vN), vV)), 1.4);
++            gl_FragColor = vec4(col * fall * edge * 0.4 * smoothstep(60.0, 260.0, vD), 1.0);
++          }`,
++        transparent: true,
++        blending: THREE.AdditiveBlending,
++        depthWrite: false,
++        side: THREE.DoubleSide,
++        fog: false,
++      }));
 +      const mesh = new THREE.Mesh(geo, mat);
++      // vid sidan av banan, jämnt fördelade
++      const i = Math.floor(((k + 0.5) / count) * track.n) % track.n;
++      const side = k % 2 ? 1 : -1;
++      const off = 90 + ((k * 53) % 110);
++      mesh.position.set(
++        track.pos[i * 3] + track.right[i * 3] * off * side,
++        groundY,
++        track.pos[i * 3 + 2] + track.right[i * 3 + 2] * off * side,
++      );
 +      mesh.frustumCulled = false;
 +      this.group.add(mesh);
-+      this.keep(mat, geo);
-+    };
-+    add(B, body);
-+    add(P, pourMat);
-+    add(G, glowMat);
++      this.lights.push({ mesh, ph: k * 1.7, sp: 0.18 + ((k * 37) % 10) * 0.02, tilt: 0.28 + ((k * 29) % 10) * 0.025 });
++    }
 +  }
 +
-+  /** Gnistregn från kranarnas laster, ugnarnas pipar och robotarnas axlar (GPU-partiklar i båge). */
-+  private buildSparks(cranes: { x: number; z: number; y: number }[], furn: { x: number; z: number; y: number }[], robots: { x: number; z: number }[], floorY: number, per: number): void {
-+    const emit: { p: THREE.Vector3; drop: number }[] = [];
-+    for (const c of cranes) emit.push({ p: new THREE.Vector3(c.x, c.y + 40, c.z), drop: c.y + 40 - floorY });
-+    for (const f of furn) emit.push({ p: new THREE.Vector3(f.x, f.y + 10, f.z), drop: f.y + 10 - floorY });
-+    // svetsstationer nära vägen: på pelare ett stycke vid sidan
-+    const t = this.track;
-+    const r = rng(99);
-+    for (let k = 0; k < 14; k++) {
-+      const i = Math.floor(r() * t.n);
-+      const side = r() < 0.5 ? -1 : 1;
-+      const d = t.half[i] + 22 + r() * 40;
-+      emit.push({ p: new THREE.Vector3(t.pos[i * 3] + t.right[i * 3] * side * d, t.pos[i * 3 + 1] + 14 + r() * 20, t.pos[i * 3 + 2] + t.right[i * 3 + 2] * side * d), drop: 80 });
-+    }
-+    for (const rb of robots) emit.push({ p: new THREE.Vector3(rb.x + 20, t.pos[1] + 120, rb.z), drop: 200 });
-+    const n = emit.length * per;
-+    const pos = new Float32Array(n * 3), vel = new Float32Array(n * 3), prm = new Float32Array(n * 2);
-+    let o = 0;
-+    for (const e of emit) {
-+      for (let k = 0; k < per; k++, o++) {
-+        pos.set([e.p.x, e.p.y, e.p.z], o * 3);
-+        const a = r() * Math.PI * 2, sp = 6 + r() * 16;
-+        vel.set([Math.cos(a) * sp, 4 + r() * 10, Math.sin(a) * sp], o * 3);
-+        prm.set([r(), 1.2 + r() * 1.8], o * 2);
++  /** Luftskepp med holografiska reklamskärmar på sidorna och blinkande positionsljus. */
++  private buildAirships(env: THREE.Texture | null, maxY: number, radius: number, count: number): void {
++    const body = new THREE.SphereGeometry(1, 32, 16).scale(30, 26, 110);
++    const fin = new THREE.BoxGeometry(2, 34, 26).translate(0, 0, -98);
++    const finH = new THREE.BoxGeometry(60, 2, 24).translate(0, 0, -98);
++    const gond = new THREE.BoxGeometry(14, 8, 36).translate(0, -28, 6);
++    const screen = new THREE.PlaneGeometry(120, 30);
++    const lamp = new THREE.SphereGeometry(1.8, 8, 6);
++    this.geos.push(body, fin, finH, gond, screen, lamp);
++    const hull = this.keep(new THREE.MeshStandardMaterial({ color: 0x1c2030, metalness: 0.55, roughness: 0.38, envMap: env, envMapIntensity: 0.9 }));
++    const red = this.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.4) }));
++    const grn = this.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 4, 1) }));
++    const adCols: Array<[number, number]> = [[0xff3ad0, 0x2af0ff], [0xffb02a, 0xff3a6a], [0x6aff9a, 0x7a5cff]];
++    for (let k = 0; k < count; k++) {
++      const scr = this.keep(new THREE.ShaderMaterial({
++        uniforms: { t: emberTime, a: { value: new THREE.Color(adCols[k % 3][0]) }, b: { value: new THREE.Color(adCols[k % 3][1]) }, seed: { value: k * 3.7 } },
++        vertexShader: /* glsl */ `
++          varying vec2 vUv;
++          void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
++        fragmentShader: /* glsl */ `
++          uniform float t, seed; uniform vec3 a, b;
++          varying vec2 vUv;
++          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
++          void main() {
++            vec2 p = vUv;
++            float slide = floor(t * 0.25 + seed);
++            // "glyfer": block i ett rutnät som byts per bild, rullande text i nederkant
++            vec2 g = floor(vec2(p.x * 16.0, p.y * 4.0));
++            float on = step(0.45, h(g + slide * 13.0)) * step(0.2, p.y);
++            vec2 f = fract(vec2(p.x * 16.0, p.y * 4.0));
++            float blk = on * step(0.12, f.x) * step(f.x, 0.88) * step(0.15, f.y) * step(f.y, 0.85);
++            float tick = step(p.y, 0.16) * step(0.5, h(vec2(floor(p.x * 40.0 - t * 6.0), 1.0 + slide)));
++            float wipe = smoothstep(0.0, 0.08, fract(t * 0.25 + seed));
++            vec3 c = mix(a, b, p.x + 0.3 * sin(t + p.y * 3.0)) * (blk * 1.6 + 0.12) * wipe + b * tick * 1.2;
++            float frame = 1.0 - step(0.015, p.x) * step(p.x, 0.985) * step(0.04, p.y) * step(p.y, 0.96);
++            c += a * frame * 2.0;
++            c *= 0.85 + 0.15 * sin(p.y * 220.0);
++            gl_FragColor = vec4(c, 1.0);
++          }`,
++        side: THREE.DoubleSide,
++        fog: false,
++      }));
++      const g = new THREE.Group();
++      g.add(new THREE.Mesh(body, hull), new THREE.Mesh(fin, hull), new THREE.Mesh(finH, hull), new THREE.Mesh(gond, hull));
++      for (const s of [-1, 1]) {
++        const sc = new THREE.Mesh(screen, scr);
++        sc.position.set(s * 30.5, 0, 4);
++        sc.rotation.y = (s * Math.PI) / 2;
++        g.add(sc);
++        const l = new THREE.Mesh(lamp, s < 0 ? red : grn);
++        l.position.set(s * 31, -10, 60);
++        g.add(l);
 +      }
++      const top = new THREE.Mesh(lamp, red);
++      top.position.set(0, 27, 0);
++      g.add(top);
++      g.userData.top = top;
++      g.traverse((o) => { o.frustumCulled = false; });
++      this.group.add(g);
++      this.ships.push({ g, r: radius * (0.55 + 0.25 * k), a: k * 2.3, sp: (k % 2 ? -1 : 1) * (0.012 + 0.004 * k), y: maxY + 140 + k * 70 });
 +    }
-+    const g = new THREE.BufferGeometry();
-+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-+    g.setAttribute('vel', new THREE.BufferAttribute(vel, 3));
-+    g.setAttribute('prm', new THREE.BufferAttribute(prm, 2));
-+    const mat = new THREE.ShaderMaterial({
-+      uniforms: { t: emberTime, px: { value: 1 } },
-+      vertexShader: /* glsl */ `
-+        attribute vec3 vel; attribute vec2 prm;
-+        uniform float t; uniform float px;
-+        varying float vLife;
-+        void main() {
-+          // skurar: varje utsläppspunkt sprutar i stötar
-+          float cyc = fract(t / prm.y + prm.x);
-+          float age = cyc * prm.y;
-+          vec3 p = position + vel * age + vec3(0.0, -24.0, 0.0) * age * age;
-+          vLife = 1.0 - cyc;
-+          vec4 mv = viewMatrix * vec4(p, 1.0);
-+          float d = -mv.z;
-+          gl_PointSize = clamp(px * 70.0 / max(d, 1.0), 1.0, 5.0 * px) * (0.5 + vLife);
-+          gl_Position = projectionMatrix * mv;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        varying float vLife;
-+        void main() {
-+          float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5));
-+          vec3 c = mix(vec3(1.0, 0.25, 0.03), vec3(1.0, 0.9, 0.6), vLife * vLife);
-+          gl_FragColor = vec4(c * a * (0.4 + 2.2 * vLife), 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+    });
-+    const pts = new THREE.Points(g, mat);
-+    pts.frustumCulled = false;
-+    this.group.add(pts);
-+    this.keep(mat, g);
-+    this.sparkMat = mat;
 +  }
-+  private sparkMat: THREE.ShaderMaterial | null = null;
-+  cranePos: { x: number; z: number; y: number }[] = [];
 +
-+  update(dt: number, camPos: THREE.Vector3, pixelRatio: number): void {
++  update(dt: number, camPos: THREE.Vector3): void {
 +    this.t += dt;
-+    this.floor.position.set(Math.round(camPos.x / 120) * 120, this.floor.position.y, Math.round(camPos.z / 120) * 120);
-+    // blinkande varningsljus
-+    const on = Math.sin(this.t * 3.2) > 0.2 ? 3 : 0.25;
-+    this.lights.color.setRGB(on, on * 0.07, on * 0.05);
-+    if (this.sparkMat) this.sparkMat.uniforms.px.value = pixelRatio;
++    const t = this.t;
++    this.moon.position.copy(camPos).addScaledVector(this.moonDir, 2900);
++    this.moon.lookAt(camPos);
++    for (const L of this.lights) {
++      const a = L.ph + t * L.sp;
++      L.mesh.rotation.set(Math.sin(a) * L.tilt, 0, Math.cos(a * 0.8) * L.tilt, 'YXZ');
++    }
++    for (const s of this.ships) {
++      s.a += s.sp * dt;
++      const x = this.center.x + Math.cos(s.a) * s.r;
++      const z = this.center.z + Math.sin(s.a) * s.r;
++      s.g.position.set(x, s.y + Math.sin(t * 0.3 + s.a) * 6, z);
++      // nosen i färdriktningen
++      s.g.rotation.y = Math.atan2(-Math.sin(s.a) * Math.sign(s.sp), Math.cos(s.a) * Math.sign(s.sp));
++      (s.g.userData.top as THREE.Object3D).visible = (t + s.a) % 1.4 < 0.15;
++    }
 +  }
 +
 +  dispose(): void {
@@ -1664,275 +350,3 @@ index 0000000..d8c766c
 +    for (const g of this.geos) g.dispose();
 +  }
 +}
-diff --git a/src/game/post.ts b/src/game/post.ts
-index 2bfa292..49f7b37 100644
---- a/src/game/post.ts
-+++ b/src/game/post.ts
-@@ -247,7 +247,7 @@ const LOOKS: Record<string, Look> = {
-   // The Deep: djupt grönblått
-   water: { lift: [0.0, 0.02, 0.03], gain: [0.9, 1.02, 1.06], sat: 1.02, con: 1.04 },
-   // Cryo Circuit: isigt, lite avmättat
--  ice: { lift: [0.01, 0.016, 0.03], gain: [0.97, 1.0, 1.06], sat: 0.93, con: 1.05 },
-+  ice: { lift: [0.0, 0.008, 0.02], gain: [0.88, 0.92, 0.98], sat: 0.95, con: 1.08 },
-   // Titan Works: industriellt, varmt stål och hårdare kontrast
-   mecha: { lift: [0.012, 0.008, 0.0], gain: [1.05, 1.0, 0.94], sat: 0.95, con: 1.1 },
-   // Kaiten Tokyo: magenta och cyan, mättat
-diff --git a/src/game/spire.ts b/src/game/spire.ts
-new file mode 100644
-index 0000000..9a46e80
---- /dev/null
-+++ b/src/game/spire.ts
-@@ -0,0 +1,167 @@
-+import * as THREE from 'three';
-+import { emberTime } from './preview';
-+
-+/**
-+ * Chrome Spire: banans landmärke. En spegelblank kromspira mitt i spiralen – räfflad, med
-+ * avsatser, fenor nertill, ljuslinjer som pulserar uppåt i räfflorna, en krona av lutande ringar
-+ * som roterar och en ljuskägla rakt upp i regnet.
-+ */
-+export class ChromeSpire {
-+  readonly group = new THREE.Group();
-+  private mats: THREE.Material[] = [];
-+  private geos: THREE.BufferGeometry[] = [];
-+  private crown: THREE.Group = new THREE.Group();
-+  private lamp: THREE.MeshBasicMaterial;
-+  private t = 0;
-+
-+  constructor(info: { cx: number; cz: number; bottom: number; top: number; rFree: number }, env: THREE.Texture | null) {
-+    const { cx, cz, bottom } = info;
-+    const top = info.top + 260; // högre än förut: syns från hela banan
-+    const H = top - bottom;
-+    const R = Math.max(20, Math.min(70, info.rFree - 8));
-+    // profil: bred fot, smal midja, avsatser (krage) med jämna mellanrum, nål i toppen
-+    const prof: THREE.Vector2[] = [];
-+    const N = 90;
-+    for (let i = 0; i <= N; i++) {
-+      const u = i / N;
-+      let r = R * (1 - 0.62 * Math.pow(u, 1.25));
-+      r *= 1 - 0.08 * Math.sin(u * Math.PI); // svag midja
-+      const step = (u * 7) % 1;
-+      r += R * 0.06 * Math.exp(-step * 22); // krage vid varje avsats
-+      if (u > 0.9) r *= 1 - (u - 0.9) / 0.1 * 0.85; // nål
-+      prof.push(new THREE.Vector2(Math.max(0.6, r), u * H));
-+    }
-+    const shaftGeo = new THREE.LatheGeometry(prof, 72).translate(cx, bottom, cz);
-+    const chrome = new THREE.MeshStandardMaterial({ color: 0xaab4c0, metalness: 1, roughness: 0.16, envMap: env, envMapIntensity: 0.95 });
-+    const U = { spT: emberTime, spC: { value: new THREE.Vector2(cx, cz) }, spBot: { value: bottom }, spH: { value: H } };
-+    chrome.onBeforeCompile = (sh) => {
-+      Object.assign(sh.uniforms, U);
-+      sh.vertexShader = sh.vertexShader
-+        .replace('#include <common>', '#include <common>\nvarying vec3 vSpW;')
-+        .replace('#include <project_vertex>', '#include <project_vertex>\nvSpW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-+      sh.fragmentShader = sh.fragmentShader
-+        .replace('#include <common>', `#include <common>
-+varying vec3 vSpW;
-+uniform float spT, spBot, spH;
-+uniform vec2 spC;
-+float spL(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
-+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-+{
-+  // räfflor: lutar normalen i sidled så att reflexerna bryts i lodräta band
-+  vec3 radial = normalize(vec3(vSpW.x - spC.x, 0.0, vSpW.z - spC.y));
-+  vec3 tang = vec3(-radial.z, 0.0, radial.x);
-+  float tilt = sin(spFl * 6.28318) * 0.35;
-+  vec3 nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz + tang * tilt);
-+  normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
-+}`)
-+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-+float spA = atan(vSpW.z - spC.y, vSpW.x - spC.x);
-+float spU = (vSpW.y - spBot) / spH;
-+float spFl = fract(spA / 6.28318 * 36.0);
-+roughnessFactor = mix(0.08, 0.3, smoothstep(0.4, 0.5, abs(spFl - 0.5)));`)
-+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-+{
-+  // ljuslinjer i var tredje räffla, med pulser som klättrar uppåt
-+  float groove = spL(abs(spFl - 0.5) * 2.0 - 1.0 + 0.04, 0.04);
-+  float lane = step(0.66, fract(floor(spA / 6.28318 * 36.0) / 3.0 + 0.01));
-+  float puls = pow(fract(spU * 6.0 - spT * 0.35 + floor(spA * 5.73) * 0.13), 10.0);
-+  vec3 c = mix(vec3(0.16, 1.0, 0.82), vec3(1.0, 0.48, 0.1), step(0.75, fract(floor(spA / 6.28318 * 12.0) * 0.37)));
-+  totalEmissiveRadiance += c * lane * (0.35 + 3.0 * puls) * (1.0 - spU * 0.3);
-+  // tunna ringar vid varje avsats
-+  float ring = spL(abs(fract(spU * 7.0 + 0.003) - 0.003) * spH / 7.0, 0.6);
-+  totalEmissiveRadiance += vec3(0.2, 1.0, 0.85) * ring * 1.4;
-+}`);
-+    };
-+    chrome.customProgramCacheKey = () => 'spchrome';
-+    const shaft = new THREE.Mesh(shaftGeo, chrome);
-+    shaft.frustumCulled = false;
-+    this.group.add(shaft);
-+    this.keep(chrome, shaftGeo);
-+
-+    // fenor nertill: tunna kromblad som lutar ut från foten
-+    const finShape = new THREE.Shape();
-+    finShape.moveTo(0, 0);
-+    finShape.lineTo(R * 0.9, 0);
-+    finShape.lineTo(0, H * 0.42);
-+    finShape.lineTo(0, 0);
-+    const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 2.4, bevelEnabled: false });
-+    finGeo.translate(0, 0, -1.2);
-+    const fins: THREE.BufferGeometry[] = [];
-+    for (let i = 0; i < 4; i++) {
-+      const g = finGeo.clone();
-+      g.translate(R * 0.75, 0, 0);
-+      g.rotateY((i / 4) * Math.PI * 2 + Math.PI / 4);
-+      g.translate(cx, bottom, cz);
-+      fins.push(g);
-+    }
-+    for (const g of fins) {
-+      const m = new THREE.Mesh(g, chrome);
-+      m.frustumCulled = false;
-+      this.group.add(m);
-+      this.geos.push(g);
-+    }
-+    finGeo.dispose();
-+
-+    // krona: lutande ringar runt toppen som roterar långsamt
-+    const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 2.6, 2.2), toneMapped: false });
-+    const ringMat2 = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.1, 0.25), toneMapped: false });
-+    const cy = bottom + H * 0.86;
-+    const rr = R * 0.38 + 14;
-+    for (let i = 0; i < 3; i++) {
-+      const g = new THREE.TorusGeometry(rr + i * 7, 0.7, 6, 64);
-+      const m = new THREE.Mesh(g, i === 1 ? ringMat2 : ringMat);
-+      m.rotation.set(Math.PI / 2 + 0.35 * (i - 1), 0, i * 0.8);
-+      this.crown.add(m);
-+      this.geos.push(g);
-+    }
-+    this.crown.position.set(cx, cy, cz);
-+    this.group.add(this.crown);
-+    this.keep(ringMat);
-+    this.keep(ringMat2);
-+
-+    // ljuskägla rakt upp och ett blinkande ljus på nålen
-+    const beamGeo = new THREE.CylinderGeometry(2, 40, 900, 16, 1, true).translate(cx, top + 450, cz);
-+    const beamMat = new THREE.ShaderMaterial({
-+      uniforms: { t: emberTime },
-+      vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float t; varying vec2 vUv;
-+        void main() {
-+          float a = (1.0 - vUv.y) * (0.5 + 0.5 * sin(vUv.x * 60.0 + t * 0.7)) * 0.22;
-+          gl_FragColor = vec4(vec3(0.3, 1.0, 0.9) * a, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+      fog: false,
-+    });
-+    const beam = new THREE.Mesh(beamGeo, beamMat);
-+    beam.frustumCulled = false;
-+    this.group.add(beam);
-+    this.keep(beamMat, beamGeo);
-+    this.lamp = new THREE.MeshBasicMaterial({ color: 0xff2b3a, toneMapped: false });
-+    const lampGeo = new THREE.SphereGeometry(3.5, 10, 8).translate(cx, top + 2, cz);
-+    const lamp = new THREE.Mesh(lampGeo, this.lamp);
-+    this.group.add(lamp);
-+    this.keep(this.lamp, lampGeo);
-+  }
-+
-+  private keep(m: THREE.Material, g?: THREE.BufferGeometry): void {
-+    this.mats.push(m);
-+    if (g) this.geos.push(g);
-+  }
-+
-+  update(dt: number): void {
-+    this.t += dt;
-+    this.crown.rotation.y += dt * 0.12;
-+    this.crown.children.forEach((c, i) => (c.rotation.z += dt * (0.08 + i * 0.05) * (i % 2 ? -1 : 1)));
-+    const on = Math.sin(this.t * 2.4) > 0.1;
-+    this.lamp.color.setRGB(on ? 3 : 0.15, on ? 0.15 : 0.01, on ? 0.2 : 0.02);
-+  }
-+
-+  dispose(): void {
-+    for (const m of this.mats) m.dispose();
-+    for (const g of this.geos) g.dispose();
-+  }
-+}
-diff --git a/src/game/world.ts b/src/game/world.ts
-index 36f4fd6..264308f 100644
---- a/src/game/world.ts
-+++ b/src/game/world.ts
-@@ -26,7 +26,7 @@ export const THEMES: Record<Theme, ThemeCfg> = {
-   mecha: { fog: 0x14100e, near: 70, far: 1050, hemiSky: 0xb0c4d8, hemiGround: 0x3a1a10, hemiI: 1.5, sun: 0xffa060, sunI: 1.5, sunPos: [-0.5, 0.55, 0.45] },
-   cyber: { fog: 0x07181e, near: 60, far: 1000, hemiSky: 0x5ad8c8, hemiGround: 0x2a0e18, hemiI: 1.6, sun: 0xff9a3a, sunI: 1.5, sunPos: [-0.5, 0.6, 0.4] },
-   water: { fog: 0x04243a, near: 50, far: 900, hemiSky: 0x4ad0ff, hemiGround: 0x0a2a40, hemiI: 1.7, sun: 0x7affe8, sunI: 1.4, sunPos: [-0.3, 0.9, 0.3] },
--  ice: { fog: 0x142a4a, near: 90, far: 1400, hemiSky: 0xbfe0ff, hemiGround: 0x40608a, hemiI: 1.9, sun: 0xcfe8ff, sunI: 1.6, sunPos: [-0.4, 0.5, 0.5] },
-+  ice: { fog: 0x0e2040, near: 90, far: 1400, hemiSky: 0xa8d0f8, hemiGround: 0x2a4468, hemiI: 1.35, sun: 0xcfe8ff, sunI: 1.15, sunPos: [-0.4, 0.5, 0.5] },
-   dusk: { fog: 0x9a4458, near: 140, far: 1800, hemiSky: 0xffb48a, hemiGround: 0x502040, hemiI: 1.6, sun: 0xffa050, sunI: 1.7, sunPos: [-0.6, 0.28, 0.4] },
-   day: { fog: 0xbcdcf4, near: 160, far: 2100, hemiSky: 0xd8ecff, hemiGround: 0x9a7a55, hemiI: 1.9, sun: 0xfff0d0, sunI: 2.1, sunPos: [-0.5, 0.7, 0.45] },
- };
-@@ -1103,7 +1103,10 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
-       const mat = L.glow
-         ? new THREE.MeshBasicMaterial({ color: new THREE.Color(L.c).multiplyScalar(2.6) })
-         : new THREE.MeshStandardMaterial({ color: L.c, metalness: L.metal, roughness: L.rough, envMap: env, envMapIntensity: 1.3, emissive: 0x262b36, emissiveIntensity: 1 });
--      if (!L.glow) this.pbr.push(mat as THREE.MeshStandardMaterial);
-+      if (!L.glow) {
-+        this.pbr.push(mat as THREE.MeshStandardMaterial);
-+        this.mechArmor.push({ mat: mat as THREE.MeshStandardMaterial, kind: name });
-+      }
-       const im = new THREE.InstancedMesh(src.geometry, mat, this.mechMats.length);
-       this.mechMats.forEach((m4, i) => im.setMatrixAt(i, m4));
-       im.frustumCulled = false;
-@@ -1318,6 +1321,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-     this.pbr.push(mat);
-   }
- 
-+  /** The Deep i förhandsversionen har en egen vattenyta. */
-+  hideWaterPlane(): void {
-+    if (this.waterMesh) this.waterMesh.visible = false;
-+  }
-+
-   /** Miljöreflektioner för vägen och barriärerna. */
-   setEnv(tex: THREE.Texture): void {
-     for (const m of this.pbr) {
-@@ -2654,6 +2662,16 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-   /** Spiraltornet: ett högt, ljusprydt torn mitt i korkskruven (banan varvar upp runt det). */
-   private gears: Array<{ o: THREE.Object3D; w: number }> = [];
-   private mechSpots: Array<{ s: number; x: number; z: number }> = [];
-+  /** robotarnas pansarmaterial (förhandsversionen lägger på paneldetaljer) */
-+  mechArmor: { mat: THREE.MeshStandardMaterial; kind: string }[] = [];
-+  /** lägsta fotpunkt bland robotarna (golvhöjd) */
-+  get mechFloor(): number | null {
-+    if (!this.mechMats.length) return null;
-+    return Math.min(...this.mechMats.map((m) => m.elements[13]));
-+  }
-+  get mechPlaces(): Array<{ s: number; x: number; z: number }> {
-+    return this.mechSpots;
-+  }
-   private spireLamp?: THREE.Mesh;
-   private finishMat?: THREE.MeshBasicMaterial;
-   private finishBeam?: THREE.MeshBasicMaterial;
-@@ -2677,6 +2695,15 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-     const H = top - bottom;
-     const g = this.group;
-     const rBot = 46, rTop = 24;
-+    // fri radie: närmaste vägkant runt spiran
-+    let rFree = Infinity;
-+    for (let i = 0; i < track.n; i++) {
-+      const y = track.pos[i * 3 + 1];
-+      if (y < y0 - 40 || y > y1 + 40) continue;
-+      rFree = Math.min(rFree, Math.hypot(track.pos[i * 3] - cx, track.pos[i * 3 + 2] - cz) - track.half[i]);
-+    }
-+    this.spireInfo = { cx, cz, bottom, top, rFree };
-+    const spireStart = g.children.length;
-     const body = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, H, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x07161a }));
-     body.position.set(cx, bottom + H / 2, cz);
-     g.add(body);
-@@ -2708,6 +2735,15 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-     lamp.position.set(cx, top + 152, cz);
-     g.add(lamp);
-     this.spireLamp = lamp;
-+    this.spireParts = g.children.slice(spireStart);
-+  }
-+  /** spirans mått (för förhandsversionens kromspira) */
-+  spireInfo: { cx: number; cz: number; bottom: number; top: number; rFree: number } | null = null;
-+  private spireParts: THREE.Object3D[] = [];
-+  hideSpire(): void {
-+    for (const o of this.spireParts) o.visible = false;
-+    this.spireBody = null;
-+    this.spireLamp = undefined;
-   }
- 
-   private buildTunnel(track: Track): void {
