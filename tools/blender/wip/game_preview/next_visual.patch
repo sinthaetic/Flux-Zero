@@ -1,0 +1,289 @@
+diff --git a/src/game/game.ts b/src/game/game.ts
+index 528bb91..1169045 100644
+--- a/src/game/game.ts
++++ b/src/game/game.ts
+@@ -8,7 +8,7 @@ const BARRIERS_ON = false;
+ const INTRO_S = 3.6;
+ import { isTV } from '../env';
+ import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostLap } from './ghost';
+-import { SHIPS, setShipEnv, currentShipEnv, type ShipDef } from './shipmodels';
++import { SHIPS, setShipEnv, currentShipEnv, setShipRim, shipRim, type ShipDef } from './shipmodels';
+ import { ShipStudio } from './studio';
+ import { buildEnv } from './envmap';
+ import { AiDriver, type Difficulty } from './ai';
+@@ -245,6 +245,15 @@ export class Game {
+     this.sunLight.intensity = th.sunI;
+     this.sunLight.position.set(...th.sunPos);
+     this.post.setDay(!isNight(this.track.def.theme));
++    this.post.setLook(this.track.def.theme);
++    {
++      const RIM: Record<string, [number, number]> = {
++        night: [0x29e8ff, 0.35], day: [0xffb070, 0.22], dusk: [0xff6a3a, 0.35], cyber: [0x2affd0, 0.3],
++        water: [0x2affd0, 0.3], ice: [0x9ad8ff, 0.3], mecha: [0xff7a2a, 0.3], tokyo: [0xff4fd8, 0.42],
++      };
++      const rim = RIM[this.track.def.theme] ?? RIM.night;
++      setShipRim(rim[0], rim[1]);
++    }
+     this.post.halo = PREVIEW && this.track.def.theme === 'tokyo' ? 1 : 0;
+     if (this.post.halo) {
+       // klarare luft: mindre glöd från medelljusa ytor
+@@ -362,7 +371,7 @@ export class Game {
+   /** Blank/blöt väg: rita spegelbilden i vägbanans plan där spelaren är. */
+   private renderMirror(f: { pos: THREE.Vector3; up: THREE.Vector3 }, cam: THREE.PerspectiveCamera): void {
+     const night = isNight(this.track.def.theme);
+-    const k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
++    const k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? (this.track.def.theme === 'tokyo' ? 0.42 : 0.32) : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
+     this.mirror.uniforms.mirrorK.value = k;
+     if (k < 0.01) return;
+     cam.updateMatrixWorld();
+@@ -542,9 +551,10 @@ export class Game {
+     }
+     const e = 1 - Math.pow(1 - this.popT, 3);
+     st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight);
+-    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK, hl = this.post.halo;
++    const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK, hl = this.post.halo, rimK = shipRim.k.value;
+     this.post.bloomK = 0.45;
+     this.post.halo = 0;
++    shipRim.k.value = 0;
+     this.post.sunDir = null;
+     this.post.underwater = 0;
+     this.post.motionBlur = 0;
+@@ -555,6 +565,7 @@ export class Game {
+     this.post.motionBlur = mb;
+     this.post.bloomK = bk;
+     this.post.halo = hl;
++    shipRim.k.value = rimK;
+     this.onFrame(dt);
+   }
+   private leaveStudio(): void {
+diff --git a/src/game/mirror.ts b/src/game/mirror.ts
+index 2554bdf..4f076c9 100644
+--- a/src/game/mirror.ts
++++ b/src/game/mirror.ts
+@@ -56,7 +56,12 @@ export class RoadMirror {
+             if (mk > 0.001) {
+               // ytans struktur (bump) bryter upp spegelbilden lite
+               vec2 muv = vMirror.xy / vMirror.w + normal.xy * 0.035;
+-              vec3 mc = texture2D(tMirror, muv).rgb;
++              // blank asfalt: ljuskällor dras ut på höjden till mjuka strimmor; strävare yta = längre och suddigare
++              float rgh = clamp(roughnessFactor, 0.0, 1.0);
++              float spr = 0.004 + 0.034 * rgh;
++              vec3 mc = texture2D(tMirror, muv).rgb * 0.3;
++              mc += (texture2D(tMirror, muv + vec2(0.0, spr)).rgb + texture2D(tMirror, muv - vec2(0.0, spr)).rgb) * 0.21;
++              mc += (texture2D(tMirror, muv + vec2(spr * 0.18, spr * 2.4)).rgb + texture2D(tMirror, muv - vec2(spr * 0.18, spr * 2.4)).rgb) * 0.14;
+               float off = abs(dot(vMirrorW, mirrorPlane.xyz) - mirrorPlane.w);
+               float fade = 1.0 - smoothstep(1.5, 6.0, off);
+               vec3 vd = normalize(vViewPosition);
+diff --git a/src/game/post.ts b/src/game/post.ts
+index 13b727a..a62dff8 100644
+--- a/src/game/post.ts
++++ b/src/game/post.ts
+@@ -36,6 +36,7 @@ const COMPOSITE = /* glsl */ `
+ uniform sampler2D tScene; uniform sampler2D tBloom;
+ uniform float strength; uniform float halo; uniform float aberr; uniform float vignette;
+ uniform float mblur; uniform vec4 drops[32]; uniform vec4 dropV[32]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
++uniform vec3 gLift; uniform vec3 gGain; uniform float gSat; uniform float gCon;
+ varying vec2 vUv;
+ void main() {
+   vec2 d = vUv - 0.5;
+@@ -147,6 +148,17 @@ void main() {
+   gcol = mix(vec3(sh), gcol, 1.12);
+   gcol += mix(vec3(0.0, 0.012, 0.03), vec3(0.025, 0.006, 0.0), ll) * (1.0 - ll * 0.5);
+   col = mix(col, max(gcol, 0.0), grade);
++  // banans egen färgton (filmisk look): lyft skuggor mot en färg, tona högdagrar, mättnad och kontrast
++  {
++    vec3 cc = clamp(col, 0.0, 1.0);
++    vec3 gc = col * gGain + gLift * (1.0 - cc) * (1.0 - cc);
++    float gy = dot(gc, vec3(0.299, 0.587, 0.114));
++    gc = max(mix(vec3(gy), gc, gSat), 0.0);
++    vec3 sq = sqrt(gc);
++    sq = (sq - 0.45) * gCon + 0.45;
++    gc = max(sq, 0.0) * max(sq, 0.0);
++    col = mix(col, gc, grade);
++  }
+   // dither mot bandning i mörka toningar
+   col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0);
+   col *= 1.0 - dot(d, d) * vignette;
+@@ -173,6 +185,31 @@ void main() {
+   #include <colorspace_fragment>
+ }`;
+ 
++/**
++ * Färgton per tema, som en filmisk "grade": lift = färg i skuggorna, gain = färg i ljuset,
++ * sat = mättnad, con = kontrast. Hålls subtilt – det ska kännas, inte synas som ett filter.
++ */
++type Look = { lift: [number, number, number]; gain: [number, number, number]; sat: number; con: number };
++const LOOKS: Record<string, Look> = {
++  none: { lift: [0, 0, 0], gain: [1, 1, 1], sat: 1, con: 1 },
++  // Neon City: kalla, blågröna skuggor och rosa-violett i ljuset
++  night: { lift: [0.0, 0.012, 0.03], gain: [1.04, 0.98, 1.05], sat: 1.12, con: 1.07 },
++  // Sun Coast (kvällskust): varmt guldljus, blå skuggor
++  day: { lift: [0.0, 0.01, 0.028], gain: [1.07, 1.0, 0.9], sat: 1.08, con: 1.05 },
++  // Ember Canyon: glödande orange, plommonfärgade skuggor
++  dusk: { lift: [0.022, 0.0, 0.026], gain: [1.08, 0.95, 0.86], sat: 1.1, con: 1.09 },
++  // Chrome Spire: kall krom och turkos
++  cyber: { lift: [0.0, 0.016, 0.022], gain: [0.98, 1.02, 1.06], sat: 1.06, con: 1.06 },
++  // The Deep: djupt grönblått
++  water: { lift: [0.0, 0.02, 0.03], gain: [0.9, 1.02, 1.06], sat: 1.02, con: 1.04 },
++  // Cryo Circuit: isigt, lite avmättat
++  ice: { lift: [0.01, 0.016, 0.03], gain: [0.97, 1.0, 1.06], sat: 0.93, con: 1.05 },
++  // Titan Works: industriellt, varmt stål och hårdare kontrast
++  mecha: { lift: [0.012, 0.008, 0.0], gain: [1.05, 1.0, 0.94], sat: 0.95, con: 1.1 },
++  // Kaiten Tokyo: magenta och cyan, mättat
++  tokyo: { lift: [0.016, 0.0, 0.032], gain: [1.05, 0.97, 1.06], sat: 1.15, con: 1.06 },
++};
++
+ /** Bloom (kvartsupplösning), lätt kromatisk aberration vid boost och vinjett. */
+ export class Post {
+   readonly supported: boolean;
+@@ -201,6 +238,16 @@ export class Post {
+     this.extract.uniforms.threshold.value = v;
+   }
+ 
++  /** Banans färgton (se LOOKS). */
++  setLook(theme: string): void {
++    const l = LOOKS[theme] ?? LOOKS.night;
++    const u = this.comp.uniforms;
++    (u.gLift.value as THREE.Vector3).set(...l.lift);
++    (u.gGain.value as THREE.Vector3).set(...l.gain);
++    u.gSat.value = l.sat;
++    u.gCon.value = l.con;
++  }
++
+   setDay(day: boolean): void {
+     this.bloomK = day ? 0.3 : 1;
+     this.extract.uniforms.threshold.value = day ? 0.85 : 0.55;
+@@ -234,6 +281,10 @@ export class Post {
+       sunU: { value: new THREE.Vector3(0.5, 0.5, 0) },
+       sunCol: { value: new THREE.Color(1, 0.9, 0.7) },
+       mblur: { value: 0 },
++      gLift: { value: new THREE.Vector3() },
++      gGain: { value: new THREE.Vector3(1, 1, 1) },
++      gSat: { value: 1 },
++      gCon: { value: 1 },
+     });
+     this.liteMat = mk(LITE, { tScene: { value: null }, px: { value: new THREE.Vector2(0.001, 0.001) } });
+     this.quad = new THREE.Mesh(geo, this.extract);
+diff --git a/src/game/preview.ts b/src/game/preview.ts
+index 0c2a1f7..0ae53ea 100644
+--- a/src/game/preview.ts
++++ b/src/game/preview.ts
+@@ -146,15 +146,17 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+   m.onBeforeCompile = (sh) => {
+     sh.uniforms.pvSnow = facadeSnow;
+     sh.vertexShader = sh.vertexShader
+-      .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;')
++      .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;\nvarying float vPvH;')
+       .replace('#include <project_vertex>', `#include <project_vertex>
+         vec4 pvW = vec4(transformed, 1.0);
+         mat3 pvM = mat3(modelMatrix);
+         vPvId = 0.0;
++        vPvH = transformed.y;
+         #ifdef USE_INSTANCING
+           pvW = instanceMatrix * pvW;
+           pvM = pvM * mat3(instanceMatrix);
+           vPvId = float(gl_InstanceID);
++          vPvH = pvW.y - instanceMatrix[3][1];
+         #endif
+         vPvPos = (modelMatrix * pvW).xyz;
+         vPvN = pvM * objectNormal;`);
+@@ -163,6 +165,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+         varying vec3 vPvPos;
+         varying vec3 vPvN;
+         varying float vPvId;
++        varying float vPvH;
+         uniform float pvSnow;
+         float pvHash(vec2 p) {
+           vec3 p3 = fract(vec3(mod(p.xyx, 4096.0)) * 0.1031);
+@@ -198,7 +201,15 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+             float pat = mix(win * lit, 0.085, smoothstep(0.14, 0.45, aa));
+             totalEmissiveRadiance += wc * pat * 1.1;
+           }
+-        }`);
++        }`)
++      .replace('#include <opaque_fragment>', `{
++          // förbakad känsla: mörkare nertill (gatan är trång och skuggig), svagt neonsken från gatan på de nedersta våningarna
++          float pvAo = 0.42 + 0.58 * smoothstep(0.0, 55.0, vPvH);
++          float sd = pvHash(vec2(floor(vPvId + 0.5) * 3.7, 1.3));
++          vec3 street = mix(vec3(1.0, 0.18, 0.68), vec3(0.1, 0.78, 1.0), step(0.5, sd));
++          outgoingLight = outgoingLight * pvAo + street * exp(-max(vPvH, 0.0) / 9.0) * 0.16 * (1.0 - pvSnow);
++        }
++        #include <opaque_fragment>`);
+   };
+   m.customProgramCacheKey = () => 'pvfacade';
+   return m;
+diff --git a/src/game/ship.ts b/src/game/ship.ts
+index 072cdba..0bdc66b 100644
+--- a/src/game/ship.ts
++++ b/src/game/ship.ts
+@@ -205,6 +205,24 @@ export class Ship {
+       }),
+     );
+     this.underglow.matrixAutoUpdate = false;
++    this.underglow.renderOrder = 1;
++    // kontaktskugga: mjuk mörk fläck under skeppet som förankrar det mot vägen (ritas före ljuspölen)
++    const contact = new THREE.Mesh(
++      new THREE.PlaneGeometry(9, 12),
++      new THREE.MeshBasicMaterial({
++        map: (this.underglow.material as THREE.MeshBasicMaterial).map,
++        color: 0x000000,
++        transparent: true,
++        opacity: 0.55,
++        depthWrite: false,
++        polygonOffset: true,
++        polygonOffsetFactor: -3,
++      }),
++    );
++    contact.scale.set(0.62, 0.6, 1);
++    contact.position.z = -0.03;
++    contact.renderOrder = 0;
++    this.underglow.add(contact);
+     this.beam = new THREE.Mesh(
+       new THREE.CylinderGeometry(1.6, 1.6, 1, 16, 1, true),
+       new THREE.MeshBasicMaterial({ color: 0x19e6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+diff --git a/src/game/shipmodels.ts b/src/game/shipmodels.ts
+index 738b2c6..630ab2a 100644
+--- a/src/game/shipmodels.ts
++++ b/src/game/shipmodels.ts
+@@ -417,6 +417,33 @@ function fromGlb(d: ShipDef, mats: Record<string, THREE.Material>): ShipModel {
+ }
+ 
+ const stdMats = new Set<THREE.MeshStandardMaterial>();
++/** Kantljus på skeppen i banans neonfärg (fresnel), så de lyfts mot omgivningen. Delas av alla skepp. */
++export const shipRim = { c: { value: new THREE.Color(0x29e8ff) }, k: { value: 0 } };
++export function setShipRim(hex: number, k: number): void {
++  shipRim.c.value.setHex(hex);
++  shipRim.k.value = k;
++}
++function addRim(mat: THREE.MeshStandardMaterial): void {
++  if (mat.userData.fzRim) return;
++  mat.userData.fzRim = true;
++  const prev = mat.onBeforeCompile;
++  mat.onBeforeCompile = (sh, r) => {
++    prev?.call(mat, sh, r);
++    sh.uniforms.shipRimC = shipRim.c;
++    sh.uniforms.shipRimK = shipRim.k;
++    sh.fragmentShader = sh.fragmentShader
++      .replace('#include <common>', '#include <common>\nuniform vec3 shipRimC;\nuniform float shipRimK;')
++      .replace(
++        '#include <opaque_fragment>',
++        `{ float fr = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 3.0);
++           outgoingLight += shipRimC * fr * shipRimK; }
++         #include <opaque_fragment>`,
++      );
++  };
++  const key = mat.customProgramCacheKey?.bind(mat);
++  mat.customProgramCacheKey = () => (key ? key() : '') + '|rim';
++  mat.needsUpdate = true;
++}
+ let shipEnv: THREE.Texture | null = null;
+ /** Miljöreflektioner för alla skeppsmaterial (byts vid banbyte). */
+ export function currentShipEnv(): THREE.Texture | null {
+@@ -554,6 +581,7 @@ function fromBaked(d: ShipDef): ShipModel {
+       mat.userData.fzBaked = true;
+       if (!mat.emissive || mat.emissive.getHex() === 0) mat.color.multiplyScalar(0.72);
+       mat.envMapIntensity = 0.6;
++      if (!mat.emissive || mat.emissive.getHex() === 0) addRim(mat);
+     }
+     if (mat.isMeshStandardMaterial) {
+       stdMats.add(mat);
