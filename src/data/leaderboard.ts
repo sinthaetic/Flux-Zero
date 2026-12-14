@@ -180,13 +180,13 @@ function addPending(track: string, e: ScoreEntry): void {
   save('pendingScores', all);
 }
 async function flushPending(remote: SupabaseStore): Promise<void> {
-  // engångsimport: bästa lokala tid per bana (t.ex. Tokyo-tider som servern tidigare avvisade)
-  if (!load<boolean>('pendingSeeded1', false)) {
-    for (const t of ['kaiten']) {
+  // engångsimport: bästa lokala tid per bana (tider som servern avvisade eller som aldrig kom fram)
+  if (!load<boolean>('pendingSeeded2', false)) {
+    for (const t of ['neon', 'sun', 'dusk', 'cyber', 'abyss', 'cryo', 'mecha', 'kaiten']) {
       const best = load<ScoreEntry[]>(t === 'neon' ? 'scores' : `scores.${t}`, []).sort((a, b) => a.ms - b.ms)[0];
       if (best) addPending(t, best);
     }
-    save('pendingSeeded1', true);
+    save('pendingSeeded2', true);
   }
   const all = load<Pending>('pendingScores', {});
   for (const [track, e] of Object.entries(all)) {
