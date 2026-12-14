@@ -11,8 +11,9 @@ import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostL
 import { SHIPS, setShipEnv, currentShipEnv, setShipRim, shipRim, type ShipDef } from './shipmodels';
 import { ShipStudio } from './studio';
 import { buildEnv } from './envmap';
-import { AiDriver, type Difficulty } from './ai';
+import { AiDriver, setPressLookup, type Difficulty } from './ai';
 import { ItemSystem, type ItemId } from './items';
+import { Hazards, type HazardKind } from './hazards';
 import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
@@ -40,6 +41,10 @@ export interface GameEvents {
   itemUsed(item: ItemId): void;
   itemHit(item: ItemId): void;
   itemScored(item: ItemId): void;
+  /** Spelaren träffades av en banfara. */
+  hazard(kind: HazardKind): void;
+  /** Press slog ner nära spelaren (0–1). */
+  slam(k: number): void;
   /** En special tändes (player = spelarens egen). */
   special(id: SpecialId, player: boolean): void;
   /** Spelaren passerar en avfart: true = tog sidovägen. */
@@ -83,6 +88,7 @@ export class Game {
   track: Track;
   world: World;
   items!: ItemSystem;
+  hazards: Hazards | null = null;
   private hemi = new THREE.HemisphereLight();
   private sunLight = new THREE.DirectionalLight();
   private worldQuality: 'high' | 'low';
@@ -407,6 +413,30 @@ export class Game {
   }
 
   private makeItems(): void {
+    if (this.hazards) {
+      this.scene.remove(this.hazards.group);
+      this.hazards.dispose();
+    }
+    this.hazards = PREVIEW ? new Hazards(this.track) : null;
+    const hz = this.hazards;
+    setPressLookup(hz && hz.hasPresses ? (sh, d) => hz.pressAhead(sh, d) : null);
+    if (this.hazards) {
+      this.scene.add(this.hazards.group);
+      this.hazards.onHit = (s, kind) => {
+        if (s !== this.ship) return;
+        this.cam.addShake(1.2);
+        this.events.hazard?.(kind);
+      };
+      this.hazards.onStrike = (near) => {
+        this.weather.flash = Math.max(this.weather.flash, near ? 1 : 0.6);
+        this.weather.onThunder(near ? 0.05 : 0.5, near ? 1 : 0.7);
+        if (near) this.cam.addShake(0.5);
+      };
+      this.hazards.onSlam = (k) => {
+        this.cam.addShake(0.6 * k);
+        this.events.slam?.(k);
+      };
+    }
     if (this.items) this.scene.remove(this.items.group);
     this.items = new ItemSystem(this.track);
     this.scene.add(this.items.group);
@@ -819,6 +849,7 @@ export class Game {
       this.updateSpecials(dt, all, true);
       if (this.controls.item()) this.items.use(this.ship, all);
       this.items.update(dt, all, this.ship);
+      this.hazards?.update(dt, all, this.ship, { rain: this.weather.rain, visible: this.weather.visible, theme: this.track.def.theme }, true);
     } else {
       // meny / efter mål: autopilot
       const cruise = this.state === 'finished' ? 95 : 105;

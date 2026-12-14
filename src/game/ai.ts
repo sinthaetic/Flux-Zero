@@ -19,6 +19,12 @@ export interface AiOutput {
 
 
 /** Datorförare: håller en fil, väjer för skepp framför, tar boostplattor och boostar på raksträckor. */
+/** Pressar framför ett skepp (sätts av banfarorna, null utan pressar). */
+export let pressLookup: ((sh: Ship, dist: number) => { s: number; x: number; w: number }[]) | null = null;
+export function setPressLookup(f: typeof pressLookup): void {
+  pressLookup = f;
+}
+
 export class AiDriver {
   private lane: number;
   private laneT = 0;
@@ -29,6 +35,8 @@ export class AiDriver {
   private ramUntil = 0;
   private skipSeen: object | null = null;
   private brSeen = new Map<object, boolean>();
+  private pressKey = '';
+  private pressMiss = false;
   private takeSkip = false;
   private forkSeen: object | null = null;
   private takeFork = false;
@@ -147,6 +155,21 @@ export class AiDriver {
         if (cands.length) target = cands.reduce((a, c) => (Math.abs(c - target) < Math.abs(a - target) ? c : a));
       }
       if (this.brSeen.size > 40) this.brSeen.clear();
+    }
+    // stamp-pressar: väj till fri fil (lätt AI missar ibland)
+    const prs = pressLookup ? pressLookup(me, 110) : [];
+    if (prs.length) {
+      const key = prs.map((q) => q.s).join();
+      if (key !== this.pressKey) {
+        this.pressKey = key;
+        this.pressMiss = Math.random() < (this.diff === 'easy' ? 0.35 : this.diff === 'normal' ? 0.15 : 0.04);
+      }
+      const hit = this.pressMiss ? undefined : prs.find((q) => Math.abs(target - q.x) < q.w / 2 + 2.4);
+      if (hit) {
+        const side = track.halfAt(me.s + 25) - 3;
+        const cands = [-side, 0, side, hit.x - hit.w / 2 - 3, hit.x + hit.w / 2 + 3].filter((c) => Math.abs(c) <= side && prs.every((q) => Math.abs(q.s - hit.s) > 20 || Math.abs(c - q.x) > q.w / 2 + 2.2));
+        if (cands.length) target = cands.reduce((a, c) => (Math.abs(c - target) < Math.abs(a - target) ? c : a));
+      }
     }
     // förgrening: välj väg (slumpas en gång per avfart) och håll rätt fil
     let fk = null as (typeof track.forks)[number] | null;

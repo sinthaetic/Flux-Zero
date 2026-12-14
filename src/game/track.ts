@@ -354,24 +354,28 @@ export class Track {
     if (!open) this.genBarriers();
   }
 
+  /** Ren raksträcka utan hopp, hål, avfarter, loopar eller skarpa kurvor (för spärrar och faror). */
+  clearAt(s: number): boolean {
+    const L = this.length;
+    const near = (s: number, a: number, b: number, m0: number, m1: number): boolean => s > a - m0 && s < b + m1;
+    if (s < 420 || s > L - 320) return false;
+    for (const g of this.gaps) if (near(s, g.s0, g.s1, 110, 40)) return false;
+    for (const h of this.holes) if (near(s, h.s0, h.s1, 90, 30)) return false;
+    for (const f of this.forks) if (near(s, f.sa, f.sb, 90, 40)) return false;
+    for (const l of this.loops) if (near(s, l.s0, l.s1, 80, 80)) return false;
+    for (const k of this.skips) if (near(s, k.s0, k.s1, 120, 40)) return false;
+    for (const ro of this.rolls) if (near(s, ro.s0, ro.s1, 40, 40)) return false;
+    if (Math.abs(this.curv[Math.floor(s / this.ds) % this.n]) > 0.011) return false;
+    return true;
+  }
+
   /** Spärrar: enstaka block, par med lucka och slalom – på rena sträckor, med fast slump per bana. */
   private genBarriers(): void {
     let seed = 7;
     for (const ch of this.def.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
     const rnd = (): number => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
     const L = this.length;
-    const near = (s: number, a: number, b: number, m0: number, m1: number): boolean => s > a - m0 && s < b + m1;
-    const clear = (s: number): boolean => {
-      if (s < 420 || s > L - 320) return false;
-      for (const g of this.gaps) if (near(s, g.s0, g.s1, 110, 40)) return false;
-      for (const h of this.holes) if (near(s, h.s0, h.s1, 90, 30)) return false;
-      for (const f of this.forks) if (near(s, f.sa, f.sb, 90, 40)) return false;
-      for (const l of this.loops) if (near(s, l.s0, l.s1, 80, 80)) return false;
-      for (const k of this.skips) if (near(s, k.s0, k.s1, 120, 40)) return false;
-      for (const ro of this.rolls) if (near(s, ro.s0, ro.s1, 40, 40)) return false;
-      if (Math.abs(this.curv[Math.floor(s / this.ds) % this.n]) > 0.011) return false;
-      return true;
-    };
+    const clear = (s: number): boolean => this.clearAt(s);
     let s = 480 + rnd() * 120;
     while (s < L - 320) {
       const pat = rnd();

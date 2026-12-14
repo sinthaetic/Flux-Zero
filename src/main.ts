@@ -493,6 +493,15 @@ game.events = {
     buzz([20, 30, 40]);
     ui.banner(t(('sp_' + id) as 'sp_jammer').toUpperCase() + '!', 'gold');
   },
+  hazard: (kind) => {
+    audio.hitSfx(kind === 'press' ? 'mine' : 'pulse');
+    buzz([60, 30, 90]);
+    ui.banner(t(kind === 'press' ? 'hitPress' : 'hitStrike'), 'hot');
+  },
+  slam: (k) => {
+    audio.impactSfx(0.4 + 0.6 * k);
+    if (k > 0.6) buzz(25);
+  },
   itemScored: (id) => {
     audio.hitSfx(id);
     ui.banner(t(id === 'seeker' ? 'scoreSeeker' : id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
