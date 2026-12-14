@@ -279,6 +279,29 @@ export class Post {
   halo = 0;
   /** Linssmuts i motljus (0 = av). */
   dirt = 0.9;
+  /** Linssmutsen tänds bara ibland: en kort glimt med 8–22 s mellanrum, inte hela tiden. */
+  private flareT = -1;
+  private flareWait = 6 + Math.random() * 10;
+  private flareLast = 0;
+  private flareEnv(): number {
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.1, this.flareLast ? now - this.flareLast : 0);
+    this.flareLast = now;
+    if (this.flareT < 0) {
+      this.flareWait -= dt;
+      if (this.flareWait <= 0) this.flareT = 0;
+      return 0;
+    }
+    this.flareT += dt;
+    const D = 1.5;
+    if (this.flareT >= D) {
+      this.flareT = -1;
+      this.flareWait = 8 + Math.random() * 14;
+      return 0;
+    }
+    const t = this.flareT;
+    return Math.min(1, t / 0.25) * (1 - Math.max(0, (t - 0.35) / (D - 0.35)) ** 1.5);
+  }
 
   setThreshold(v: number): void {
     this.extract.uniforms.threshold.value = v;
@@ -416,8 +439,9 @@ export class Post {
     this.comp.uniforms.tBloom.value = this.a.texture;
     this.comp.uniforms.aberr.value = 0.0015 + boost * 0.012;
     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
-    this.comp.uniforms.halo.value = this.halo;
-    this.comp.uniforms.dirtK.value = this.dirt;
+    const flare = this.flareEnv();
+    this.comp.uniforms.halo.value = this.halo * flare;
+    this.comp.uniforms.dirtK.value = this.dirt * flare;
     this.comp.uniforms.mblur.value = this.motionBlur;
     this.comp.uniforms.under.value = this.underwater;
     const su = this.comp.uniforms.sunU.value as THREE.Vector3;

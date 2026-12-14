@@ -88,10 +88,10 @@ export class SupabaseStore implements LeaderboardStore {
     const t = await this.top(MAX);
     return t.length < MAX || ms < t[t.length - 1].ms;
   }
-  async submit(e: ScoreEntry): Promise<void> {
+  async submit(e: ScoreEntry, track = currentTrack): Promise<void> {
     const r = await this.call('/rest/v1/rpc/submit_score', {
       method: 'POST',
-      body: JSON.stringify({ p_track: currentTrack, p_name: asciiName(e.name), p_ms: Math.round(e.ms), p_device: deviceId() }),
+      body: JSON.stringify({ p_track: track, p_name: asciiName(e.name), p_ms: Math.round(e.ms), p_device: deviceId() }),
     });
     if (!r.ok) throw new Error('leaderboard submit failed');
   }
@@ -163,8 +163,40 @@ export function createStore(): AppStore {
     qualifies: (ms) => remote.qualifies(ms).then((r) => ((st.source = 'global'), r), () => ((st.source = 'local'), local.qualifies(ms))),
     submit: async (e) => {
       await local.submit(e);
-      await remote.submit(e).catch(() => undefined);
+      const track = currentTrack;
+      // kom tiden inte fram (nät, eller banan saknas på servern) – spara den och försök igen vid nästa start
+      await remote.submit(e, track).catch(() => addPending(track, e));
     },
   };
+  void flushPending(remote);
   return st;
+}
+
+/** Tider som inte kom fram till servern: den bästa per bana skickas igen vid nästa start. */
+type Pending = Record<string, ScoreEntry>;
+function addPending(track: string, e: ScoreEntry): void {
+  const all = load<Pending>('pendingScores', {});
+  if (!all[track] || e.ms < all[track].ms) all[track] = e;
+  save('pendingScores', all);
+}
+async function flushPending(remote: SupabaseStore): Promise<void> {
+  // engångsimport: bästa lokala tid per bana (t.ex. Tokyo-tider som servern tidigare avvisade)
+  if (!load<boolean>('pendingSeeded1', false)) {
+    for (const t of ['kaiten']) {
+      const best = load<ScoreEntry[]>(t === 'neon' ? 'scores' : `scores.${t}`, []).sort((a, b) => a.ms - b.ms)[0];
+      if (best) addPending(t, best);
+    }
+    save('pendingSeeded1', true);
+  }
+  const all = load<Pending>('pendingScores', {});
+  for (const [track, e] of Object.entries(all)) {
+    try {
+      await remote.submit(e, track);
+      const now = load<Pending>('pendingScores', {});
+      if (now[track] && now[track].ms >= e.ms) delete now[track];
+      save('pendingScores', now);
+    } catch {
+      /* försök igen nästa gång */
+    }
+  }
 }

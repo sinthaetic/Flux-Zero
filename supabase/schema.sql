@@ -37,6 +37,7 @@ begin
     when 'abyss' then 37000
     when 'cryo'  then 39000
     when 'mecha' then 29000
+    when 'kaiten' then 29000
     else null end;
   if min_ms is null then raise exception 'unknown track'; end if;
   if p_name !~ '^[A-Z0-9]{3}$' then raise exception 'bad name'; end if;
