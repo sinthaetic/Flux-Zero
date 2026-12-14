@@ -118,17 +118,17 @@ function applyActive(s: Ship, id: SpecialId, ctx: SpecialCtx): void {
       s.spTop = 0.98;
       break;
     case 'slip': {
-      // släpström: extra fart och dragkraft bakom andra skepp
+      // släpström: en direkt knuff vid aktivering, lite extra fart hela tiden och mycket extra bakom andra skepp
       let behind = false;
       for (const o of ctx.ships) {
         if (o === s || o.koT > 0 || o.fork !== s.fork) continue;
         const d = ctx.ds(s, o);
-        if (d > 3 && d < 70 && Math.abs(o.x - s.x) < 7) behind = true;
+        if (d > 3 && d < 90 && Math.abs(o.x - s.x) < 8) behind = true;
       }
-      if (behind) {
-        s.spTop = 1.14;
-        s.spAcc = 1.7;
-      }
+      const kick = s.spT > SPECIALS.slip.dur - 1.2; // första 1,2 s: full boost
+      if (kick) s.spForceBoost = true;
+      s.spTop = behind ? 1.17 : kick ? 1.12 : 1.06;
+      s.spAcc = behind ? 1.9 : kick ? 1.6 : 1.3;
       break;
     }
     case 'fortress':

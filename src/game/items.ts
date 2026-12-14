@@ -400,16 +400,32 @@ export class ItemSystem {
       if (m.target?.spJam) m.target = null; // störsändare: låsningen bryts
       if (m.target && m.target.koT <= 0) {
         const want = m.target.x - m.x;
-        // jägaren svänger trögare på slutet: en väjning i rätt ögonblick kan rädda ledaren
-        const close = m.seek ? wrapD(m.target.s - m.s, L) / Math.max(20, m.speed - m.target.speed) : 9;
-        const rate = m.seek ? (close < 0.5 ? 9 : 30) : 26;
+        // missiler svänger trögare på slutet: en hård väjning i rätt ögonblick (när varningen blinkar) räddar
+        const close = wrapD(m.target.s - m.s, L) / Math.max(20, m.speed - m.target.speed);
+        const rate = m.seek ? (close < 0.5 ? 9 : 30) : close < 0.9 ? 3 : 26;
         m.x += Math.max(-rate, Math.min(rate, want * 4)) * dt;
       } else if (m.seek) m.life = Math.min(m.life, 0.4); // målet borta: självförstör
       let done = m.life <= 0;
-      for (const o of ships) {
+      // en mina i vägen tar missilen (släpp en mina bakom dig som skydd)
+      for (let j = this.mines.length - 1; j >= 0; j--) {
+        const mn = this.mines[j];
+        if (Math.abs(wrapD(mn.s - m.s, L)) < 4 && Math.abs(mn.x - m.x) < 3.4) {
+          this.boom(mn.s, mn.x, 1.3);
+          this.group.remove(mn.mesh);
+          this.mines.splice(j, 1);
+          m.life = 0;
+          done = true;
+          break;
+        }
+      }
+      for (const o of done ? [] : ships) {
         if (o === m.owner || o.koT > 0) continue;
         if (m.seek && o !== m.target) continue; // jägaren flyger förbi alla utom ledaren
-        if (Math.abs(wrapD(o.s - m.s, L)) < 4.5 && Math.abs(o.x - m.x) < 3.4) {
+        // svept träfftest: missilen får inte hoppa förbi skeppet mellan två bildrutor
+        const gNow = wrapD(o.s - m.s, L);
+        const gPrev = gNow + (m.speed - o.speed) * dt;
+        const crossed = gPrev > 0 && gNow < 0 && gPrev < 40;
+        if ((Math.abs(gNow) < 4.5 || crossed) && Math.abs(o.x - m.x) < (m.seek ? 3.4 : 2.7)) {
           if (o.hit(Math.sign(o.x - m.x) || 1)) this.events.hit?.(o, m.seek ? 'seeker' : 'missile', m.owner);
           this.boom(o.s, o.x, m.seek ? 1.7 : 1);
           if (m.seek) {
