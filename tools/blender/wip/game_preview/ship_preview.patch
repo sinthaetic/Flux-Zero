@@ -611,10 +611,10 @@ index 1656668..e1dd6af 100644
      // skak
 diff --git a/src/game/citylife.ts b/src/game/citylife.ts
 new file mode 100644
-index 0000000..5b9f5b3
+index 0000000..242353b
 --- /dev/null
 +++ b/src/game/citylife.ts
-@@ -0,0 +1,488 @@
+@@ -0,0 +1,491 @@
 +import * as THREE from 'three';
 +
 +/** Förhandsversion: liv i Neonstaden – flygande trafik, dis mellan husen och holografiska skyltar. */
@@ -1029,8 +1029,10 @@ index 0000000..5b9f5b3
 +      if (n >= maxHolo) break;
 +      if (r() < (tokyo ? 0.1 : 0.35)) continue;
 +      // techskyltarna (påskägget) placeras bara på ett ställe, se nedan
-+      const pool = SIGNS.map((_, k) => k).filter((k) => !SIGNS[k].tech);
-+      const i = pool[Math.floor(r() * pool.length)];
++      // kattskyltarna är stadens maskotar: tredubbel vikt, och de närmaste husen får alltid en katt
++      const pool = SIGNS.flatMap((q, k) => (q.tech ? [] : q.cat ? [k, k, k] : [k]));
++      const cats = SIGNS.map((_, k) => k).filter((k) => SIGNS[k].cat);
++      const i = tokyo && n < 10 ? cats[n % cats.length] : pool[Math.floor(r() * pool.length)];
 +      const sg = SIGNS[i];
 +      // ansiktet som vetter mest mot banan
 +      const vx = s.tx - s.x, vz = s.tz - s.z;
@@ -1038,7 +1040,7 @@ index 0000000..5b9f5b3
 +      const nx = ax ? Math.sign(vx) : 0, nz = ax ? 0 : Math.sign(vz);
 +      const face = ax ? s.d : s.w;
 +      const half = ax ? s.w / 2 : s.d / 2;
-+      const ww = Math.min(face * 0.85, (sg.vertical ? 16 : 40) * (tokyo ? 1.5 : 1));
++      const ww = Math.min(face * (sg.cat ? 0.95 : 0.85), (sg.vertical ? 16 : 40) * (tokyo ? (sg.cat ? 2.1 : 1.5) : 1));
 +      const hh = ww * (sg.vertical ? 768 : 256) / (1024 / cols);
 +      const geo = new THREE.PlaneGeometry(ww, hh);
 +      const slot = SIGNS.filter((q, k) => k < i && q.vertical === sg.vertical).length;
@@ -1046,7 +1048,8 @@ index 0000000..5b9f5b3
 +      const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
 +      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / cols, v0 + uv.getY(k) * vh);
 +      const m = new THREE.Mesh(geo, holoMat);
-+      const y = Math.min(s.base + s.h * 0.8, s.ty + 25 + r() * 70);
++      // katterna hänger i ögonhöjd mot banan så man ser dem när man kör förbi
++      const y = Math.min(s.base + s.h * 0.8, sg.cat ? s.ty + 18 + r() * 30 : s.ty + 25 + r() * 70);
 +      m.position.set(s.x + nx * (half + 2.5), y, s.z + nz * (half + 2.5));
 +      m.lookAt(m.position.x + nx, y, m.position.z + nz);
 +      this.holos.push(m);
