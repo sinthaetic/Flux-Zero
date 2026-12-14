@@ -15,6 +15,7 @@ import { AiDriver, setPressLookup, type Difficulty } from './ai';
 import { ItemSystem, type ItemId } from './items';
 import { Hazards, type HazardKind } from './hazards';
 import { Deep, addCaustics, deepU } from './deep';
+import { Cryo, addFrost } from './cryo';
 import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
@@ -91,6 +92,7 @@ export class Game {
   items!: ItemSystem;
   hazards: Hazards | null = null;
   private deep: Deep | null = null;
+  private cryo: Cryo | null = null;
   private hemi = new THREE.HemisphereLight();
   private sunLight = new THREE.DirectionalLight();
   private worldQuality: 'high' | 'low';
@@ -351,6 +353,19 @@ export class Game {
       deepU.cauK.value = 1;
       for (const m of this.world.roadMaterials) addCaustics(m);
       if (this.pvFacade) addCaustics(this.pvFacade, 0.7);
+    }
+    // Cryo Circuit: norrsken, iskristaller, frusen sjö, frost och snöfall
+    if (this.cryo && this.cryo.track !== this.track) {
+      this.scene.remove(this.cryo.group);
+      this.cryo.dispose();
+      this.cryo = null;
+    }
+    if (PREVIEW && th === 'ice') {
+      if (!this.cryo) {
+        this.cryo = new Cryo(this.track, this.worldQuality === 'low' ? 'low' : 'high', this.env ?? null);
+        this.scene.add(this.cryo.group);
+      }
+      for (const m of this.world.roadMaterials) addFrost(m);
     }
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
       this.world.previewDusk(this.pvEmber);
@@ -1191,6 +1206,7 @@ export class Game {
     fog.far = this.base.far * this.fogMul * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
     this.post.underwater = this.underK;
     this.deep?.update(this.cam.camera.position, this.underK, this.fogTmp, this.renderer.getPixelRatio());
+    this.cryo?.update(this.cam.camera.position, this.renderer.getPixelRatio(), w.rain);
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
     else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
     this.renderer.setClearColor(this.fogTmp);
