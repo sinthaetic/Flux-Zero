@@ -16,6 +16,7 @@ import { ItemSystem, type ItemId } from './items';
 import { Hazards, type HazardKind } from './hazards';
 import { Deep, addCaustics, deepU } from './deep';
 import { Cryo, addFrost } from './cryo';
+import { Mecha, addMechDetail } from './mecha';
 import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
@@ -93,6 +94,7 @@ export class Game {
   hazards: Hazards | null = null;
   private deep: Deep | null = null;
   private cryo: Cryo | null = null;
+  private mecha: Mecha | null = null;
   private hemi = new THREE.HemisphereLight();
   private sunLight = new THREE.DirectionalLight();
   private worldQuality: 'high' | 'low';
@@ -366,6 +368,21 @@ export class Game {
         this.scene.add(this.cryo.group);
       }
       for (const m of this.world.roadMaterials) addFrost(m);
+    }
+    // Titan Works: robotdetaljer, smält metall, kranar, ugnar och gnistor
+    if (this.mecha && this.mecha.track !== this.track) {
+      this.scene.remove(this.mecha.group);
+      this.mecha.dispose();
+      this.mecha = null;
+    }
+    if (PREVIEW && th === 'mecha') {
+      for (const a of this.world.mechArmor) addMechDetail(a.mat, a.kind);
+      if (!this.mecha) {
+        const fy = this.world.mechFloor ?? -220;
+        const robots = this.world.mechPlaces.map((p) => ({ x: p.x, z: p.z }));
+        this.mecha = new Mecha(this.track, fy, robots, this.worldQuality === 'low' ? 'low' : 'high', this.env ?? null);
+        this.scene.add(this.mecha.group);
+      }
     }
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
       this.world.previewDusk(this.pvEmber);
@@ -1207,6 +1224,7 @@ export class Game {
     this.post.underwater = this.underK;
     this.deep?.update(this.cam.camera.position, this.underK, this.fogTmp, this.renderer.getPixelRatio());
     this.cryo?.update(this.cam.camera.position, this.renderer.getPixelRatio(), w.rain);
+    this.mecha?.update(dt, this.cam.camera.position, this.renderer.getPixelRatio());
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
     else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
     this.renderer.setClearColor(this.fogTmp);

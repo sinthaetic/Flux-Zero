@@ -1103,7 +1103,10 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
       const mat = L.glow
         ? new THREE.MeshBasicMaterial({ color: new THREE.Color(L.c).multiplyScalar(2.6) })
         : new THREE.MeshStandardMaterial({ color: L.c, metalness: L.metal, roughness: L.rough, envMap: env, envMapIntensity: 1.3, emissive: 0x262b36, emissiveIntensity: 1 });
-      if (!L.glow) this.pbr.push(mat as THREE.MeshStandardMaterial);
+      if (!L.glow) {
+        this.pbr.push(mat as THREE.MeshStandardMaterial);
+        this.mechArmor.push({ mat: mat as THREE.MeshStandardMaterial, kind: name });
+      }
       const im = new THREE.InstancedMesh(src.geometry, mat, this.mechMats.length);
       this.mechMats.forEach((m4, i) => im.setMatrixAt(i, m4));
       im.frustumCulled = false;
@@ -2659,6 +2662,16 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
   /** Spiraltornet: ett högt, ljusprydt torn mitt i korkskruven (banan varvar upp runt det). */
   private gears: Array<{ o: THREE.Object3D; w: number }> = [];
   private mechSpots: Array<{ s: number; x: number; z: number }> = [];
+  /** robotarnas pansarmaterial (förhandsversionen lägger på paneldetaljer) */
+  mechArmor: { mat: THREE.MeshStandardMaterial; kind: string }[] = [];
+  /** lägsta fotpunkt bland robotarna (golvhöjd) */
+  get mechFloor(): number | null {
+    if (!this.mechMats.length) return null;
+    return Math.min(...this.mechMats.map((m) => m.elements[13]));
+  }
+  get mechPlaces(): Array<{ s: number; x: number; z: number }> {
+    return this.mechSpots;
+  }
   private spireLamp?: THREE.Mesh;
   private finishMat?: THREE.MeshBasicMaterial;
   private finishBeam?: THREE.MeshBasicMaterial;
