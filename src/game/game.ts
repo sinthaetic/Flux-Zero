@@ -1045,11 +1045,11 @@ export class Game {
         at.copy(f.pos).addScaledVector(f.right, sh.x + side * 1.6).addScaledVector(f.up, 0.45);
         vel.copy(f.tan).multiplyScalar(sh.speed);
         out.copy(f.right).multiplyScalar(-side);
-        if (this.sparkBurst) this.sparks.emit(26, at, vel, out, f.up, 1.4);
-        if (sh.scrape) this.sparks.stream(dt, 90 + sh.speed * 0.4, at, vel, out, f.up);
+        if (this.sparkBurst) this.sparks.emit(48, at, vel, out, f.up, 1.4);
+        if (sh.scrape) this.sparks.stream(dt, 150 + sh.speed * 0.6, at, vel, out, f.up);
       }
       this.sparkBurst = 0;
-      this.sparks.update(dt, f.up);
+      this.sparks.update(dt, f.up, this.sparkTmp[1].copy(f.tan).multiplyScalar(sh.speed));
     }
     if (isTV && !this.showcase && this.state !== 'menu') {
       // TV: rivaler långt bort ritas inte alls, och deras underljus bara på nära håll
