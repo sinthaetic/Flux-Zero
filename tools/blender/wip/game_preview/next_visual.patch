@@ -392,20 +392,21 @@ index 528bb91..0bae9c9 100644
        // TV: rivaler långt bort ritas inte alls, och deras underljus bara på nära håll
        const cp = this.cam.camera.position;
 diff --git a/src/game/mirror.ts b/src/game/mirror.ts
-index 2554bdf..4f076c9 100644
+index 5e32f50..6859fbd 100644
 --- a/src/game/mirror.ts
 +++ b/src/game/mirror.ts
-@@ -56,7 +56,12 @@ export class RoadMirror {
-             if (mk > 0.001) {
+@@ -57,7 +57,13 @@ export class RoadMirror {
                // ytans struktur (bump) bryter upp spegelbilden lite
-               vec2 muv = vMirror.xy / vMirror.w + normal.xy * 0.035;
--              vec3 mc = texture2D(tMirror, muv).rgb;
+               // vägytans struktur får bara rubba spegelbilden lite (annars sprids starka ljus, t.ex. motorlågor, ut till färgade prickar)
+               vec2 muv = vMirror.xy / vMirror.w + normal.xy * 0.008;
+-              vec3 mc = min(texture2D(tMirror, muv).rgb, vec3(1.6));
 +              // blank asfalt: ljuskällor dras ut på höjden till mjuka strimmor; strävare yta = längre och suddigare
 +              float rgh = clamp(roughnessFactor, 0.0, 1.0);
 +              float spr = 0.004 + 0.034 * rgh;
 +              vec3 mc = texture2D(tMirror, muv).rgb * 0.3;
 +              mc += (texture2D(tMirror, muv + vec2(0.0, spr)).rgb + texture2D(tMirror, muv - vec2(0.0, spr)).rgb) * 0.21;
 +              mc += (texture2D(tMirror, muv + vec2(spr * 0.18, spr * 2.4)).rgb + texture2D(tMirror, muv - vec2(spr * 0.18, spr * 2.4)).rgb) * 0.14;
++              mc = min(mc, vec3(1.6));
                float off = abs(dot(vMirrorW, mirrorPlane.xyz) - mirrorPlane.w);
                float fade = 1.0 - smoothstep(1.5, 6.0, off);
                vec3 vd = normalize(vViewPosition);
@@ -713,7 +714,7 @@ index 738b2c6..630ab2a 100644
      if (mat.isMeshStandardMaterial) {
        stdMats.add(mat);
 diff --git a/src/game/world.ts b/src/game/world.ts
-index 45df2b6..75df717 100644
+index 45df2b6..36f4fd6 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
@@ -724,7 +725,63 @@ index 45df2b6..75df717 100644
  import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
  
  export const WALL_H = 2.6;
-@@ -1967,7 +1968,13 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+@@ -1038,19 +1039,35 @@ float edgeD = (0.5 - hd) * 1.5; // avstånd till fogen i meter
+ float seamW = hLine(edgeD, 0.045);
+ float rnd = hH(cid);
+ vec3 sc = secCol(ry);
+-// 1) vandrande ljusstreck: en "komet" som springer runt cellens kant, bara på vissa celler åt gången
+-float ang = atan(gv.y, gv.x) / 6.2831853 + 0.5;
+-float slot = floor(pvT * 0.35 + rnd * 7.0);
+-float live = step(0.72, hH(cid + slot));
+-float head = fract(pvT * (0.55 + rnd * 0.5) + rnd);
+-float tail = fract(ang - head);
+-float comet = live * smoothstep(0.0, 0.03, tail) * (1.0 - smoothstep(0.03, 0.34, tail)) * hLine(edgeD, 0.07);
+-// 2) våg som sveper framåt längs banan och tänder fogarna den passerar
+-float wave = exp(-pow((fract((ry - pvT * 42.0) / 260.0) - 0.5) * 14.0, 2.0));
+-// 3) svag grundglöd i fogarna, kraftigare mot kanterna
++// 1) löpare: korta ljuspulser som rusar framåt längs fogarna (snabbare än skeppen),
++//    glest och slumpvis per fil; vissa glider snett åt sidan medan de springer
++float lit = 0.0;
++const float SG = 220.0, RV = 360.0;
++float seg = floor(ry / SG), ly = ry - seg * SG;
++float lane0 = floor(hp.x);
++float seamR = hLine(edgeD, 0.06);
++for (int k = -1; k <= 1; k++) {
++  float ln = lane0 + float(k);
++  float h0 = hH(vec2(ln, seg));
++  float run = pvT * RV / SG + h0 * 7.0;
++  float cyc = floor(run);
++  float h1 = hH(vec2(ln + cyc * 3.1, seg - cyc * 1.7));
++  float act = step(0.7, h1);
++  float headY = fract(run) * SG * 1.25 - SG * 0.12;
++  float d = headY - ly; // >0 bakom huvudet
++  float trail = smoothstep(-0.6, 0.0, d) * exp(-max(d, 0.0) / 14.0);
++  float dir = h1 > 0.91 ? 1.0 : (h1 > 0.82 ? -1.0 : 0.0); // ibland snett
++  float cx = ln + 0.5 + dir * (ly / SG) * 1.6;
++  float lm = 1.0 - smoothstep(0.35, 0.8, abs(hp.x - cx));
++  lit += act * trail * lm * (1.0 + 2.5 * exp(-max(d, 0.0) / 4.0));
++}
++lit *= seamR * 5.0;
++// 2) sällsynt svag våg framåt
++float wave = exp(-pow((fract((ry - pvT * 300.0) / 900.0) - 0.5) * 18.0, 2.0)) * step(0.6, hH(vec2(floor((ry - pvT * 300.0) / 900.0), 3.0)));
++// 3) nästan släckt grundglöd i fogarna
+ float edgeFade = smoothstep(4.0, 12.0, ax);
+ float aaFar = 1.0 - smoothstep(0.15, 0.7, fwidth(ry));
+-float lit = (comet * 3.4 + seamW * (0.05 + 0.14 * edgeFade + 1.15 * wave * (0.3 + 0.7 * rnd))) * aaFar + seamW * 0.03;
++lit = (lit + seamW * (0.03 + 0.07 * edgeFade + 0.6 * wave * (0.3 + 0.7 * rnd))) * aaFar + seamW * 0.02;
+ // ytterkanter (läsbarhet) i spelets kantfärger
+ float edgeL = hLine(abs(rx + 12.25), 0.22), edgeR = hLine(abs(rx - 12.25), 0.22);
+ float tint = 0.85 + 0.3 * rnd;
+@@ -1059,7 +1076,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR, 0.0, 1
+ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
+           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;');
+       };
+-      m.customProgramCacheKey = () => 'roadmirror_pvhex';
++      m.customProgramCacheKey = () => 'roadmirror_pvhex2';
+       m.needsUpdate = true;
+     }
+   }
+@@ -1967,7 +1984,13 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
        new THREE.PointsMaterial({ color: 0xaac8ff, size: 2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8, depthWrite: false }),
      );
      this.stars.frustumCulled = false;
@@ -738,7 +795,7 @@ index 45df2b6..75df717 100644
      if (quality === 'low') this.mergeStatic();
    }
  
-@@ -2888,6 +2895,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+@@ -2888,6 +2911,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
      }
      this.sky.position.copy(camPos);
      this.stars.position.copy(camPos);
