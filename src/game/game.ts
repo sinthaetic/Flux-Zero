@@ -688,7 +688,7 @@ export class Game {
     this.post.bloomK = bk;
     this.post.halo = hl;
     shipRim.k.value = rimK;
-    this.post.dirt = 0.9;
+    this.post.dirt = 0.6;
     this.onFrame(dt);
   }
   private leaveStudio(): void {
