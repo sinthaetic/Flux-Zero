@@ -1,25 +1,81 @@
+diff --git a/src/game/ai.ts b/src/game/ai.ts
+index dcc7022..f6d9022 100644
+--- a/src/game/ai.ts
++++ b/src/game/ai.ts
+@@ -19,6 +19,12 @@ export interface AiOutput {
+ 
+ 
+ /** Datorförare: håller en fil, väjer för skepp framför, tar boostplattor och boostar på raksträckor. */
++/** Pressar framför ett skepp (sätts av banfarorna, null utan pressar). */
++export let pressLookup: ((sh: Ship, dist: number) => { s: number; x: number; w: number }[]) | null = null;
++export function setPressLookup(f: typeof pressLookup): void {
++  pressLookup = f;
++}
++
+ export class AiDriver {
+   private lane: number;
+   private laneT = 0;
+@@ -29,6 +35,8 @@ export class AiDriver {
+   private ramUntil = 0;
+   private skipSeen: object | null = null;
+   private brSeen = new Map<object, boolean>();
++  private pressKey = '';
++  private pressMiss = false;
+   private takeSkip = false;
+   private forkSeen: object | null = null;
+   private takeFork = false;
+@@ -148,6 +156,21 @@ export class AiDriver {
+       }
+       if (this.brSeen.size > 40) this.brSeen.clear();
+     }
++    // stamp-pressar: väj till fri fil (lätt AI missar ibland)
++    const prs = pressLookup ? pressLookup(me, 110) : [];
++    if (prs.length) {
++      const key = prs.map((q) => q.s).join();
++      if (key !== this.pressKey) {
++        this.pressKey = key;
++        this.pressMiss = Math.random() < (this.diff === 'easy' ? 0.35 : this.diff === 'normal' ? 0.15 : 0.04);
++      }
++      const hit = this.pressMiss ? undefined : prs.find((q) => Math.abs(target - q.x) < q.w / 2 + 2.4);
++      if (hit) {
++        const side = track.halfAt(me.s + 25) - 3;
++        const cands = [-side, 0, side, hit.x - hit.w / 2 - 3, hit.x + hit.w / 2 + 3].filter((c) => Math.abs(c) <= side && prs.every((q) => Math.abs(q.s - hit.s) > 20 || Math.abs(c - q.x) > q.w / 2 + 2.2));
++        if (cands.length) target = cands.reduce((a, c) => (Math.abs(c - target) < Math.abs(a - target) ? c : a));
++      }
++    }
+     // förgrening: välj väg (slumpas en gång per avfart) och håll rätt fil
+     let fk = null as (typeof track.forks)[number] | null;
+     for (const f of track.forks) {
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 6cde16d..6910dc5 100644
+index 6cde16d..d35ebc1 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
-@@ -13,6 +13,7 @@ import { ShipStudio } from './studio';
+@@ -11,8 +11,10 @@ import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostL
+ import { SHIPS, setShipEnv, currentShipEnv, setShipRim, shipRim, type ShipDef } from './shipmodels';
+ import { ShipStudio } from './studio';
  import { buildEnv } from './envmap';
- import { AiDriver, type Difficulty } from './ai';
+-import { AiDriver, type Difficulty } from './ai';
++import { AiDriver, setPressLookup, type Difficulty } from './ai';
  import { ItemSystem, type ItemId } from './items';
++import { Hazards, type HazardKind } from './hazards';
 +import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
  import { ChaseCam } from './camera';
  import { Ambient } from './ambient';
  import { Weather, type WeatherMode } from './weather';
-@@ -39,6 +40,8 @@ export interface GameEvents {
+@@ -39,6 +41,12 @@ export interface GameEvents {
    itemUsed(item: ItemId): void;
    itemHit(item: ItemId): void;
    itemScored(item: ItemId): void;
++  /** Spelaren träffades av en banfara. */
++  hazard(kind: HazardKind): void;
++  /** Press slog ner nära spelaren (0–1). */
++  slam(k: number): void;
 +  /** En special tändes (player = spelarens egen). */
 +  special(id: SpecialId, player: boolean): void;
    /** Spelaren passerar en avfart: true = tog sidovägen. */
    route(side: boolean, fork: Fork): void;
    fell(): void;
-@@ -52,6 +55,8 @@ export interface Controls {
+@@ -52,6 +60,8 @@ export interface Controls {
    brake(): boolean;
    /** Sant en gång per tryck på föremålsknappen. */
    item(): boolean;
@@ -28,7 +84,46 @@ index 6cde16d..6910dc5 100644
  }
  
  export const FIELD = 8; // spelare + 7 datorstyrda
-@@ -781,7 +786,8 @@ export class Game {
+@@ -78,6 +88,7 @@ export class Game {
+   track: Track;
+   world: World;
+   items!: ItemSystem;
++  hazards: Hazards | null = null;
+   private hemi = new THREE.HemisphereLight();
+   private sunLight = new THREE.DirectionalLight();
+   private worldQuality: 'high' | 'low';
+@@ -402,6 +413,30 @@ export class Game {
+   }
+ 
+   private makeItems(): void {
++    if (this.hazards) {
++      this.scene.remove(this.hazards.group);
++      this.hazards.dispose();
++    }
++    this.hazards = PREVIEW ? new Hazards(this.track) : null;
++    const hz = this.hazards;
++    setPressLookup(hz && hz.hasPresses ? (sh, d) => hz.pressAhead(sh, d) : null);
++    if (this.hazards) {
++      this.scene.add(this.hazards.group);
++      this.hazards.onHit = (s, kind) => {
++        if (s !== this.ship) return;
++        this.cam.addShake(1.2);
++        this.events.hazard?.(kind);
++      };
++      this.hazards.onStrike = (near) => {
++        this.weather.flash = Math.max(this.weather.flash, near ? 1 : 0.6);
++        this.weather.onThunder(near ? 0.05 : 0.5, near ? 1 : 0.7);
++        if (near) this.cam.addShake(0.5);
++      };
++      this.hazards.onSlam = (k) => {
++        this.cam.addShake(0.6 * k);
++        this.events.slam?.(k);
++      };
++    }
+     if (this.items) this.scene.remove(this.items.group);
+     this.items = new ItemSystem(this.track);
+     this.scene.add(this.items.group);
+@@ -781,7 +816,8 @@ export class Game {
        this.updateRivals(dt, false);
      } else if (this.state === 'racing') {
        const prevS = ship.prog;
@@ -38,15 +133,18 @@ index 6cde16d..6910dc5 100644
        this.clock += dt * 1000;
        if (r.hitWall) {
          this.sparkBurst = ship.scrape || this.sparkBurst || 1;
-@@ -810,6 +816,7 @@ export class Game {
+@@ -810,8 +846,10 @@ export class Game {
        this.updateRivals(dt, true);
        this.collide(dt);
        const all = this.allShips();
 +      this.updateSpecials(dt, all, true);
        if (this.controls.item()) this.items.use(this.ship, all);
        this.items.update(dt, all, this.ship);
++      this.hazards?.update(dt, all, this.ship, { rain: this.weather.rain, visible: this.weather.visible, theme: this.track.def.theme }, true);
      } else {
-@@ -822,6 +829,29 @@ export class Game {
+       // meny / efter mål: autopilot
+       const cruise = this.state === 'finished' ? 95 : 105;
+@@ -822,6 +860,29 @@ export class Game {
      this.render(dt);
    }
  
@@ -76,7 +174,7 @@ index 6cde16d..6910dc5 100644
    /** Banan skeppet kör på just nu (huvudbanan eller en sidoväg). */
    private trackOf(sh: Ship): Track {
      return sh.fork ? sh.fork.track : this.track;
-@@ -900,7 +930,7 @@ export class Game {
+@@ -900,7 +961,7 @@ export class Game {
          const side = dx === 0 ? (i % 2 ? 1 : -1) : Math.sign(dx);
          const push = (W - Math.abs(dx)) * 0.5;
          // överlappet delas efter vikt: det tunga skeppet flyttas minst
@@ -85,7 +183,7 @@ index 6cde16d..6910dc5 100644
          a.x += side * push * 2 * wa;
          b.x -= side * push * 2 * (1 - wa);
          if (a.contactCd > 0 || b.contactCd > 0) continue;
-@@ -910,13 +940,15 @@ export class Game {
+@@ -910,13 +971,15 @@ export class Game {
          const ram = Math.max(0, rear.speed - front.speed);
          const lat = Math.abs(a.vx - b.vx);
          const I = 8 + ram * 0.1 + lat * 0.35 + (a.boosting ? 3 : 0) + (b.boosting ? 3 : 0);
@@ -106,6 +204,300 @@ index 6cde16d..6910dc5 100644
          if (a === this.ship || b === this.ship) {
            this.cam.addShake(0.7);
            this.events.bump?.();
+diff --git a/src/game/hazards.ts b/src/game/hazards.ts
+new file mode 100644
+index 0000000..d4b5d20
+--- /dev/null
++++ b/src/game/hazards.ts
+@@ -0,0 +1,288 @@
++import * as THREE from 'three';
++import { Track, makeFrame } from './track';
++import type { Ship } from './ship';
++
++/**
++ * Banfaror: stamp-pressar i Titanverket och blixtnedslag i regn. Allt syns innan det slår till:
++ * pressarna lyser rött och sänker sig lite, blixten markerar sin punkt på vägen en sekund i förväg.
++ */
++export type HazardKind = 'press' | 'strike';
++
++interface Press {
++  s: number;
++  x: number;
++  w: number;
++  per: number;
++  ph: number;
++  ram: THREE.Group;
++  warn: THREE.MeshBasicMaterial;
++  pad: THREE.MeshBasicMaterial;
++  down: boolean;
++}
++interface Strike {
++  s: number;
++  x: number;
++  t: number;
++  ring: THREE.Mesh;
++  bolt: THREE.Group | null;
++  hit: boolean;
++}
++
++const PRESS_TOP = 9.5; // kolvens underkant i viloläge (m över vägen)
++const WARN = 0.5; // sekunder av rött sken innan slaget
++const STRIKE_WARN = 1.25;
++
++const wrapD = (d: number, L: number): number => ((((d + L / 2) % L) + L) % L) - L / 2;
++
++export class Hazards {
++  readonly group = new THREE.Group();
++  private presses: Press[] = [];
++  private strikes: Strike[] = [];
++  private t = 0;
++  private nextStrike = 9;
++  private f = makeFrame();
++  private cool = new Map<Ship, number>();
++  private m4 = new THREE.Matrix4();
++  /** träff på ett skepp */
++  onHit: (ship: Ship, kind: HazardKind) => void = () => {};
++  /** blixten slog ner (för ljus och åska) */
++  onStrike: (near: boolean) => void = () => {};
++  /** en press slog i närheten av spelaren (0–1 hur nära) */
++  onSlam: (k: number) => void = () => {};
++
++  private steel = new THREE.MeshStandardMaterial({ color: 0x3a3f48, metalness: 0.8, roughness: 0.4 });
++  private plate = new THREE.MeshStandardMaterial({ color: 0x23262c, metalness: 0.6, roughness: 0.55 });
++  private stripe = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffa000, emissiveIntensity: 1.2, metalness: 0.3, roughness: 0.5 });
++  private padGeo = new THREE.PlaneGeometry(1, 4.6).rotateX(-Math.PI / 2);
++  private ringGeo = new THREE.RingGeometry(2.7, 4.5, 40);
++  private discGeo = new THREE.CircleGeometry(4.5, 40);
++  private colGeo = new THREE.CylinderGeometry(0.5, 1.4, 70, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, 35);
++  private glowMat = new THREE.MeshBasicMaterial({ color: 0x5a8cff, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
++  private boltMat = new THREE.MeshBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
++  private boltGeo = new THREE.BoxGeometry(0.6, 1, 0.6);
++
++  constructor(private track: Track) {
++    if (track.def.theme === 'mecha') this.buildPresses();
++  }
++
++  /** Pressar: några portaler över banan, varje med två kolvar i olika filer och motsatt takt – en fil är alltid fri. */
++  private buildPresses(): void {
++    const L = this.track.length;
++    const spots: number[] = [];
++    let s = 900;
++    while (s < L - 600 && spots.length < 5) {
++      if (this.track.clearAt(s) && this.track.clearAt(s + 30) && this.track.clearAt(s - 30)) {
++        spots.push(s);
++        s += 1300;
++      } else s += 40;
++    }
++    let seed = 11;
++    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
++    const pillarGeo = new THREE.BoxGeometry(1.4, 14, 1.8);
++    const beamGeo = new THREE.BoxGeometry(1, 1.6, 2.2);
++    for (const ps of spots) {
++      const hw = this.track.halfAt(ps);
++      const lane = hw * 0.62;
++      const w = Math.min(8, hw * 0.6);
++      const gantry = new THREE.Group();
++      for (const side of [-1, 1]) {
++        const p = new THREE.Mesh(pillarGeo, this.steel);
++        p.position.set(side * (hw + 1.6), 7, 0);
++        gantry.add(p);
++      }
++      const beam = new THREE.Mesh(beamGeo, this.steel);
++      beam.scale.x = hw * 2 + 4.6;
++      beam.position.y = 14.2;
++      gantry.add(beam);
++      this.placeObj(gantry, ps, 0, 0);
++      this.group.add(gantry);
++      // två av tre filer får en kolv, i motsatt takt
++      const free = Math.floor(rnd() * 3);
++      const lanes = [-lane, 0, lane].filter((_, i) => i !== free);
++      const per = 2.8 + rnd() * 0.8;
++      const ph = rnd();
++      lanes.forEach((x, k) => {
++        const ram = new THREE.Group();
++        const head = new THREE.Mesh(new THREE.BoxGeometry(w, 2.2, 3.2), this.plate);
++        head.position.y = 1.1;
++        const warn = new THREE.MeshBasicMaterial({ color: 0xff1030, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
++        const glow = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.25, 3.4), warn);
++        glow.position.y = 0.05;
++        const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, 0.35, 3.25), this.stripe);
++        band.position.y = 2.0;
++        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 12, 10), this.steel);
++        rod.position.y = 2.2 + 6;
++        ram.add(head, glow, band, rod);
++        this.group.add(ram);
++        // markering på vägen: svagt orange i vila, pulserande rött före slaget
++        const pad = new THREE.MeshBasicMaterial({ color: 0xff7a10, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
++        const padMesh = new THREE.Mesh(this.padGeo, pad);
++        padMesh.scale.set(w + 0.6, 1, 1);
++        this.placeObj(padMesh, ps, x, 0.07);
++        this.group.add(padMesh);
++        this.presses.push({ s: ps, x, w, per, ph: (ph + k * 0.5) % 1, ram, warn, pad, down: false });
++      });
++    }
++  }
++
++  private placeObj(o: THREE.Object3D, s: number, x: number, lift: number): void {
++    this.track.frameAt(s, this.f);
++    o.position.copy(this.f.pos).addScaledVector(this.f.right, x).addScaledVector(this.f.up, lift);
++    this.m4.makeBasis(this.f.right, this.f.up, this.f.tan.clone().negate());
++    o.quaternion.setFromRotationMatrix(this.m4);
++  }
++
++  /** Kolvens höjd (m över vägen) och varningsgrad 0–1 vid tid t. */
++  private pressState(p: Press): { y: number; warn: number; down: boolean } {
++    const u = (((this.t / p.per + p.ph) % 1) + 1) % 1;
++    const T = p.per;
++    const tw0 = 0.62, tw1 = tw0 + WARN / T, slam = tw1 + 0.12 / T, hold = slam + 0.35 / T;
++    if (u < tw0) return { y: PRESS_TOP, warn: 0, down: false };
++    if (u < tw1) {
++      const k = (u - tw0) / (tw1 - tw0);
++      return { y: PRESS_TOP - 0.8 * k, warn: k, down: false };
++    }
++    if (u < slam) {
++      const k = (u - tw1) / (slam - tw1);
++      return { y: PRESS_TOP - 0.8 - (PRESS_TOP - 0.8) * k * k, warn: 1, down: k > 0.6 };
++    }
++    if (u < hold) return { y: 0, warn: 1, down: true };
++    const k = (u - hold) / (1 - hold);
++    return { y: PRESS_TOP * (1 - (1 - k) * (1 - k)), warn: 1 - k, down: false };
++  }
++
++  update(dt: number, ships: Ship[], player: Ship, rain: { rain: number; visible: number; theme: string }, racing: boolean): void {
++    this.t += dt;
++    const L = this.track.length;
++    for (const [sh, c] of this.cool) this.cool.set(sh, c - dt);
++    // pressar
++    for (const p of this.presses) {
++      const st = this.pressState(p);
++      this.placeObj(p.ram, p.s, p.x, st.y);
++      const pulse = 0.6 + 0.4 * Math.sin(this.t * 40);
++      p.warn.opacity = st.warn * pulse;
++      p.pad.opacity = 0.12 + 0.5 * st.warn * pulse;
++      p.pad.color.setHex(st.warn > 0.05 ? 0xff1a30 : 0xff7a10);
++      const pd = Math.abs(wrapD(player.s - p.s, L));
++      if (st.down && !p.down && pd < 140) this.onSlam(1 - pd / 140); // dovt slag nära spelaren
++      p.down = st.down;
++      if (!st.down || !racing) continue;
++      for (const sh of ships) {
++        if (sh.fork || sh.koT > 0 || (this.cool.get(sh) ?? 0) > 0) continue;
++        if (Math.abs(wrapD(sh.s - p.s, L)) < 2.6 && Math.abs(sh.x - p.x) < p.w / 2 + 1.1) {
++          this.cool.set(sh, 1.2);
++          if (sh.hit(Math.sign(sh.x - p.x) || 1)) {
++            sh.speed *= 0.8;
++            this.onHit(sh, 'press');
++          }
++        }
++      }
++    }
++    // blixtnedslag i regn (inte snö)
++    const stormOk = racing && rain.theme !== 'ice' && rain.rain > 0.5 && rain.visible > 0.2;
++    if (stormOk) {
++      this.nextStrike -= dt;
++      if (this.nextStrike <= 0 && !player.fork) {
++        this.nextStrike = 7 + Math.random() * 8;
++        const s = player.s + 150 + Math.random() * 90;
++        const hw = this.track.halfAt(s) - 2.5;
++        const x = Math.random() < 0.45 ? Math.max(-hw, Math.min(hw, player.x + (Math.random() - 0.5) * 6)) : (Math.random() * 2 - 1) * hw;
++        const m0 = (c: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
++        const ring = new THREE.Mesh(this.ringGeo, m0(0xd8ecff));
++        // fylld skiva och en svag ljuspelare uppåt så att punkten syns på håll
++        const disc = new THREE.Mesh(this.discGeo, m0(0x7fb8ff));
++        const col = new THREE.Mesh(this.colGeo, m0(0x8fc4ff));
++        ring.add(disc, col);
++        this.group.add(ring);
++        this.strikes.push({ s, x, t: 0, ring, bolt: null, hit: false });
++      }
++    }
++    for (let i = this.strikes.length - 1; i >= 0; i--) {
++      const k = this.strikes[i];
++      k.t += dt;
++      // markering på vägen: ring som pulserar allt snabbare och drar ihop sig
++      this.placeObj(k.ring, k.s, k.x, 0.15);
++      k.ring.rotateX(-Math.PI / 2);
++      const m = k.ring.material as THREE.MeshBasicMaterial;
++      if (k.t < STRIKE_WARN) {
++        const a = k.t / STRIKE_WARN;
++        k.ring.scale.setScalar(1.4 - 0.5 * a);
++        const pulse = 0.55 + 0.45 * Math.sin(k.t * (10 + a * 30));
++        m.opacity = Math.min(1, (0.6 + 0.6 * a) * pulse);
++        (k.ring.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = (0.15 + 0.3 * a) * pulse;
++        (k.ring.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.08 + 0.22 * a;
++      } else if (!k.bolt) {
++        k.bolt = this.makeBolt();
++        this.placeObj(k.bolt, k.s, k.x, 0);
++        this.group.add(k.bolt);
++        this.onStrike(Math.abs(wrapD(player.s - k.s, L)) < 260);
++        for (const sh of ships) {
++          if (sh.fork || sh.koT > 0) continue;
++          if (Math.abs(wrapD(sh.s - k.s, L)) < 4.5 && Math.abs(sh.x - k.x) < 4.5 && sh.hit(Math.sign(sh.x - k.x) || 1)) this.onHit(sh, 'strike');
++        }
++      }
++      if (k.bolt) {
++        const a = (k.t - STRIKE_WARN) / 0.35;
++        this.boltMat.opacity = Math.max(0, 1 - a) * (Math.random() < 0.3 ? 0.4 : 1);
++        m.opacity = Math.max(0, 1 - a) * 1.4;
++        this.glowMat.opacity = this.boltMat.opacity * 0.45;
++        for (const c of k.ring.children) ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - a) * 0.5;
++        k.ring.scale.setScalar(0.9 + a * 1.5);
++        if (a >= 1) {
++          this.group.remove(k.ring, k.bolt);
++          m.dispose();
++          for (const c of k.ring.children) ((c as THREE.Mesh).material as THREE.Material).dispose();
++          this.strikes.splice(i, 1);
++        }
++      }
++    }
++  }
++
++  /** Taggig blixt från skyn ner till vägen (byggd av tunna lådor). */
++  private makeBolt(): THREE.Group {
++    const g = new THREE.Group();
++    let x = 0, z = 0, y = 0;
++    const H = 140;
++    const steps = 14;
++    for (let i = 0; i < steps; i++) {
++      const y1 = y + (H / steps) * (0.7 + Math.random() * 0.6);
++      const x1 = (Math.random() - 0.5) * 9 * (i / steps + 0.25);
++      const z1 = (Math.random() - 0.5) * 9 * (i / steps + 0.25);
++      const a = new THREE.Vector3(x, y, z), b = new THREE.Vector3(x1, y1, z1);
++      const seg = new THREE.Mesh(this.boltGeo, this.boltMat);
++      seg.position.copy(a).add(b).multiplyScalar(0.5);
++      seg.scale.set(i < 3 ? 1.6 : 1, a.distanceTo(b), i < 3 ? 1.6 : 1);
++      seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
++      g.add(seg);
++      const glow = new THREE.Mesh(this.boltGeo, this.glowMat);
++      glow.position.copy(seg.position);
++      glow.quaternion.copy(seg.quaternion);
++      glow.scale.set(seg.scale.x * 4, seg.scale.y, seg.scale.z * 4);
++      g.add(glow);
++      x = x1; y = y1; z = z1;
++    }
++    return g;
++  }
++
++  get hasPresses(): boolean {
++    return this.presses.length > 0;
++  }
++
++  /** Närmaste press framför (för datorns väjning): sidoläge och bredd, eller null. */
++  pressAhead(sh: Ship, dist: number): { s: number; x: number; w: number }[] {
++    const L = this.track.length;
++    const out: { s: number; x: number; w: number }[] = [];
++    for (const p of this.presses) {
++      const d = wrapD(p.s - sh.s, L);
++      if (d > -3 && d < dist && !sh.fork) out.push({ s: p.s, x: p.x, w: p.w });
++    }
++    return out;
++  }
++
++  dispose(): void {
++    this.group.traverse((o) => {
++      const m = o as THREE.Mesh;
++      if (m.isMesh && m.geometry !== this.ringGeo && m.geometry !== this.boltGeo && m.geometry !== this.discGeo && m.geometry !== this.colGeo) m.geometry.dispose();
++    });
++  }
++}
 diff --git a/src/game/items.ts b/src/game/items.ts
 index 2ad18ab..8d92bc5 100644
 --- a/src/game/items.ts
@@ -532,6 +924,51 @@ index 0000000..7c5d2d7
 +      return Math.random() < dt * 0.25; // överladdning, efterbrännare, glid: inom några sekunder när den är laddad
 +  }
 +}
+diff --git a/src/game/track.ts b/src/game/track.ts
+index 9dc0d20..081b821 100644
+--- a/src/game/track.ts
++++ b/src/game/track.ts
+@@ -354,24 +354,28 @@ export class Track {
+     if (!open) this.genBarriers();
+   }
+ 
++  /** Ren raksträcka utan hopp, hål, avfarter, loopar eller skarpa kurvor (för spärrar och faror). */
++  clearAt(s: number): boolean {
++    const L = this.length;
++    const near = (s: number, a: number, b: number, m0: number, m1: number): boolean => s > a - m0 && s < b + m1;
++    if (s < 420 || s > L - 320) return false;
++    for (const g of this.gaps) if (near(s, g.s0, g.s1, 110, 40)) return false;
++    for (const h of this.holes) if (near(s, h.s0, h.s1, 90, 30)) return false;
++    for (const f of this.forks) if (near(s, f.sa, f.sb, 90, 40)) return false;
++    for (const l of this.loops) if (near(s, l.s0, l.s1, 80, 80)) return false;
++    for (const k of this.skips) if (near(s, k.s0, k.s1, 120, 40)) return false;
++    for (const ro of this.rolls) if (near(s, ro.s0, ro.s1, 40, 40)) return false;
++    if (Math.abs(this.curv[Math.floor(s / this.ds) % this.n]) > 0.011) return false;
++    return true;
++  }
++
+   /** Spärrar: enstaka block, par med lucka och slalom – på rena sträckor, med fast slump per bana. */
+   private genBarriers(): void {
+     let seed = 7;
+     for (const ch of this.def.id) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+     const rnd = (): number => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+     const L = this.length;
+-    const near = (s: number, a: number, b: number, m0: number, m1: number): boolean => s > a - m0 && s < b + m1;
+-    const clear = (s: number): boolean => {
+-      if (s < 420 || s > L - 320) return false;
+-      for (const g of this.gaps) if (near(s, g.s0, g.s1, 110, 40)) return false;
+-      for (const h of this.holes) if (near(s, h.s0, h.s1, 90, 30)) return false;
+-      for (const f of this.forks) if (near(s, f.sa, f.sb, 90, 40)) return false;
+-      for (const l of this.loops) if (near(s, l.s0, l.s1, 80, 80)) return false;
+-      for (const k of this.skips) if (near(s, k.s0, k.s1, 120, 40)) return false;
+-      for (const ro of this.rolls) if (near(s, ro.s0, ro.s1, 40, 40)) return false;
+-      if (Math.abs(this.curv[Math.floor(s / this.ds) % this.n]) > 0.011) return false;
+-      return true;
+-    };
++    const clear = (s: number): boolean => this.clearAt(s);
+     let s = 480 + rnd() * 120;
+     while (s < L - 320) {
+       const pat = rnd();
 diff --git a/src/gamepad.ts b/src/gamepad.ts
 index 2e35f97..0056e77 100644
 --- a/src/gamepad.ts
@@ -613,7 +1050,7 @@ index 8906095..281392b 100644
      this.keys.clear();
    }
 diff --git a/src/main.ts b/src/main.ts
-index 173a984..86ad0b9 100644
+index 173a984..ba23a20 100644
 --- a/src/main.ts
 +++ b/src/main.ts
 @@ -22,6 +22,7 @@ import { AudioEngine } from './audio/audio';
@@ -641,7 +1078,7 @@ index 173a984..86ad0b9 100644
  // --- handkontroll + TV-läge ---
  if (isTV) document.documentElement.classList.add('tv');
  const padNav = new PadNav(root.querySelector<HTMLElement>('.screen-host')!);
-@@ -485,6 +487,12 @@ game.events = {
+@@ -485,6 +487,21 @@ game.events = {
      buzz([60, 30, 90]);
      ui.banner(t(id === 'seeker' ? 'hitSeeker' : id === 'missile' ? 'hitMissile' : id === 'mine' ? 'hitMine' : 'hitPulse'), 'hot');
    },
@@ -651,10 +1088,19 @@ index 173a984..86ad0b9 100644
 +    buzz([20, 30, 40]);
 +    ui.banner(t(('sp_' + id) as 'sp_jammer').toUpperCase() + '!', 'gold');
 +  },
++  hazard: (kind) => {
++    audio.hitSfx(kind === 'press' ? 'mine' : 'pulse');
++    buzz([60, 30, 90]);
++    ui.banner(t(kind === 'press' ? 'hitPress' : 'hitStrike'), 'hot');
++  },
++  slam: (k) => {
++    audio.impactSfx(0.4 + 0.6 * k);
++    if (k > 0.6) buzz(25);
++  },
    itemScored: (id) => {
      audio.hitSfx(id);
      ui.banner(t(id === 'seeker' ? 'scoreSeeker' : id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
-@@ -616,6 +624,7 @@ game.onFrame = () => {
+@@ -616,6 +633,7 @@ game.onFrame = () => {
    const best = Math.min(bestLapMs, ...game.lapTimes);
    ui.minimap.update(game.track, s, game.rivals.map((r) => r.ship));
    updateMissileWarn();
@@ -663,7 +1109,7 @@ index 173a984..86ad0b9 100644
      lap: game.lapNumber,
      laps: game.laps,
 diff --git a/src/strings.ts b/src/strings.ts
-index 7b565bc..9ebecfc 100644
+index 7b565bc..cfbc192 100644
 --- a/src/strings.ts
 +++ b/src/strings.ts
 @@ -220,6 +220,23 @@ const sv = {
@@ -690,7 +1136,16 @@ index 7b565bc..9ebecfc 100644
    item_seeker: 'Jägare',
    seekerWarn: 'Jägare låst på dig!',
    hitSeeker: 'JÄGARTRÄFF!',
-@@ -465,6 +482,23 @@ const en: Dictionary = {
+@@ -244,6 +261,8 @@ const sv = {
+   routeTunnel: 'TUNNELN – kortast, trång',
+   routeCoast: 'KUSTSLINGAN – bred, boostrad',
+   hitMissile: 'MISSILTRÄFF!',
++  hitPress: 'MOSAD AV PRESSEN!',
++  hitStrike: 'BLIXTNEDSLAG!',
+   hitMine: 'PÅ EN MINA!',
+   hitPulse: 'PULSTRÄFF!',
+   scoreMissile: 'MISSIL TRÄFFAD!',
+@@ -465,6 +484,23 @@ const en: Dictionary = {
    fellOff: 'Fell off the track!',
    item: 'Item',
    item_missile: 'Missile',
@@ -714,6 +1169,15 @@ index 7b565bc..9ebecfc 100644
    item_seeker: 'Hunter',
    seekerWarn: 'Hunter locked on you!',
    hitSeeker: 'HUNTER HIT!',
+@@ -489,6 +525,8 @@ const en: Dictionary = {
+   routeTunnel: 'THE TUNNEL – shortest, tight',
+   routeCoast: 'COAST LOOP – wide, boost lane',
+   hitMissile: 'MISSILE HIT!',
++  hitPress: 'CRUSHED BY THE PRESS!',
++  hitStrike: 'LIGHTNING STRIKE!',
+   hitMine: 'MINE BLAST!',
+   hitPulse: 'PULSE HIT!',
+   scoreMissile: 'MISSILE HIT!',
 diff --git a/src/style.css b/src/style.css
 index 992cda8..6edad7f 100644
 --- a/src/style.css
