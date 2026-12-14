@@ -19,6 +19,7 @@ import { Cryo, addFrost } from './cryo';
 import { Mecha, addMechDetail } from './mecha';
 import { ChromeSpire } from './spire';
 import { NeonCity, addNeonRoad } from './neoncity';
+import { EmberCanyon, addEmberRoad, addEmberRock } from './ember';
 import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
@@ -100,6 +101,7 @@ export class Game {
   private spire: ChromeSpire | null = null;
   private spireTrack: unknown = null;
   private neonCity: NeonCity | null = null;
+  private emberC: EmberCanyon | null = null;
   private hemi = new THREE.HemisphereLight();
   private sunLight = new THREE.DirectionalLight();
   private worldQuality: 'high' | 'low';
@@ -418,6 +420,20 @@ export class Game {
       this.pvFacade.metalness = 0.85;
       this.pvFacade.roughness = 0.2;
     } else if (this.pvFacade) this.pvFacade.metalness = 0.6;
+    // Ember Canyon: värmesprickor i vägen, svävande glöd, skiktade klippor och en vulkan vid horisonten
+    if (this.emberC && this.emberC.track !== this.track) {
+      this.scene.remove(this.emberC.group);
+      this.emberC.dispose();
+      this.emberC = null;
+    }
+    if (PREVIEW && th === 'dusk') {
+      for (const m of this.world.roadMaterials) addEmberRoad(m);
+      if (this.pvEmber) for (const ms of this.pvEmber.values()) for (const mm of ms) addEmberRock(mm.material as THREE.MeshStandardMaterial);
+      if (!this.emberC) {
+        this.emberC = new EmberCanyon(this.track, this.worldQuality === 'low' ? 'low' : 'high', (this.scene.fog as THREE.Fog).color);
+        this.scene.add(this.emberC.group);
+      }
+    }
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
       this.world.previewDusk(this.pvEmber);
       this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
@@ -1261,6 +1277,7 @@ export class Game {
     this.mecha?.update(dt, this.cam.camera.position, this.renderer.getPixelRatio());
     this.spire?.update(dt);
     this.neonCity?.update(dt, this.cam.camera.position);
+    this.emberC?.update(this.cam.camera.position, this.renderer.getPixelRatio());
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
     else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
     this.renderer.setClearColor(this.fogTmp);
