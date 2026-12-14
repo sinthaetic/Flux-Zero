@@ -1,4 +1,4 @@
-import { PREVIEW as PREVIEW_SFX } from './game/preview';
+import { SFX_PANEL as PREVIEW_SFX } from './game/preview';
 import '@fontsource/orbitron/latin-700.css';
 import '@fontsource/orbitron/latin-900.css';
 import '@fontsource/rajdhani/latin-600.css';

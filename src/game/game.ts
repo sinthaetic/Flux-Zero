@@ -362,7 +362,7 @@ export class Game {
   /** Blank/blöt väg: rita spegelbilden i vägbanans plan där spelaren är. */
   private renderMirror(f: { pos: THREE.Vector3; up: THREE.Vector3 }, cam: THREE.PerspectiveCamera): void {
     const night = isNight(this.track.def.theme);
-    const k = this.quality === 'low' ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
+    const k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? 0.2 : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
     this.mirror.uniforms.mirrorK.value = k;
     if (k < 0.01) return;
     cam.updateMatrixWorld();

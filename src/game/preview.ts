@@ -4,8 +4,10 @@ import type { Track } from './track';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { jsonToGlb } from './shipmodels';
 
-/** Förhandsversion (Blender-skepp + nytt ljus på Sun Coast). Påverkar inte vanliga bygget. */
-export const PREVIEW = !!import.meta.env.VITE_SHIP_PREVIEW;
+/** Ny grafik (Blender-skepp, nya miljöer). Påslagen i spelet sedan dec 2026; den gamla finns kvar på grenen `klassisk`. */
+export const PREVIEW = true;
+/** Ljudpanel för att provlyssna effekterna: bara i förhandsbygget (VITE_SHIP_PREVIEW). */
+export const SFX_PANEL = !!import.meta.env.VITE_SHIP_PREVIEW;
 
 export interface PreviewSky {
   bg: THREE.DataTexture;

@@ -320,7 +320,7 @@ function liveryTexture(d: ShipDef): THREE.CanvasTexture {
 const GLB_IDS: ShipId[] = []; // Blender-modeller avstängda tills en design godkänts
 const glbScenes = new Map<string, THREE.Object3D>();
 /** FÖRHANDSVERSION: Blender-skepp med bakade texturer (färg+AO, råhet, metall) som visas som de är. */
-const BAKED: Partial<Record<ShipId, string>> = import.meta.env.VITE_SHIP_PREVIEW ? { vektor: 'lans2', mammoth: 'mammoth', kestrel: 'kestrel', bastion: 'bastion', shard: 'shard', corvid: 'corvid', helix: 'helix', ember: 'ember' } : {};
+const BAKED: Partial<Record<ShipId, string>> = { vektor: 'lans2', mammoth: 'mammoth', kestrel: 'kestrel', bastion: 'bastion', shard: 'shard', corvid: 'corvid', helix: 'helix', ember: 'ember' };
 const baked = new Map<string, THREE.Object3D>();
 /** glTF-JSON med inbäddad buffert → GLB i minnet (artefaktvärden serverar inte .glb, och data:-hämtningar kan vara spärrade). */
 export function jsonToGlb(text: string): ArrayBuffer {
