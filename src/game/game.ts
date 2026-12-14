@@ -17,6 +17,7 @@ import { Hazards, type HazardKind } from './hazards';
 import { Deep, addCaustics, deepU } from './deep';
 import { Cryo, addFrost } from './cryo';
 import { Mecha, addMechDetail } from './mecha';
+import { ChromeSpire } from './spire';
 import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
@@ -95,6 +96,8 @@ export class Game {
   private deep: Deep | null = null;
   private cryo: Cryo | null = null;
   private mecha: Mecha | null = null;
+  private spire: ChromeSpire | null = null;
+  private spireTrack: unknown = null;
   private hemi = new THREE.HemisphereLight();
   private sunLight = new THREE.DirectionalLight();
   private worldQuality: 'high' | 'low';
@@ -384,6 +387,22 @@ export class Game {
         this.scene.add(this.mecha.group);
       }
     }
+    // Chrome Spire: kromspira i stället för den gamla mörka pelaren, kromglans på fasaderna
+    if (this.spire && this.spireTrack !== this.track) {
+      this.scene.remove(this.spire.group);
+      this.spire.dispose();
+      this.spire = null;
+    }
+    if (PREVIEW && th === 'cyber' && this.world.spireInfo && !this.spire) {
+      this.spire = new ChromeSpire(this.world.spireInfo, this.env ?? null);
+      this.spireTrack = this.track;
+      this.world.hideSpire();
+      this.scene.add(this.spire.group);
+    }
+    if (PREVIEW && th === 'cyber' && this.pvFacade) {
+      this.pvFacade.metalness = 0.85;
+      this.pvFacade.roughness = 0.2;
+    } else if (this.pvFacade) this.pvFacade.metalness = 0.6;
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
       this.world.previewDusk(this.pvEmber);
       this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
@@ -1225,6 +1244,7 @@ export class Game {
     this.deep?.update(this.cam.camera.position, this.underK, this.fogTmp, this.renderer.getPixelRatio());
     this.cryo?.update(this.cam.camera.position, this.renderer.getPixelRatio(), w.rain);
     this.mecha?.update(dt, this.cam.camera.position, this.renderer.getPixelRatio());
+    this.spire?.update(dt);
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
     else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
     this.renderer.setClearColor(this.fogTmp);

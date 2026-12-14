@@ -2695,6 +2695,15 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     const H = top - bottom;
     const g = this.group;
     const rBot = 46, rTop = 24;
+    // fri radie: närmaste vägkant runt spiran
+    let rFree = Infinity;
+    for (let i = 0; i < track.n; i++) {
+      const y = track.pos[i * 3 + 1];
+      if (y < y0 - 40 || y > y1 + 40) continue;
+      rFree = Math.min(rFree, Math.hypot(track.pos[i * 3] - cx, track.pos[i * 3 + 2] - cz) - track.half[i]);
+    }
+    this.spireInfo = { cx, cz, bottom, top, rFree };
+    const spireStart = g.children.length;
     const body = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, H, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x07161a }));
     body.position.set(cx, bottom + H / 2, cz);
     g.add(body);
@@ -2726,6 +2735,15 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     lamp.position.set(cx, top + 152, cz);
     g.add(lamp);
     this.spireLamp = lamp;
+    this.spireParts = g.children.slice(spireStart);
+  }
+  /** spirans mått (för förhandsversionens kromspira) */
+  spireInfo: { cx: number; cz: number; bottom: number; top: number; rFree: number } | null = null;
+  private spireParts: THREE.Object3D[] = [];
+  hideSpire(): void {
+    for (const o of this.spireParts) o.visible = false;
+    this.spireBody = null;
+    this.spireLamp = undefined;
   }
 
   private buildTunnel(track: Track): void {
