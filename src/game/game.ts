@@ -417,7 +417,7 @@ export class Game {
       this.scene.remove(this.hazards.group);
       this.hazards.dispose();
     }
-    this.hazards = PREVIEW ? new Hazards(this.track) : null;
+    this.hazards = new Hazards(this.track);
     const hz = this.hazards;
     setPressLookup(hz && hz.hasPresses ? (sh, d) => hz.pressAhead(sh, d) : null);
     if (this.hazards) {
