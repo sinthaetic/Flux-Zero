@@ -57,7 +57,7 @@ let diff = load<Difficulty>('diff', 'normal');
 let shipId = load<ShipId>('ship', 'vektor');
 const shipDef = (id: string) => SHIPS.find((s) => s.id === id) ?? SHIPS[0];
 let started = false; // Starta har tryckts minst en gång (ljud/sensorer upplåsta)
-let lastResult: { bestMs: number; ship: string } | null = null;
+let lastResult: { bestMs: number; ship: string; diff: string; prevBest: number } | null = null;
 let installEvt: (Event & { prompt: () => Promise<void> }) | null = null;
 let returnTo: 'menu' | 'pause' | 'guide' = 'menu';
 let lastScoreTs = 0;
@@ -196,7 +196,9 @@ const actions: Actions = {
     }
     if (!lastResult) return;
     lastScoreTs = Date.now();
-    void store.submit({ name, ms: lastResult.bestMs, ts: lastScoreTs, ship: lastResult.ship });
+    void store.submit({ name, ms: lastResult.bestMs, ts: lastScoreTs, ship: lastResult.ship, diff: lastResult.diff });
+    // topplistan sparar bara enhetens bästa tid per bana: säg till när en långsammare tid inte ersätter den
+    if (isFinite(lastResult.prevBest) && lastResult.bestMs >= lastResult.prevBest) ui.toast(t('bestStands', { time: fmtTime(lastResult.prevBest) }));
     save('initials', name);
   },
   setting: (key, v) => {
@@ -569,13 +571,14 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
   logPlay('finish', playKind);
   const best = Math.min(...laps);
   const pb = best < bestLapMs;
+  const prevBest = bestLapMs;
   if (pb) {
     bestLapMs = best;
     game.bestLapMs = best;
     save(bestKey(), best);
   }
   const qualifies = await store.qualifies(best);
-  lastResult = { bestMs: best, ship: activeShip() };
+  lastResult = { bestMs: best, ship: activeShip(), diff, prevBest };
   input.releaseAll();
   audio.finishSfx();
   buzz([30, 60, 30, 60, 90]);

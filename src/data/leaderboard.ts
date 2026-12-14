@@ -5,6 +5,7 @@ export interface ScoreEntry {
   ms: number; // bästa varvtid
   ts: number;
   ship?: string | null; // skeppet tiden kördes med (saknas på gamla tider)
+  diff?: string | null; // svårighetsgrad (easy/normal/hard; saknas på gamla tider)
 }
 
 /** Gränssnitt som både lokal lagring och Supabase implementerar. Byt i createStore(). */
@@ -82,7 +83,8 @@ export class SupabaseStore implements LeaderboardStore {
   }
   async top(n = MAX): Promise<ScoreEntry[]> {
     const q = (cols: string) => this.call(`/rest/v1/scores?select=${cols}&track=eq.${currentTrack}&order=ms.asc&limit=${n}`);
-    let r = await q('name,ms,ts,ship');
+    let r = await q('name,ms,ts,ship,diff');
+    if (!r.ok) r = await q('name,ms,ts,ship'); // servern saknar svårighetskolumnen (gammalt schema)
     if (!r.ok) r = await q('name,ms,ts'); // servern saknar skeppskolumnen (gammalt schema)
     if (!r.ok) throw new Error('leaderboard fetch failed');
     return (await r.json()) as ScoreEntry[];
@@ -92,10 +94,13 @@ export class SupabaseStore implements LeaderboardStore {
     return t.length < MAX || ms < t[t.length - 1].ms;
   }
   async submit(e: ScoreEntry, track = currentTrack): Promise<void> {
-    const r = await this.call('/rest/v1/rpc/submit_score', {
+    const send = (withDiff: boolean) => this.call('/rest/v1/rpc/submit_score', {
       method: 'POST',
-      body: JSON.stringify({ p_track: track, p_name: asciiName(e.name), p_ms: Math.round(e.ms), p_device: deviceId(), ...(e.ship ? { p_ship: e.ship } : {}) }),
+      body: JSON.stringify({ p_track: track, p_name: asciiName(e.name), p_ms: Math.round(e.ms), p_device: deviceId(), ...(e.ship ? { p_ship: e.ship } : {}), ...(withDiff && e.diff ? { p_diff: e.diff } : {}) }),
     });
+    let r = await send(true);
+    // servern har inte svårighetsparametern än (gammalt schema): skicka utan
+    if (!r.ok && e.diff && r.status >= 400 && r.status < 500) r = await send(false);
     if (!r.ok) throw new Error('leaderboard submit failed');
   }
   async dailyTop(day: string, n = MAX): Promise<ScoreEntry[]> {

@@ -23,8 +23,13 @@ grant select (track, name, ms, ts) on public.scores to anon, authenticated;
 alter table public.scores add column if not exists ship text check (ship ~ '^[a-z]{1,12}$');
 grant select (ship) on public.scores to anon, authenticated;
 
+-- svårighetsgraden tiden kördes på (null på gamla tider)
+alter table public.scores add column if not exists diff text check (diff in ('easy', 'normal', 'hard'));
+grant select (diff) on public.scores to anon, authenticated;
+
 drop function if exists public.submit_score(text, text, integer, uuid);
-create or replace function public.submit_score(p_track text, p_name text, p_ms integer, p_device uuid, p_ship text default null)
+drop function if exists public.submit_score(text, text, integer, uuid, text);
+create or replace function public.submit_score(p_track text, p_name text, p_ms integer, p_device uuid, p_ship text default null, p_diff text default null)
 returns void
 language plpgsql
 security definer
@@ -48,21 +53,23 @@ begin
   if p_name !~ '^[A-Z0-9]{3}$' then raise exception 'bad name'; end if;
   if p_ms < min_ms or p_ms > 600000 then raise exception 'implausible time'; end if;
   if p_ship is not null and p_ship !~ '^[a-z]{1,12}$' then raise exception 'bad ship'; end if;
+  if p_diff is not null and p_diff not in ('easy', 'normal', 'hard') then raise exception 'bad difficulty'; end if;
 
-  insert into public.scores (track, device, name, ms, ts, ship)
-  values (p_track, p_device, p_name, p_ms, (extract(epoch from now()) * 1000)::bigint, p_ship)
+  insert into public.scores (track, device, name, ms, ts, ship, diff)
+  values (p_track, p_device, p_name, p_ms, (extract(epoch from now()) * 1000)::bigint, p_ship, p_diff)
   on conflict (track, device) do update
     set name = excluded.name,
         ms   = least(public.scores.ms, excluded.ms),
         ts   = case when excluded.ms < public.scores.ms then excluded.ts else public.scores.ts end,
-        ship = case when excluded.ms < public.scores.ms then excluded.ship else coalesce(public.scores.ship, excluded.ship) end
+        ship = case when excluded.ms < public.scores.ms then excluded.ship else coalesce(public.scores.ship, excluded.ship) end,
+        diff = case when excluded.ms < public.scores.ms then excluded.diff else public.scores.diff end
     where excluded.ms < public.scores.ms or excluded.name <> public.scores.name
        or (public.scores.ship is null and excluded.ship is not null and excluded.ms = public.scores.ms);
 end;
 $$;
 
-revoke all on function public.submit_score(text, text, integer, uuid, text) from public;
-grant execute on function public.submit_score(text, text, integer, uuid, text) to anon, authenticated;
+revoke all on function public.submit_score(text, text, integer, uuid, text, text) from public;
+grant execute on function public.submit_score(text, text, integer, uuid, text, text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Dagens utmaning: en bästa tid per enhet och dag (UTC).

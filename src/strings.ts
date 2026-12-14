@@ -106,6 +106,7 @@ const sv = {
   lbSubtitle: 'Bästa varvtid',
   lbEmpty: 'Inga tider ännu. Bli först!',
   lbYou: 'du',
+  bestStands: 'Din bästa tid {time} står kvar på topplistan',
 
   // Dagens utmaning
   dailyTitle: 'Dagens utmaning',
@@ -378,6 +379,7 @@ const en: Dictionary = {
   lbSubtitle: 'Best lap time',
   lbEmpty: 'No times yet. Be the first!',
   lbYou: 'you',
+  bestStands: 'Your best time {time} stays on the leaderboard',
   // Daily challenge
   dailyTitle: 'Daily challenge',
   dailyPlay: 'Play',
