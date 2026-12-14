@@ -21,7 +21,7 @@ import { Input, ControlMode } from './input';
 import { AudioEngine } from './audio/audio';
 import { Music } from './audio/music';
 import { UI, Actions, SettingsState } from './ui/ui';
-import { createStore, logPlay, setLeaderboardTrack } from './data/leaderboard';
+import { createStore, logPlay, sendFeedback, setLeaderboardTrack } from './data/leaderboard';
 import { specialOf } from './game/specials';
 import { fmtTime } from './data/format';
 import { shareTime, copyLink } from './data/share';
@@ -108,6 +108,7 @@ const actions: Actions = {
     else if (r === 'failed') ui.toast(t('shareFailed'));
   },
   openLeaderboard: (kind) => void openLeaderboard(kind),
+  sendFeedback: (text, mood) => sendFeedback(text, mood, { kind: playKind, ship: activeShip(), diff, quality }),
   openHelp: () => {
     returnTo = 'menu';
     ui.showHelp(!!installEvt);

@@ -145,6 +145,25 @@ export function logPlay(event: 'open' | 'start' | 'finish', kind: 'phone' | 'des
     .catch(() => undefined);
 }
 
+/** Anonym feedback från menyn: text, omdöme och lite sammanhang (bana, skepp, kvalitet). Ingen personinfo. */
+export async function sendFeedback(text: string, mood: string, ctx: { kind: string; ship: string; diff: string; quality: string }): Promise<boolean> {
+  const url = import.meta.env.VITE_SUPABASE_URL || DEFAULT_URL;
+  const key = import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_KEY;
+  try {
+    const r = await fetch(`${url}/rest/v1/rpc/submit_feedback`, {
+      method: 'POST',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        p_text: text.slice(0, 500), p_mood: mood || null, p_track: currentTrack, p_ship: ctx.ship, p_diff: ctx.diff,
+        p_quality: ctx.quality, p_kind: ctx.kind, p_device: deviceId(),
+      }),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** Servern tar bara A–Z och 0–9. */
 const asciiName = (n: string): string => n.toUpperCase().replace(/[ÅÄ]/g, 'A').replace(/Ö/g, 'O').replace(/[^A-Z0-9]/g, 'A').padEnd(3, 'A').slice(0, 3);
 

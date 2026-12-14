@@ -176,3 +176,44 @@ as $$
 $$;
 revoke all on function public.play_totals(integer) from public;
 grant execute on function public.play_totals(integer) to anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Feedback från menyn: anonym, går bara att skicka (inte läsa) från spelet.
+-- Läs den i Supabase: Table Editor → feedback, eller SQL: select * from public.feedback order by ts desc;
+-- ---------------------------------------------------------------------------
+create table if not exists public.feedback (
+  id      bigint generated always as identity primary key,
+  ts      timestamptz not null default now(),
+  mood    text check (mood in ('good', 'ok', 'bad')),
+  text    text not null default '' check (char_length(text) <= 500),
+  track   text check (track ~ '^[a-z]{1,12}$'),
+  ship    text check (ship ~ '^[a-z]{1,12}$'),
+  diff    text check (diff in ('easy', 'normal', 'hard')),
+  quality text check (quality ~ '^[a-z]{1,10}$'),
+  kind    text check (kind in ('phone', 'desktop', 'tv')),
+  device  uuid not null
+);
+create index if not exists feedback_device_ts on public.feedback (device, ts);
+alter table public.feedback enable row level security;
+revoke all on public.feedback from anon, authenticated;
+
+create or replace function public.submit_feedback(p_text text, p_mood text, p_track text, p_ship text, p_diff text, p_quality text, p_kind text, p_device uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  p_text := btrim(coalesce(p_text, ''));
+  if char_length(p_text) > 500 then raise exception 'too long'; end if;
+  if p_text = '' and p_mood is null then raise exception 'empty'; end if;
+  -- högst 10 per enhet och dygn, så att ingen kan fylla tabellen
+  if (select count(*) from public.feedback where device = p_device and ts > now() - interval '1 day') >= 10 then
+    raise exception 'rate limit';
+  end if;
+  insert into public.feedback (mood, text, track, ship, diff, quality, kind, device)
+  values (p_mood, p_text, p_track, p_ship, p_diff, p_quality, p_kind, p_device);
+end;
+$$;
+revoke all on function public.submit_feedback(text, text, text, text, text, text, text, uuid) from public;
+grant execute on function public.submit_feedback(text, text, text, text, text, text, text, uuid) to anon, authenticated;

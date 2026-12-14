@@ -379,3 +379,10 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
 .daily-top li.me{color:var(--accent,#5ff);opacity:1}
 .daily-top i{font-style:normal;width:1.4em;opacity:.6}
 .daily-top b{flex:1}
+
+/* feedback */
+.card.feedback textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 5.5em; font: inherit; font-size: 16px; color: var(--text, #e8f0ff); background: rgba(4, 6, 20, 0.7); border: 1.5px solid var(--edge); border-radius: 10px; padding: 0.6em 0.8em; }
+.card.feedback textarea:focus { outline: none; border-color: #19e6ff; }
+.card.feedback .fb-lead { margin: 0; }
+.card.feedback .fb-note { color: var(--muted); }
+.card.feedback footer { display: flex; justify-content: flex-end; gap: 0.6em; }

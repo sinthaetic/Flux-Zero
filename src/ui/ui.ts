@@ -23,6 +23,7 @@ export interface Actions {
   dailyShare(): void;
   openLeaderboard(kind?: 'track' | 'daily'): void;
   openHelp(): void;
+  sendFeedback(text: string, mood: string): Promise<boolean>;
   openSettings(): void;
   closeScreen(): void; // tillbaka till föregående (meny/paus)
   guideDone(): void;
@@ -402,6 +403,7 @@ export class UI {
            <button class="btn" data-act="lb">${t('leaderboard')}</button>
            <button class="btn" data-act="share">${t('share')}</button>
            <button class="btn" data-act="help">${t('help')}</button>
+           <button class="btn" data-act="feedback">${t('feedback')}</button>
            <button class="btn settings-btn" data-act="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6c-.6.2-1.2.6-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.8 1.7 1l.4 2.6c0 .2.2.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.6c.6-.2 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>${t('settings')}</span></button>
          </div>
          <div class="best">${t('bestLapLabel')}: <b>${isFinite(bestMs) ? fmtTime(bestMs) : t('noTime')}</b></div>
@@ -580,6 +582,49 @@ export class UI {
     );
     this.wire(s);
     s.querySelector('[data-act=guide]')!.addEventListener('click', () => this.showGuide({ first: false, canInstall }));
+  }
+
+  /** Feedback: ett snabbt omdöme och en rad text, skickas anonymt. */
+  showFeedback(): void {
+    const s = this.open(
+      'feedback',
+      'modal',
+      `<div class="card feedback">
+         <header><h2>${t('feedbackTitle')}</h2><button class="btn icon x" data-act="close" aria-label="${t('close')}">✕</button></header>
+         <p class="fb-lead">${t('feedbackLead')}</p>
+         <div class="seg fb-mood">${[['good', t('fbGood')], ['ok', t('fbOk')], ['bad', t('fbBad')]].map(([v, l]) => `<button data-mood="${v}">${l}</button>`).join('')}</div>
+         <textarea maxlength="500" rows="4" placeholder="${t('feedbackPlaceholder')}"></textarea>
+         <small class="fb-note">${t('feedbackNote')}</small>
+         <footer><button class="btn ghost" data-act="close">${t('close')}</button><button class="btn primary" data-f="send" disabled>${t('feedbackSend')}</button></footer>
+       </div>`,
+    );
+    this.wire(s);
+    let mood = '';
+    const ta = s.querySelector('textarea')!;
+    const send = s.querySelector<HTMLButtonElement>('[data-f=send]')!;
+    const upd = () => (send.disabled = !(ta.value.trim().length > 0 || mood));
+    s.querySelectorAll<HTMLButtonElement>('[data-mood]').forEach((b) =>
+      b.addEventListener('click', () => {
+        mood = mood === b.dataset.mood ? '' : b.dataset.mood!;
+        s.querySelectorAll('[data-mood]').forEach((x) => x.classList.toggle('on', (x as HTMLElement).dataset.mood === mood));
+        upd();
+      }),
+    );
+    ta.addEventListener('input', upd);
+    // tangenterna i textrutan ska inte styra spelet
+    ta.addEventListener('keydown', (e) => e.stopPropagation());
+    send.addEventListener('click', async () => {
+      send.disabled = true;
+      ta.blur();
+      const ok = await this.a.sendFeedback(ta.value.trim(), mood);
+      if (ok) {
+        this.toast(t('feedbackThanks'));
+        this.a.closeScreen();
+      } else {
+        this.toast(t('feedbackFailed'));
+        send.disabled = false;
+      }
+    });
   }
 
   showSettings(st: SettingsState): void {
@@ -802,6 +847,7 @@ export class UI {
       lbTrack: () => this.a.openLeaderboard('track'),
       lbDaily: () => this.a.openLeaderboard('daily'),
       help: () => this.a.openHelp(),
+      feedback: () => this.showFeedback(),
       settings: () => this.a.openSettings(),
       close: () => this.a.closeScreen(),
       resume: () => this.a.resume(),
