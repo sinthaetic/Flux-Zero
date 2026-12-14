@@ -1,5 +1,111 @@
+diff --git a/src/game/clouds.ts b/src/game/clouds.ts
+new file mode 100644
+index 0000000..a4ecc92
+--- /dev/null
++++ b/src/game/clouds.ts
+@@ -0,0 +1,100 @@
++import * as THREE from 'three';
++
++/**
++ * Molntäcke över stadsbanorna: långsamt drivande moln som lyses upp underifrån av stadens neon
++ * (som en riktig storstadshimmel en mulen natt). Ett halvklot runt kameran; molnen projiceras på ett
++ * plan högt upp, så de krymper mot horisonten. Brus från en liten, upprepbar textur → billigt även på mobil.
++ */
++export const cloudTime = { value: 0 };
++
++type CloudLook = { glow: number; top: number; cover: number; alpha: number };
++const LOOKS: Record<string, CloudLook> = {
++  night: { glow: 0xff3aa8, top: 0x1a1240, cover: 0.5, alpha: 0.75 },
++  cyber: { glow: 0xff8a3a, top: 0x0a2a30, cover: 0.48, alpha: 0.7 },
++  tokyo: { glow: 0xff4fd8, top: 0x1c0c3a, cover: 0.52, alpha: 0.75 },
++  mecha: { glow: 0xff7a2a, top: 0x1c1410, cover: 0.58, alpha: 0.8 },
++  ice: { glow: 0x7ab8ff, top: 0x1c2c48, cover: 0.5, alpha: 0.6 },
++};
++
++let noiseTex: THREE.DataTexture | null = null;
++/** Upprepbart värdebrus (64×64, bilinjärt utjämnat på GPU). */
++function noise(): THREE.DataTexture {
++  if (noiseTex) return noiseTex;
++  const N = 64;
++  const d = new Uint8Array(N * N * 4);
++  let s = 1234567;
++  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
++  for (let i = 0; i < N * N; i++) {
++    const v = Math.floor(r() * 255);
++    d[i * 4] = v;
++    d[i * 4 + 1] = Math.floor(r() * 255);
++    d[i * 4 + 2] = 0;
++    d[i * 4 + 3] = 255;
++  }
++  const t = new THREE.DataTexture(d, N, N);
++  t.wrapS = t.wrapT = THREE.RepeatWrapping;
++  t.magFilter = THREE.LinearFilter;
++  t.minFilter = THREE.LinearMipmapLinearFilter;
++  t.generateMipmaps = true;
++  t.needsUpdate = true;
++  noiseTex = t;
++  return t;
++}
++
++export function cityClouds(theme: string): THREE.Mesh | null {
++  const l = LOOKS[theme];
++  if (!l) return null;
++  const mat = new THREE.ShaderMaterial({
++    uniforms: {
++      tN: { value: noise() },
++      time: cloudTime,
++      glow: { value: new THREE.Color(l.glow) },
++      top: { value: new THREE.Color(l.top) },
++      cover: { value: l.cover },
++      alpha: { value: l.alpha },
++    },
++    vertexShader: /* glsl */ `
++      varying vec3 vDir;
++      void main() {
++        vDir = position;
++        vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
++        gl_Position = p.xyww; // längst bort
++      }`,
++    fragmentShader: /* glsl */ `
++      uniform sampler2D tN; uniform float time; uniform vec3 glow; uniform vec3 top; uniform float cover; uniform float alpha;
++      varying vec3 vDir;
++      float fbm(vec2 p) {
++        float a = texture2D(tN, p).r * 0.55;
++        a += texture2D(tN, p * 2.13 + vec2(0.31, 0.17)).r * 0.28;
++        a += texture2D(tN, p * 4.71 + vec2(0.11, 0.73)).g * 0.17;
++        return a;
++      }
++      void main() {
++        vec3 d = normalize(vDir);
++        if (d.y < 0.0) discard;
++        // moln på ett plan högt över staden: mindre och tätare mot horisonten
++        vec2 uv = d.xz / (d.y + 0.08) * 0.11;
++        vec2 drift = vec2(time * 0.0016, time * 0.0007);
++        float n = fbm(uv + drift);
++        float n2 = texture2D(tN, uv * 0.37 - drift * 0.6).g;
++        float dens = smoothstep(cover - 0.12, cover + 0.22, n * 0.75 + n2 * 0.35);
++        // undersidan lyses upp av staden (starkast nära horisonten), toppen är mörk
++        float hz = 1.0 - smoothstep(0.0, 0.55, d.y);
++        float under = smoothstep(0.35, 0.75, n) ;
++        vec3 col = mix(top, glow * 0.55, hz * 0.8 + (1.0 - under) * 0.25);
++        col += glow * 0.25 * pow(hz, 3.0) * dens;
++        // tona ut precis vid horisonten (dis tar över) och rakt upp
++        float a = dens * alpha * smoothstep(0.0, 0.06, d.y) * (1.0 - smoothstep(0.75, 1.0, d.y) * 0.5);
++        gl_FragColor = vec4(col, a);
++      }`,
++    side: THREE.BackSide,
++    transparent: true,
++    depthWrite: false,
++    fog: false,
++  });
++  const m = new THREE.Mesh(new THREE.SphereGeometry(2500, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat);
++  m.renderOrder = -8;
++  m.frustumCulled = false;
++  m.userData.off = new THREE.Vector3(0, 0, 0);
++  return m;
++}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 528bb91..1169045 100644
+index 528bb91..96793a6 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -8,7 +8,7 @@ const BARRIERS_ON = false;
@@ -36,7 +142,7 @@ index 528bb91..1169045 100644
      this.mirror.uniforms.mirrorK.value = k;
      if (k < 0.01) return;
      cam.updateMatrixWorld();
-@@ -542,9 +551,10 @@ export class Game {
+@@ -542,9 +551,11 @@ export class Game {
      }
      const e = 1 - Math.pow(1 - this.popT, 3);
      st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight);
@@ -45,14 +151,16 @@ index 528bb91..1169045 100644
      this.post.bloomK = 0.45;
      this.post.halo = 0;
 +    shipRim.k.value = 0;
++    this.post.dirt = 0;
      this.post.sunDir = null;
      this.post.underwater = 0;
      this.post.motionBlur = 0;
-@@ -555,6 +565,7 @@ export class Game {
+@@ -555,6 +566,8 @@ export class Game {
      this.post.motionBlur = mb;
      this.post.bloomK = bk;
      this.post.halo = hl;
 +    shipRim.k.value = rimK;
++    this.post.dirt = 0.9;
      this.onFrame(dt);
    }
    private leaveStudio(): void {
@@ -75,18 +183,31 @@ index 2554bdf..4f076c9 100644
                float fade = 1.0 - smoothstep(1.5, 6.0, off);
                vec3 vd = normalize(vViewPosition);
 diff --git a/src/game/post.ts b/src/game/post.ts
-index 13b727a..a62dff8 100644
+index 13b727a..21ea5dd 100644
 --- a/src/game/post.ts
 +++ b/src/game/post.ts
-@@ -36,6 +36,7 @@ const COMPOSITE = /* glsl */ `
+@@ -36,6 +36,8 @@ const COMPOSITE = /* glsl */ `
  uniform sampler2D tScene; uniform sampler2D tBloom;
  uniform float strength; uniform float halo; uniform float aberr; uniform float vignette;
  uniform float mblur; uniform vec4 drops[32]; uniform vec4 dropV[32]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
++uniform sampler2D tDirt; uniform float dirtK;
 +uniform vec3 gLift; uniform vec3 gGain; uniform float gSat; uniform float gCon;
  varying vec2 vUv;
  void main() {
    vec2 d = vUv - 0.5;
-@@ -147,6 +148,17 @@ void main() {
+@@ -99,7 +101,10 @@ void main() {
+           + texture2D(tScene, uv + vec2(0.0, px.y)).rgb + texture2D(tScene, uv - vec2(0.0, px.y)).rgb;
+   col += clamp(col - nb * 0.25, -0.15, 0.15) * 0.55 * grade;
+   if (!(dot(col, vec3(1.0)) < 1.0e5)) col = vec3(0.0); // NaN/oändligt från scenen
+-  col += texture2D(tBloom, uv).rgb * strength;
++  vec3 blm = texture2D(tBloom, uv).rgb;
++  col += blm * strength;
++  // linssmuts: syns bara där starkt ljus (bloom) träffar linsen – fläckar och fingeravtryck i motljus
++  col += max(blm - 0.25, 0.0) * texture2D(tDirt, vUv).rgb * dirtK * strength;
+   // linshalo (Kaiten Tokyo): bara de allra starkaste ljuspunkterna ger strimmor/ring – resten av neonet påverkar inte,
+   // så effekten dyker upp ibland (när en stark lampa hamnar i bild) i stället för att ligga som dis över allt
+   if (halo > 0.001) {
+@@ -147,6 +152,17 @@ void main() {
    gcol = mix(vec3(sh), gcol, 1.12);
    gcol += mix(vec3(0.0, 0.012, 0.03), vec3(0.025, 0.006, 0.0), ll) * (1.0 - ll * 0.5);
    col = mix(col, max(gcol, 0.0), grade);
@@ -104,10 +225,50 @@ index 13b727a..a62dff8 100644
    // dither mot bandning i mörka toningar
    col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0);
    col *= 1.0 - dot(d, d) * vignette;
-@@ -173,6 +185,31 @@ void main() {
+@@ -173,6 +189,71 @@ void main() {
    #include <colorspace_fragment>
  }`;
  
++/** Linssmuts: mjuka fläckar i olika storlek och några svaga streck (procedurellt, ritas en gång). */
++function dirtTexture(): THREE.Texture {
++  const c = document.createElement('canvas');
++  c.width = 512;
++  c.height = 256;
++  const g = c.getContext('2d')!;
++  g.fillStyle = '#000';
++  g.fillRect(0, 0, 512, 256);
++  let s = 77;
++  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
++  g.globalCompositeOperation = 'lighter';
++  for (let i = 0; i < 70; i++) {
++    const x = r() * 512, y = r() * 256, rad = 4 + Math.pow(r(), 2.5) * 46;
++    const a = 0.05 + r() * 0.16;
++    const gr = g.createRadialGradient(x, y, 0, x, y, rad);
++    const tint = r();
++    const col = tint < 0.5 ? '255,250,240' : tint < 0.8 ? '220,235,255' : '255,225,200';
++    gr.addColorStop(0, `rgba(${col},${a})`);
++    gr.addColorStop(0.65, `rgba(${col},${a * 0.6})`);
++    gr.addColorStop(1, `rgba(${col},0)`);
++    g.fillStyle = gr;
++    g.beginPath();
++    g.arc(x, y, rad, 0, Math.PI * 2);
++    g.fill();
++  }
++  g.lineCap = 'round';
++  for (let i = 0; i < 9; i++) {
++    g.strokeStyle = `rgba(255,255,255,${0.03 + r() * 0.05})`;
++    g.lineWidth = 3 + r() * 8;
++    const x = r() * 512, y = r() * 256, a = r() * Math.PI, l = 40 + r() * 120;
++    g.beginPath();
++    g.moveTo(x, y);
++    g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + (r() - 0.5) * 30, y + Math.sin(a) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l);
++    g.stroke();
++  }
++  const t = new THREE.CanvasTexture(c);
++  t.colorSpace = THREE.NoColorSpace;
++  return t;
++}
++
 +/**
 + * Färgton per tema, som en filmisk "grade": lift = färg i skuggorna, gain = färg i ljuset,
 + * sat = mättnad, con = kontrast. Hålls subtilt – det ska kännas, inte synas som ett filter.
@@ -136,7 +297,14 @@ index 13b727a..a62dff8 100644
  /** Bloom (kvartsupplösning), lätt kromatisk aberration vid boost och vinjett. */
  export class Post {
    readonly supported: boolean;
-@@ -201,6 +238,16 @@ export class Post {
+@@ -196,11 +277,23 @@ export class Post {
+   bloomK = 1;
+   /** Linshalo (0–1). */
+   halo = 0;
++  /** Linssmuts i motljus (0 = av). */
++  dirt = 0.9;
+ 
+   setThreshold(v: number): void {
      this.extract.uniforms.threshold.value = v;
    }
  
@@ -153,17 +321,27 @@ index 13b727a..a62dff8 100644
    setDay(day: boolean): void {
      this.bloomK = day ? 0.3 : 1;
      this.extract.uniforms.threshold.value = day ? 0.85 : 0.55;
-@@ -234,6 +281,10 @@ export class Post {
+@@ -234,6 +327,12 @@ export class Post {
        sunU: { value: new THREE.Vector3(0.5, 0.5, 0) },
        sunCol: { value: new THREE.Color(1, 0.9, 0.7) },
        mblur: { value: 0 },
 +      gLift: { value: new THREE.Vector3() },
++      tDirt: { value: dirtTexture() },
++      dirtK: { value: 0.9 },
 +      gGain: { value: new THREE.Vector3(1, 1, 1) },
 +      gSat: { value: 1 },
 +      gCon: { value: 1 },
      });
      this.liteMat = mk(LITE, { tScene: { value: null }, px: { value: new THREE.Vector2(0.001, 0.001) } });
      this.quad = new THREE.Mesh(geo, this.extract);
+@@ -318,6 +417,7 @@ export class Post {
+     this.comp.uniforms.aberr.value = 0.0015 + boost * 0.012;
+     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
+     this.comp.uniforms.halo.value = this.halo;
++    this.comp.uniforms.dirtK.value = this.dirt;
+     this.comp.uniforms.mblur.value = this.motionBlur;
+     this.comp.uniforms.under.value = this.underwater;
+     const su = this.comp.uniforms.sunU.value as THREE.Vector3;
 diff --git a/src/game/preview.ts b/src/game/preview.ts
 index 0c2a1f7..0ae53ea 100644
 --- a/src/game/preview.ts
@@ -287,3 +465,37 @@ index 738b2c6..630ab2a 100644
      }
      if (mat.isMeshStandardMaterial) {
        stdMats.add(mat);
+diff --git a/src/game/world.ts b/src/game/world.ts
+index 45df2b6..75df717 100644
+--- a/src/game/world.ts
++++ b/src/game/world.ts
+@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
+ import { isTV } from '../env';
+ import { CityLife, type CitySpot } from './citylife';
+ import { emberTime } from './preview';
++import { cityClouds, cloudTime } from './clouds';
+ import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
+ 
+ export const WALL_H = 2.6;
+@@ -1967,7 +1968,13 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+       new THREE.PointsMaterial({ color: 0xaac8ff, size: 2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8, depthWrite: false }),
+     );
+     this.stars.frustumCulled = false;
++    this.stars.renderOrder = -9;
+     g.add(this.stars);
++    const clouds = cityClouds(theme);
++    if (clouds) {
++      this.skyFollow.push(clouds);
++      g.add(clouds);
++    }
+     if (quality === 'low') this.mergeStatic();
+   }
+ 
+@@ -2888,6 +2895,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+     }
+     this.sky.position.copy(camPos);
+     this.stars.position.copy(camPos);
++    cloudTime.value += dt;
+     for (const o of this.skyFollow) o.position.copy(camPos).add(o.userData.off as THREE.Vector3);
+     if (this.sea) this.sea.position.set(Math.round(camPos.x / 200) * 200, this.sea.position.y, Math.round(camPos.z / 200) * 200);
+     this.padTex.offset.y -= dt * 0.9;
