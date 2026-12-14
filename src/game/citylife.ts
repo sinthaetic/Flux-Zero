@@ -368,7 +368,8 @@ export class CityLife {
       { y: ty - 170, c: hz[1], o: theme === 'cyber' || theme === 'mecha' ? 0.14 : theme === 'ice' ? 0.12 : theme === 'tokyo' ? 0.08 : 0.22 },
       { y: ty - 230, c: hz[2], o: theme === 'tokyo' ? 0.07 : 0.18 },
     ];
-    for (const L of layers) {
+    // The Deep: inga dislager (de syns som ringar under ytan; djupet har egen dimma)
+    for (const L of theme === 'water' ? [] : layers) {
       const t = ht.clone();
       t.repeat.set(6, 6);
       t.needsUpdate = true;

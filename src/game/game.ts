@@ -14,6 +14,7 @@ import { buildEnv } from './envmap';
 import { AiDriver, setPressLookup, type Difficulty } from './ai';
 import { ItemSystem, type ItemId } from './items';
 import { Hazards, type HazardKind } from './hazards';
+import { Deep, addCaustics, deepU } from './deep';
 import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
@@ -89,6 +90,7 @@ export class Game {
   world: World;
   items!: ItemSystem;
   hazards: Hazards | null = null;
+  private deep: Deep | null = null;
   private hemi = new THREE.HemisphereLight();
   private sunLight = new THREE.DirectionalLight();
   private worldQuality: 'high' | 'low';
@@ -128,6 +130,7 @@ export class Game {
   private pvDir = new THREE.Vector3();
   private underK = 0;
   private underCol = new THREE.Color(0x06607a);
+  private underDeep = new THREE.Color(0x02202e);
   private gloomCol = new THREE.Color(0x2c3442);
   private post: Post;
   state: GameState = 'menu';
@@ -331,6 +334,23 @@ export class Game {
       this.pvFacade.envMap = this.env ?? null;
       if (th === 'mecha' && this.pvMech) this.world.previewMecha(this.pvMech, this.env ?? null);
       this.world.previewCity(this.pvCity, this.pvFacade, this.worldQuality === 'low' ? 'low' : 'high');
+    }
+    // The Deep: undervattensmiljö (ytan, glastunnel, strålar, kelp, maneter, kupoler, kaustik)
+    if (this.deep && this.deep.track !== this.track) {
+      this.scene.remove(this.deep.group);
+      this.deep.dispose();
+      this.deep = null;
+    }
+    deepU.cauK.value = 0;
+    if (PREVIEW && th === 'water' && this.world.waterY !== null) {
+      if (!this.deep) {
+        this.deep = new Deep(this.track, this.world.waterY, this.worldQuality === 'low' ? 'low' : 'high', this.env ?? null);
+        this.scene.add(this.deep.group);
+        this.world.hideWaterPlane();
+      }
+      deepU.cauK.value = 1;
+      for (const m of this.world.roadMaterials) addCaustics(m);
+      if (this.pvFacade) addCaustics(this.pvFacade, 0.7);
     }
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
       this.world.previewDusk(this.pvEmber);
@@ -1160,11 +1180,17 @@ export class Game {
     const wy = this.world.waterY;
     const uw = wy === null ? 0 : Math.min(1, Math.max(0, (wy - this.cam.camera.position.y) / 3 + 0.5));
     this.underK += (uw - this.underK) * Math.min(1, dt * 8);
-    if (this.underK > 0.001) this.fogTmp.lerp(this.underCol, this.underK);
+    if (this.underK > 0.001) {
+      // djupare = mörkare och blåare vatten, så att ljusen lyser fram
+      const depth = wy === null ? 0 : Math.min(1, Math.max(0, (wy - this.cam.camera.position.y) / 110));
+      if (PREVIEW) this.underCol.setHex(0x0a5f78).lerp(this.underDeep, depth);
+      this.fogTmp.lerp(this.underCol, this.underK);
+    }
     fog.color.copy(this.fogTmp);
     fog.near = this.base.near * this.fogMul * (1 - 0.45 * v) * (1 - 0.95 * this.underK);
     fog.far = this.base.far * this.fogMul * (1 - 0.5 * v) * (1 - 0.78 * this.underK);
     this.post.underwater = this.underK;
+    this.deep?.update(this.cam.camera.position, this.underK, this.fogTmp, this.renderer.getPixelRatio());
     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
     else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
     this.renderer.setClearColor(this.fogTmp);

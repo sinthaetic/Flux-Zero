@@ -1318,6 +1318,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     this.pbr.push(mat);
   }
 
+  /** The Deep i förhandsversionen har en egen vattenyta. */
+  hideWaterPlane(): void {
+    if (this.waterMesh) this.waterMesh.visible = false;
+  }
+
   /** Miljöreflektioner för vägen och barriärerna. */
   setEnv(tex: THREE.Texture): void {
     for (const m of this.pbr) {
