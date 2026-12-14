@@ -507,7 +507,7 @@ export class UI {
 
   showLeaderboard(entries: ScoreEntry[], highlightTs?: number, trackName?: string, source?: 'global' | 'local', kind: 'track' | 'daily' = 'track'): void {
     const row = (e: ScoreEntry | undefined, i: number) =>
-      `<li class="${e && e.ts === highlightTs ? 'me' : ''}"><i>${i + 1}</i><b>${e ? esc(e.name) : '–––'}</b><small class="lb-ship">${e ? esc(shipLabel(e.ship)) : ''}${e && e.diff ? ` <span class="lb-diff lb-diff-${esc(e.diff)}">${esc(diffLabel(e.diff))}</span>` : ''}</small><span>${e ? fmtTime(e.ms) : t('noTime')}</span>${e && e.ts === highlightTs ? `<em>${t('lbYou')}</em>` : ''}</li>`;
+      `<li class="${e && e.ts === highlightTs ? 'me' : ''}"><i>${i + 1}</i><b>${e ? esc(e.name) : '–––'}</b><small class="lb-ship">${e ? esc(shipLabel(e.ship)) : ''}${e && e.diff ? `<abbr class="lb-diff lb-diff-${esc(e.diff)}">${esc(diffLabel(e.diff))}</abbr>` : ''}</small><span>${e ? fmtTime(e.ms) : t('noTime')}</span>${e && e.ts === highlightTs ? `<em>${t('lbYou')}</em>` : ''}</li>`;
     const list = Array.from({ length: 10 }, (_, i) => row(entries[i], i));
     const s = this.open(
       'leaderboard',
