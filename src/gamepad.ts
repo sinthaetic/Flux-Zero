@@ -1,9 +1,9 @@
 /** Handkontroll (Gamepad API): körning, menynavigering och TV-läge. */
 
-type Btn = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'start' | 'lb' | 'rb';
+type Btn = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'y' | 'start' | 'lb' | 'rb';
 
 const DEAD = 0.14;
-const MAP: Record<number, Btn> = { 0: 'a', 1: 'b', 2: 'x', 3: 'x', 4: 'lb', 5: 'rb', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const MAP: Record<number, Btn> = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 
 export class Pads {
   /** En kontroll är ansluten och har använts nyligen. */

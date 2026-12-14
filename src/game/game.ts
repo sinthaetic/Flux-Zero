@@ -13,6 +13,7 @@ import { ShipStudio } from './studio';
 import { buildEnv } from './envmap';
 import { AiDriver, type Difficulty } from './ai';
 import { ItemSystem, type ItemId } from './items';
+import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
 import { Weather, type WeatherMode } from './weather';
@@ -39,6 +40,8 @@ export interface GameEvents {
   itemUsed(item: ItemId): void;
   itemHit(item: ItemId): void;
   itemScored(item: ItemId): void;
+  /** En special tändes (player = spelarens egen). */
+  special(id: SpecialId, player: boolean): void;
   /** Spelaren passerar en avfart: true = tog sidovägen. */
   route(side: boolean, fork: Fork): void;
   fell(): void;
@@ -52,6 +55,8 @@ export interface Controls {
   brake(): boolean;
   /** Sant en gång per tryck på föremålsknappen. */
   item(): boolean;
+  /** Sant en gång per tryck på specialknappen. */
+  special?(): boolean;
 }
 
 export const FIELD = 8; // spelare + 7 datorstyrda
@@ -781,7 +786,8 @@ export class Game {
       this.updateRivals(dt, false);
     } else if (this.state === 'racing') {
       const prevS = ship.prog;
-      const r = this.stepShip(ship, dt, this.controls.steer(dt), !this.noBoost && this.controls.boost(), { brake: this.controls.brake() });
+      this.lastSteer = this.controls.steer(dt);
+      const r = this.stepShip(ship, dt, this.lastSteer, !this.noBoost && this.controls.boost(), { brake: this.controls.brake() });
       this.clock += dt * 1000;
       if (r.hitWall) {
         this.sparkBurst = ship.scrape || this.sparkBurst || 1;
@@ -810,6 +816,7 @@ export class Game {
       this.updateRivals(dt, true);
       this.collide(dt);
       const all = this.allShips();
+      this.updateSpecials(dt, all, true);
       if (this.controls.item()) this.items.use(this.ship, all);
       this.items.update(dt, all, this.ship);
     } else {
@@ -820,6 +827,29 @@ export class Game {
       this.collide(dt);
     }
     this.render(dt);
+  }
+
+  private spCtx: SpecialCtx | null = null;
+  private lastSteer = 0;
+  /** Specialer: ladda alla skepp, spelarens knapp och datorns val. */
+  private updateSpecials(dt: number, all: Ship[], racing: boolean): void {
+    const L = this.track.length;
+    const ctx = (this.spCtx ??= {
+      ships: all,
+      racing,
+      ds: (a, b) => {
+        const d = b.s - a.s;
+        return a.fork ? d : ((((d + L / 2) % L) + L) % L) - L / 2;
+      },
+    });
+    ctx.ships = all;
+    ctx.racing = racing;
+    for (const sh of all) updateSpecial(sh, dt, ctx);
+    if (this.controls.special?.() && activateSpecial(this.ship, this.lastSteer)) this.events.special?.(specialOf(this.ship), true);
+    for (const r of this.rivals) {
+      const sh = r.ship;
+      if (aiWantsSpecial(sh, ctx, !!this.items.threat(sh), dt) && activateSpecial(sh, sh.x > 0 ? -1 : 1)) this.events.special?.(specialOf(sh), false);
+    }
   }
 
   /** Banan skeppet kör på just nu (huvudbanan eller en sidoväg). */
@@ -900,7 +930,7 @@ export class Game {
         const side = dx === 0 ? (i % 2 ? 1 : -1) : Math.sign(dx);
         const push = (W - Math.abs(dx)) * 0.5;
         // överlappet delas efter vikt: det tunga skeppet flyttas minst
-        const wa = b.mass / (a.mass + b.mass);
+        const wa = (b.mass * b.spMass) / (a.mass * a.spMass + b.mass * b.spMass);
         a.x += side * push * 2 * wa;
         b.x -= side * push * 2 * (1 - wa);
         if (a.contactCd > 0 || b.contactCd > 0) continue;
@@ -910,13 +940,15 @@ export class Game {
         const ram = Math.max(0, rear.speed - front.speed);
         const lat = Math.abs(a.vx - b.vx);
         const I = 8 + ram * 0.1 + lat * 0.35 + (a.boosting ? 3 : 0) + (b.boosting ? 3 : 0);
-        const tot = a.mass + b.mass;
+        const am = a.mass * a.spMass, bm = b.mass * b.spMass;
+        const tot = am + bm;
         const share = (m: number) => Math.min(1.45, Math.max(0.4, (2 * m) / tot));
-        a.bump(side * I * share(b.mass), 1);
-        b.bump(-side * I * share(a.mass), 1);
+        // murbräcka: den som rammar delar ut extra hårda knuffar
+        a.bump(side * I * share(bm) * (b.spRam ? 1.8 : 1), 1);
+        b.bump(-side * I * share(am) * (a.spRam ? 1.8 : 1), 1);
         // fartutbyte efter vikt: ett tungt skepp som kör in i ett lätt tappar lite, det lätta får en rejäl knuff framåt
-        rear.speed *= 1 - 0.07 * ((2 * front.mass) / tot);
-        front.speed += 4 * ((2 * rear.mass) / tot);
+        rear.speed *= 1 - 0.07 * ((2 * front.mass * front.spMass) / tot);
+        front.speed += 4 * ((2 * rear.mass * rear.spMass) / tot);
         if (a === this.ship || b === this.ship) {
           this.cam.addShake(0.7);
           this.events.bump?.();

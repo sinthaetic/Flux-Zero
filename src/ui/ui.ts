@@ -7,6 +7,7 @@ import type { ItemId } from '../game/items';
 import { fmtTime } from '../data/format';
 import type { ScoreEntry } from '../data/leaderboard';
 import { Minimap } from './minimap';
+import { SHIP_SPECIAL } from '../game/specials';
 
 /** Skeppets namn för topplistan (tomt för gamla tider utan skepp). */
 const shipLabel = (id?: string | null): string => {
@@ -155,6 +156,9 @@ export class UI {
   readonly boostBtn: HTMLButtonElement;
   readonly brakeBtn: HTMLButtonElement;
   readonly itemBtn: HTMLButtonElement;
+  get specialBtn(): HTMLElement {
+    return this.fields.special;
+  }
   readonly leftBtn: HTMLButtonElement;
   readonly rightBtn: HTMLButtonElement;
   private hud = el('div', 'hud hidden');
@@ -194,6 +198,7 @@ export class UI {
       <div class="missile-warn" data-f="mwarn"><div class="mw-tag"><svg viewBox="0 0 24 24"><path d="M12 2 23 21H1zM11 9v6h2V9zm0 8v2h2v-2z" fill-rule="evenodd"/></svg><span>${t('missileWarn')}</span></div></div>
       <button class="brake-btn" data-f="brake"><span>${t('brake')}</span></button>
       <button class="item-btn" data-f="item" disabled><i data-f="itemIco"></i><span data-f="itemName">${t('item')}</span></button>
+      <button class="special-btn" data-f="special" style="--p:0"><span data-f="spName">${t('special')}</span></button>
       <button class="boost-btn" data-f="boost" style="--p:100"><span>${t('boost')}</span></button>`;
     this.hud.append(this.minimap.canvas);
     this.fields = {};
@@ -230,6 +235,28 @@ export class UI {
     }
   }
   readonly minimap = new Minimap();
+  /** Specialknappen: namn, laddning 0–1, aktiv/nackdel. */
+  setSpecial(name: string, charge: number, active: boolean, after: boolean): void {
+    const el = this.fields.special;
+    if (this.cache.spName !== name) {
+      this.cache.spName = name;
+      this.fields.spName.textContent = name;
+      el.classList.toggle('long', name.length > 9);
+    }
+    const p = String(Math.round(charge * 100));
+    if (this.cache.spP !== p) {
+      this.cache.spP = p;
+      el.style.setProperty('--p', p);
+    }
+    const st = active ? 'on' : after ? 'after' : charge >= 1 ? 'ready' : '';
+    if (this.cache.spSt !== st) {
+      this.cache.spSt = st;
+      el.classList.toggle('ready', st === 'ready');
+      el.classList.toggle('on', st === 'on');
+      el.classList.toggle('after', st === 'after');
+    }
+  }
+
   /** Missilvarning: `eta` sekunder kvar (null = ingen), `side` -1..1 var den kommer ifrån. */
   setMissileWarn(eta: number | null, side = 0, seek = false): void {
     const el = this.fields.mwarn;
@@ -653,6 +680,7 @@ export class UI {
          <h2 class="ss-name">${t(def.nameKey)}</h2>
          <p class="ss-role">${t(def.roleKey)}</p>
          <ul class="ss-stats">${bars}</ul>
+         <p class="ss-special"><b>${t('special')}: ${t(('sp_' + SHIP_SPECIAL[def.id]) as StringKey)}</b> ${t(('spd_' + SHIP_SPECIAL[def.id]) as StringKey)}</p>
          <ul class="ss-traits"><li class="pro">${t(('pro' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li><li class="con">${t(('con' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li></ul>
          <div class="ss-nav">
            <button class="btn icon" data-act="prev" aria-label="${t('prev')}"><svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7-1.6 1.8L4 12l9.4-8.8z"/></svg></button>

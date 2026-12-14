@@ -125,6 +125,26 @@ export class Ship {
   itemT = 0;
   shieldT = 0;
   spinT = 0;
+  // ---- special (se specials.ts): laddning 0–1, verkan och nackdel i sekunder, och modifierare som sätts varje bildruta
+  spCharge = 0;
+  spT = 0;
+  spAfter = 0;
+  spHitSeen = false;
+  spJamPulse = 0;
+  spTop = 1;
+  spAcc = 1;
+  spHand = 1;
+  spMass = 1;
+  spRegen = 1;
+  spGrav = 1;
+  spInf = false;
+  spForceBoost = false;
+  spNoKO = false;
+  spNoFall = false;
+  spJam = false;
+  spGuard = false;
+  spRam = false;
+  spMesh: THREE.Mesh;
   shieldMesh: THREE.Mesh;
   /** Höjd över vägen under hopp. */
   airH = 0;
@@ -237,6 +257,27 @@ export class Ship {
     );
     this.shieldMesh.visible = false;
     this.group.add(this.shieldMesh);
+    // skimmer runt skeppet medan specialen verkar (färg per special)
+    this.spMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(3.1, 24, 16),
+      new THREE.ShaderMaterial({
+        uniforms: { color: { value: new THREE.Color(0xffffff) }, opacity: { value: 0 }, time: { value: 0 } },
+        vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
+void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vP = position; gl_Position = projectionMatrix * mv; }`,
+        fragmentShader: `uniform vec3 color; uniform float opacity; uniform float time; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+void main() {
+  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
+  float bands = 0.75 + 0.25 * sin(vP.z * 3.0 - time * 14.0);
+  gl_FragColor = vec4(color * (rim * 2.2 * bands + 0.05) * opacity, 1.0);
+}`,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    this.spMesh.scale.set(1, 0.55, 1.5);
+    this.spMesh.visible = false;
+    this.group.add(this.spMesh);
     this.setModel(def);
   }
 
@@ -291,6 +332,8 @@ export class Ship {
 
   /** Byt skeppsmodell (även under körning). */
   def: ShipDef = SHIPS[0];
+  /** färg på specialens skimmer (sätts av spelet) */
+  spColor = 0xffffff;
   setModel(def: ShipDef): void {
     this.def = def;
     for (const c of [...this.body.children]) {
@@ -349,6 +392,9 @@ export class Ship {
     this.vxv = 0;
     this.speed = 0;
     this.energy = 1;
+    this.spCharge = 0;
+    this.spT = 0;
+    this.spAfter = 0;
     this.boostK = 0;
     this.padBoost = 0;
     this.hitFlash = 0;
@@ -453,6 +499,10 @@ export class Ship {
   /** Träffad av ett vapen. Returnerar false om skölden tog smällen. */
   hit(side: number): boolean {
     if (this.koT > 0 || this.invuln > 0 || this.flight) return false;
+    if (this.spGuard) {
+      this.hitFlash = 0.8;
+      return false;
+    }
     if (this.shieldT > 0) {
       this.shieldT = 0;
       this.hitFlash = 0.8;
@@ -545,9 +595,9 @@ export class Ship {
     this.padCd = Math.max(0, this.padCd - dt);
     const braking = !!opts.brake && drive;
     this.braking = braking;
-    const wantBoost = drive && boostHeld && !braking && this.energy > 0.02 && this.spinT <= 0;
-    if (wantBoost) this.energy = Math.max(0, this.energy - dt * 0.34 * this.traits.boostDrain);
-    else this.energy = Math.min(1, this.energy + dt * (this.boosting ? 0 : 0.09 * this.traits.boostRegen));
+    const wantBoost = drive && ((boostHeld && !braking && this.energy > 0.02) || this.spForceBoost) && this.spinT <= 0;
+    if (wantBoost && !this.spInf && !this.spForceBoost) this.energy = Math.max(0, this.energy - dt * 0.34 * this.traits.boostDrain);
+    else if (!wantBoost) this.energy = Math.min(1, this.energy + dt * (this.boosting ? 0 : 0.09 * this.traits.boostRegen * this.spRegen));
     if (braking) this.padBoost = 0;
     this.boosting = wantBoost || this.padBoost > 0;
     if (this.boosting && !this.wasBoosting) res.boostStarted = true;
@@ -556,8 +606,8 @@ export class Ship {
 
     // fart
     this.slowT = Math.max(0, this.slowT - dt);
-    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.62 : this.boosting ? BOOST_SPEED * this.speedK * this.traits.boostTop : BASE_SPEED * this.speedK * (opts.scale ?? 1) * (this.spinT > 0 ? 0.55 : 1) * (this.slowT > 0 ? 0.72 : 1));
-    const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : this.speed < BASE_SPEED * 0.88 ? 95 : 48) * this.accelK : braking ? 170 : 40);
+    const target = opts.cruise ?? (braking ? BASE_SPEED * 0.62 : (this.boosting ? BOOST_SPEED * this.speedK * this.traits.boostTop : BASE_SPEED * this.speedK * (opts.scale ?? 1) * (this.spinT > 0 ? 0.55 : 1) * (this.slowT > 0 ? 0.72 : 1)) * this.spTop);
+    const acc = (this.speed < target ? (this.boosting ? 120 * this.traits.boostAcc : this.speed < BASE_SPEED * 0.88 ? 95 : 48) * this.accelK * this.spAcc : braking ? 170 : 40);
     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), acc * dt);
     if (!drive && !opts.cruise) this.speed = 0;
     // lågan: broms → nästan släckt, gas/acceleration → full, boost → längst; träff/snurr → hackar
@@ -573,7 +623,7 @@ export class Ship {
     // is: sämre grepp, mer glid och tröghet (bromsen hjälper fortfarande, men mindre)
     const ice = track.def?.theme === 'ice' && !this.inGap && !this.freeAir && !this.flight;
     const grip = braking ? (ice ? 1.3 : 1.6) : 1; // broms ger mycket bättre grepp i kurvor
-    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1);
+    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1) * this.spHand;
     const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK * (ice ? 0.8 : 1));
     // andra ordningens svar (fjäder + dämpning): mjukt, med lätt tröghet och överslag, som en bubbla i ett vattenpass
     const W = ice ? 4.6 : 6.5, Z = ice ? 0.5 : 0.78;
@@ -593,7 +643,7 @@ export class Ship {
       this.scrape = side;
       this.x = side * LIMIT;
       const kickOut = this.kick * side;
-      if (this.invuln <= 0 && this.shieldT <= 0 && kickOut > 4 + this.stats.shield * 0.95) {
+      if (this.invuln <= 0 && this.shieldT <= 0 && !this.spNoKO && kickOut > 4 + this.stats.shield * 0.95) {
         this.kick = 0;
         this.knockOut(side);
         res.knockedOut = true;
@@ -641,7 +691,7 @@ export class Ship {
         if (!this.inGap) {
           this.inGap = true;
           this.freeAir = false;
-          if (this.speed < GAP_MIN * this.traits.gapMin) {
+          if (this.speed < GAP_MIN * this.traits.gapMin && !this.spNoFall) {
             this.fall(track.wrap(this.s) - (gap.s0 - 30), 0);
             res.fell = true;
             return res;
@@ -669,7 +719,7 @@ export class Ship {
           this.airH = 0.01;
         }
         if (this.freeAir) {
-          this.vy -= FREE_G * this.traits.airGrav * dt;
+          this.vy -= FREE_G * this.traits.airGrav * this.spGrav * dt;
           const rel = this.vy - gvy;
           this.airH += rel * dt;
           this.airSlope = rel / Math.max(60, this.speed);
@@ -739,6 +789,18 @@ export class Ship {
     this.group.quaternion.copy(this.q);
     if (this.flight) this.placeFlight();
     this.shieldMesh.visible = this.shieldT > 0 && (this.shieldT > 1.5 || Math.floor(this.t * 10) % 2 === 0);
+    {
+      const on = this.spT > 0 ? 1 : this.spAfter > 0 ? 0.35 : 0;
+      this.spMesh.visible = on > 0;
+      if (on > 0) {
+        const u = (this.spMesh.material as THREE.ShaderMaterial).uniforms;
+        u.color.value.setHex(this.spColor);
+        const fade = this.spT > 0 ? Math.min(1, this.spT / 0.4) : 1;
+        u.opacity.value = (0.85 + Math.sin(this.t * 9) * 0.15) * on * fade;
+        u.time.value = this.t;
+      }
+      this.spJamPulse = Math.max(0, this.spJamPulse - 0.03);
+    }
     if (this.shieldMesh.visible) (this.shieldMesh.material as THREE.MeshBasicMaterial).opacity = 0.2 + Math.sin(this.t * 6) * 0.06;
     // blink efter återkomst + ljusstråle
     const blink = this.invuln > 0 ? Math.floor(this.t * 16) % 2 === 0 : true;

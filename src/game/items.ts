@@ -235,7 +235,7 @@ export class ItemSystem {
   /** Spelaren (eller AI) trycker på knappen. */
   use(ship: Ship, ships: Ship[]): void {
     const item = ship.item;
-    if (!item || ship.koT > 0 || ship.fork) return; // föremål fungerar inte på sidovägar
+    if (!item || ship.koT > 0 || ship.fork || ship.spJam) return; // föremål fungerar inte på sidovägar eller under störsändaren
     ships = ships.filter((o) => !o.fork);
     ship.item = null;
     ship.itemT = 0;
@@ -397,6 +397,7 @@ export class ItemSystem {
       const m = this.missiles[i];
       m.life -= dt;
       m.s += m.speed * dt;
+      if (m.target?.spJam) m.target = null; // störsändare: låsningen bryts
       if (m.target && m.target.koT <= 0) {
         const want = m.target.x - m.x;
         // jägaren svänger trögare på slutet: en väjning i rätt ögonblick kan rädda ledaren
@@ -444,7 +445,7 @@ export class ItemSystem {
       m.age += dt;
       let done = m.age > 25;
       for (const o of ships) {
-        if (o.koT > 0 || o.airH > 1) continue;
+        if (o.koT > 0 || o.airH > 1 || o.spJam) continue;
         if (o === m.owner && m.age < 1.2) continue;
         if (Math.abs(wrapD(o.s - m.s, L)) < 3.6 && Math.abs(o.x - m.x) < 3.2) {
           if (o.hit(Math.sign(o.x - m.x) || (Math.random() < 0.5 ? 1 : -1))) this.events.hit?.(o, 'mine', m.owner);

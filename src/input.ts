@@ -29,6 +29,7 @@ export class Input {
   private brakeBtn = false;
   private keys = new Set<string>();
   private itemReq = false;
+  private specialReq = false;
   onPause: () => void = () => {};
   readonly pads = new Pads();
 
@@ -38,6 +39,7 @@ export class Input {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'Space', 'KeyA', 'KeyD', 'KeyS', 'ArrowDown', 'ShiftLeft', 'KeyE', 'KeyF', 'ControlLeft'].includes(e.code)) e.preventDefault();
       if (e.code === 'Escape' || e.code === 'KeyP') this.onPause();
       if (!e.repeat && ['KeyE', 'KeyF', 'Enter', 'ControlLeft'].includes(e.code)) this.itemReq = true;
+      if (!e.repeat && ['KeyQ', 'KeyR'].includes(e.code)) this.specialReq = true;
       this.keys.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -48,12 +50,13 @@ export class Input {
     this.pads.onPress = (b) => {
       if (this.menuNav(b)) return;
       if (b === 'x') this.itemReq = true;
+      if (b === 'y') this.specialReq = true;
       if (b === 'start') this.onPause();
     };
   }
 
   /** Meny öppen? Sätts av main: ger styrkorset till menynavigeringen. */
-  menuNav: (b: 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'start' | 'lb' | 'rb') => boolean = () => false;
+  menuNav: (b: 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'y' | 'start' | 'lb' | 'rb') => boolean = () => false;
 
   /** Måste anropas direkt i ett tryck-/klick-handler (iOS kräver användargest). */
   async requestGyro(): Promise<GyroResult> {
@@ -151,6 +154,20 @@ export class Input {
     });
   }
 
+  /** Specialknapp (en tryckning = en aktivering). */
+  bindSpecial(el: HTMLElement): void {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.specialReq = true;
+    });
+  }
+
+  special(): boolean {
+    const r = this.specialReq;
+    this.specialReq = false;
+    return r;
+  }
+
   item(): boolean {
     const r = this.itemReq;
     this.itemReq = false;
@@ -159,6 +176,7 @@ export class Input {
 
   releaseAll(): void {
     this.itemReq = false;
+    this.specialReq = false;
     this.left = this.right = this.boostBtn = this.brakeBtn = false;
     this.keys.clear();
   }

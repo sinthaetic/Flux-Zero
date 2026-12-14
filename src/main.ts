@@ -22,6 +22,7 @@ import { AudioEngine } from './audio/audio';
 import { Music } from './audio/music';
 import { UI, Actions, SettingsState } from './ui/ui';
 import { createStore, logPlay, setLeaderboardTrack } from './data/leaderboard';
+import { specialOf } from './game/specials';
 import { fmtTime } from './data/format';
 import { shareTime, copyLink } from './data/share';
 import { wakeLock } from './wakelock';
@@ -69,7 +70,7 @@ game.setQuality(quality);
 game.setDifficulty(diff);
 game.ship.setModel(shipDef(shipId));
 game.bestLapMs = bestLapMs;
-game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake(), item: () => input.item() };
+game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake(), item: () => input.item(), special: () => input.special() };
 
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -259,6 +260,7 @@ const actions: Actions = {
 const ui = new UI(root, actions);
 input.bindButtons(ui.leftBtn, ui.rightBtn, ui.boostBtn, ui.brakeBtn);
 input.bindItem(ui.itemBtn);
+input.bindSpecial(ui.specialBtn);
 // --- handkontroll + TV-läge ---
 if (isTV) document.documentElement.classList.add('tv');
 const padNav = new PadNav(root.querySelector<HTMLElement>('.screen-host')!);
@@ -485,6 +487,12 @@ game.events = {
     buzz([60, 30, 90]);
     ui.banner(t(id === 'seeker' ? 'hitSeeker' : id === 'missile' ? 'hitMissile' : id === 'mine' ? 'hitMine' : 'hitPulse'), 'hot');
   },
+  special: (id, player) => {
+    if (!player) return;
+    audio.boostSfx(false);
+    buzz([20, 30, 40]);
+    ui.banner(t(('sp_' + id) as 'sp_jammer').toUpperCase() + '!', 'gold');
+  },
   itemScored: (id) => {
     audio.hitSfx(id);
     ui.banner(t(id === 'seeker' ? 'scoreSeeker' : id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
@@ -616,6 +624,7 @@ game.onFrame = () => {
   const best = Math.min(bestLapMs, ...game.lapTimes);
   ui.minimap.update(game.track, s, game.rivals.map((r) => r.ship));
   updateMissileWarn();
+  ui.setSpecial(t(('sp_' + specialOf(s)) as 'sp_jammer'), s.spCharge, s.spT > 0, s.spAfter > 0);
   ui.updateHud({
     lap: game.lapNumber,
     laps: game.laps,
