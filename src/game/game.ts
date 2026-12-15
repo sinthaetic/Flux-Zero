@@ -519,14 +519,15 @@ export class Game {
       this.scene.remove(this.hazards.group);
       this.hazards.dispose();
     }
-    this.hazards = new Hazards(this.track);
+    this.hazards = new Hazards(this.track, { waterY: this.world.waterY });
     const hz = this.hazards;
     setPressLookup(hz && hz.hasPresses ? (sh, d) => hz.pressAhead(sh, d) : null);
     if (this.hazards) {
       this.scene.add(this.hazards.group);
       this.hazards.onHit = (s, kind) => {
         if (s !== this.ship) return;
-        this.cam.addShake(1.2);
+        if (kind === 'falls') this.weather.splash(14, true);
+        this.cam.addShake(kind === 'ice' || kind === 'wind' ? 0.25 : kind === 'glitch' ? 0.6 : 1.2);
         this.events.hazard?.(kind);
       };
       this.hazards.onStrike = (near) => {
