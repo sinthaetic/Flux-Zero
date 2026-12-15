@@ -126,7 +126,9 @@ export class Hazards {
     const out: number[] = [];
     let s = start;
     while (s < L - 500 && out.length < max) {
-      if (this.track.clearAt(s) && this.track.clearAt(s + margin) && this.track.clearAt(s - margin) && ok(s)) {
+      const tn = this.track.tunnel; // inga faror i tunnlar (portaler och kolvar får inte gå genom taket)
+      const inTn = !!tn && s > tn[0] - 60 && s < tn[1] + 60;
+      if (!inTn && this.track.clearAt(s) && this.track.clearAt(s + margin) && this.track.clearAt(s - margin) && ok(s)) {
         out.push(s);
         s += gap;
       } else s += 40;
@@ -463,7 +465,8 @@ export class Hazards {
     const spots: number[] = [];
     let s = 900;
     while (s < L - 600 && spots.length < 5) {
-      if (this.track.clearAt(s) && this.track.clearAt(s + 30) && this.track.clearAt(s - 30) && this.track.clearAt(s + PAIR + 30)) {
+      const tn = this.track.tunnel;
+      if (!(tn && s > tn[0] - 60 && s < tn[1] + 60) && this.track.clearAt(s) && this.track.clearAt(s + 30) && this.track.clearAt(s - 30) && this.track.clearAt(s + PAIR + 30)) {
         spots.push(s);
         s += 1300;
       } else s += 40;
