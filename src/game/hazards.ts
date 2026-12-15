@@ -84,7 +84,7 @@ export class Hazards {
   private presses: Press[] = [];
   private strikes: Strike[] = [];
   private t = 0;
-  private nextStrike = 9;
+  private nextStrike = 14;
   private f = makeFrame();
   private cool = new Map<Ship, number>();
   private m4 = new THREE.Matrix4();
@@ -585,7 +585,7 @@ export class Hazards {
     if (stormOk) {
       this.nextStrike -= dt;
       if (this.nextStrike <= 0 && !player.fork) {
-        this.nextStrike = 7 + Math.random() * 8;
+        this.nextStrike = 16 + Math.random() * 12; // glesare: ett nedslag var 16–28:e sekund
         const s = player.s + 150 + Math.random() * 90;
         const hw = this.track.halfAt(s) - 2.5;
         const x = Math.random() < 0.45 ? Math.max(-hw, Math.min(hw, player.x + (Math.random() - 0.5) * 6)) : (Math.random() * 2 - 1) * hw;
