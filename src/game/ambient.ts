@@ -33,11 +33,13 @@ void main() {
  * Levande miljö: hologramskyltar längs banan och flygande trafik (i båda riktningarna).
  * Bara på natt/skymning där stad och neon finns.
  */
+const BLOCK_STEP = 4;
+
 export class Ambient {
   readonly group = new THREE.Group();
   private holos: THREE.ShaderMaterial[] = [];
   private traffic: THREE.InstancedMesh | null = null;
-  private lanes: Array<{ s0: number; v: number; lat: number; h: number; len: number }> = [];
+  private lanes: Array<{ s0: number; v: number; lat: number; h: number; len: number; block?: Uint8Array }> = [];
   private f = makeFrame();
   private m = new THREE.Matrix4();
   private t = 0;
@@ -99,10 +101,57 @@ export class Ambient {
       });
       im.setColorAt(i, pal[i % pal.length]);
     }
+    this.blockRoads();
     im.frustumCulled = false;
     this.traffic = im;
     this.group.add(im);
     this.updateTraffic();
+  }
+
+  /**
+   * Trafiken följer banan på avstånd, men där banan slingrar sig (spiraler, korsningar) kan en fil skära
+   * genom en annan del av vägen. Markera de sträckorna så att farkosten göms där.
+   */
+  private blockRoads(): void {
+    const roads = [this.track, ...this.track.forks.map((fk) => fk.track)];
+    const cell = 40;
+    const grid = new Map<string, Array<[Track, number]>>();
+    for (const t of roads) {
+      for (let i = 0; i < t.n; i++) {
+        const k = Math.floor(t.pos[i * 3] / cell) + ',' + Math.floor(t.pos[i * 3 + 2] / cell);
+        let a = grid.get(k);
+        if (!a) grid.set(k, (a = []));
+        a.push([t, i]);
+      }
+    }
+    const L = this.track.length;
+    const n = Math.ceil(L / BLOCK_STEP);
+    const f = this.f;
+    for (const ln of this.lanes) {
+      const block = new Uint8Array(n);
+      const pad = Math.ceil((ln.len * 3 + 8) / BLOCK_STEP); // farkosten är 6·len lång
+      for (let j = 0; j < n; j++) {
+        this.track.frameAt(j * BLOCK_STEP, f);
+        const px = f.pos.x + f.right.x * ln.lat + f.up.x * ln.h, py = f.pos.y + f.right.y * ln.lat + f.up.y * ln.h, pz = f.pos.z + f.right.z * ln.lat + f.up.z * ln.h;
+        const gx = Math.floor(px / cell), gz = Math.floor(pz / cell);
+        let hit = false;
+        for (let a = -1; a <= 1 && !hit; a++) {
+          for (let b = -1; b <= 1 && !hit; b++) {
+            for (const [t, i] of grid.get(gx + a + ',' + (gz + b)) ?? []) {
+              const vx = px - t.pos[i * 3], vy = py - t.pos[i * 3 + 1], vz = pz - t.pos[i * 3 + 2];
+              const lat = vx * t.right[i * 3] + vy * t.right[i * 3 + 1] + vz * t.right[i * 3 + 2];
+              const hg = vx * t.up[i * 3] + vy * t.up[i * 3 + 1] + vz * t.up[i * 3 + 2];
+              if (Math.abs(lat) < t.half[i] + 8 && hg > -6 && hg < 16 && vx * vx + vy * vy + vz * vz < lat * lat + hg * hg + 30 * 30) {
+                hit = true;
+                break;
+              }
+            }
+          }
+        }
+        if (hit) for (let d = -pad; d <= pad; d++) block[(j + d + n) % n] = 1;
+      }
+      ln.block = block;
+    }
   }
 
   private updateTraffic(): void {
@@ -112,9 +161,11 @@ export class Ambient {
     const f = this.f;
     for (let i = 0; i < this.lanes.length; i++) {
       const ln = this.lanes[i];
-      this.track.frameAt((((ln.s0 + ln.v * this.t) % L) + L) % L, f);
+      const s = (((ln.s0 + ln.v * this.t) % L) + L) % L;
+      this.track.frameAt(s, f);
       this.m.makeBasis(f.right, f.up, f.tan);
-      this.m.scale(this.sc.set(1, 1, ln.len));
+      const hide = ln.block && ln.block[Math.floor(s / BLOCK_STEP) % ln.block.length];
+      this.m.scale(hide ? this.sc.set(0, 0, 0) : this.sc.set(1, 1, ln.len));
       this.m.setPosition(f.pos.x + f.right.x * ln.lat + f.up.x * ln.h, f.pos.y + f.right.y * ln.lat + f.up.y * ln.h, f.pos.z + f.right.z * ln.lat + f.up.z * ln.h);
       im.setMatrixAt(i, this.m);
     }
