@@ -499,7 +499,12 @@ export class Game {
   /** Blank/blöt väg: rita spegelbilden i vägbanans plan där spelaren är. */
   private renderMirror(f: { pos: THREE.Vector3; up: THREE.Vector3 }, cam: THREE.PerspectiveCamera): void {
     const night = isNight(this.track.def.theme);
-    const k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? (this.track.def.theme === 'tokyo' ? 0.42 : 0.32) : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
+    let k = this.quality === 'low' || isTV ? 0 : Math.min(0.85, this.weather.wet * 0.8 + (night ? (this.track.def.theme === 'tokyo' ? 0.42 : 0.32) : this.pvOn || (PREVIEW && this.track.def.theme === 'dusk') ? 0.22 : 0));
+    // vid tunnelmynningarna speglar vägen portalen och tunnelväggen som en stor enfärgad yta: tona ned speglingen där
+    const tn = this.track.tunnel;
+    let portal = 1;
+    if (tn) for (const e of tn) portal = Math.min(portal, Math.min(1, Math.max(0, (Math.abs(this.ship.prog - e) - 25) / 60)));
+    k *= 0.15 + 0.85 * portal;
     this.mirror.uniforms.mirrorK.value = k;
     if (k < 0.01) return;
     cam.updateMatrixWorld();

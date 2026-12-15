@@ -247,7 +247,7 @@ vCrW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
     const r = rng(5151);
     const near = (x: number, y: number, z: number, rad: number, h: number): boolean => {
       for (const t of tracks) {
-        for (let i = 0; i < t.n; i += 2) {
+        for (let i = 0; i < t.n; i++) {
           const dx = t.pos[i * 3] - x, dz = t.pos[i * 3 + 2] - z;
           const dy = t.pos[i * 3 + 1] - y;
           if (dx * dx + dz * dz < (rad + t.half[i] + 6) ** 2 && dy > -12 && dy < h + 14) return true;
@@ -276,7 +276,8 @@ vCrW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
         const x = cx + (r() - 0.5) * 14 * big, z = cz + (r() - 0.5) * 14 * big;
         const rad = (2 + r() * 4) * big;
         const h = (py - baseY) + (low ? 20 + r() * 60 : 6 + r() * 30) * big * 0.7;
-        if (h < 4 || near(x, baseY, z, rad, h)) continue;
+        // kristallerna lutar upp till ~8°: räkna med att toppen kan hänga ut över vägen
+        if (h < 4 || near(x, baseY - 4, z, rad + h * 0.16, h * 1.45)) continue; // spetsen gör kristallen 1,45·h hög
         e.set((r() - 0.5) * 0.28, r() * Math.PI, (r() - 0.5) * 0.28);
         q.setFromEuler(e);
         list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, baseY - 4, z), q, new THREE.Vector3(rad, h, rad)));
