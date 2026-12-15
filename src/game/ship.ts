@@ -95,6 +95,8 @@ export interface ShipUpdate {
   fell: boolean;
 }
 
+const ICE_SPIN = 1.1; // sekunder för ett varv på isen
+
 export class Ship {
   readonly group = new THREE.Group();
   /** Ljuspöl på banan under skeppet. */
@@ -197,6 +199,11 @@ export class Ship {
   slowT = 0;
   /** Banfaror sätter dessa varje bildruta: 1 = blank is (Cryos isfläckar), sidvind i m/s (Neon Citys broar). */
   slick = 0;
+  /** isfläck: snurr (sekunder kvar) och riktning */
+  slideT = 0;
+  slideDir = 1;
+  /** störningsfält: styrningen hackar (sekunder kvar) */
+  glitchT = 0;
   wind = 0;
   /** Sidohastighetens ändringstakt (för tröghet i styrningen). */
   vxv = 0;
@@ -417,6 +424,8 @@ void main() {
     this.spinT = 0;
     this.slowT = 0;
     this.slick = 0;
+    this.slideT = 0;
+    this.glitchT = 0;
     this.wind = 0;
     this.vxv = 0;
     this.airH = 0;
@@ -522,6 +531,27 @@ void main() {
     return true;
   }
 
+  /** Körde in på en isfläck: ett varv runt och lite sladd, men inget stopp. */
+  iceSpin(dir: number): void {
+    if (this.koT > 0 || this.flight || this.slideT > 0 || this.spinT > 0) return;
+    this.slideT = ICE_SPIN;
+    this.slideDir = dir;
+    this.speed *= 0.86;
+    this.kick += dir * 4;
+    this.boosting = false;
+    this.padBoost = 0;
+  }
+
+  /** Störningsfält: farten sjunker, boosten bryts och styrningen hackar en stund. */
+  glitchHit(): void {
+    if (this.koT > 0 || this.flight) return;
+    this.glitchT = 1.3;
+    this.speed *= 0.8;
+    this.boosting = false;
+    this.padBoost = 0;
+    this.energy = Math.max(0, this.energy - 0.25);
+  }
+
   /** Föll ned i ett hål/gap: återkommer vid givet läge. */
   private fall(back: number, x: number): void {
     this.lastFall = { s: this.s, x: this.x, speed: this.speed };
@@ -565,6 +595,8 @@ void main() {
     this.contactCd = Math.max(0, this.contactCd - dt);
     this.shieldT = Math.max(0, this.shieldT - dt);
     this.spinT = Math.max(0, this.spinT - dt);
+    this.slideT = Math.max(0, this.slideT - dt);
+    this.glitchT = Math.max(0, this.glitchT - dt);
     if (this.koT > 0) {
       this.koT -= dt;
       if (!this.koFall) this.x += this.koSide * 13 * Math.max(0, this.koT / KO_TIME) * dt;
@@ -600,7 +632,7 @@ void main() {
     this.padCd = Math.max(0, this.padCd - dt);
     const braking = !!opts.brake && drive;
     this.braking = braking;
-    const wantBoost = drive && ((boostHeld && !braking && this.energy > 0.02) || this.spForceBoost) && this.spinT <= 0;
+    const wantBoost = drive && ((boostHeld && !braking && this.energy > 0.02) || this.spForceBoost) && this.spinT <= 0 && this.glitchT <= 0;
     if (wantBoost && !this.spInf && !this.spForceBoost) this.energy = Math.max(0, this.energy - dt * 0.34 * this.traits.boostDrain);
     else if (!wantBoost) this.energy = Math.min(1, this.energy + dt * (this.boosting ? 0 : 0.09 * this.traits.boostRegen * this.spRegen));
     if (braking) this.padBoost = 0;
@@ -618,12 +650,14 @@ void main() {
     // lågan: broms → nästan släckt, gas/acceleration → full, boost → längst; träff/snurr → hackar
     const accelerating = this.speed < target - 2;
     this.thrTgt = !drive ? 0.35 : braking ? 0.12 : this.boosting ? 1.55 : accelerating ? 1.15 : 0.72;
-    if (this.spinT > 0) this.thrTgt *= Math.random() < 0.5 ? 0.2 : 1.1;
+    if (this.spinT > 0 || this.glitchT > 0) this.thrTgt *= Math.random() < 0.5 ? 0.2 : 1.1;
     if (res.boostStarted) this.thrKick = 0.7;
 
     // sidled
     if (this.inGap || this.freeAir || this.flight) steerIn *= Math.min(1, (this.freeAir ? 0.6 : 0.5) * this.traits.airSteer); // lite styrning i luften
     if (this.spinT > 0) steerIn = Math.sin(this.t * 11) * 0.5;
+    else if (this.slideT > 0) steerIn = steerIn * 0.3 + this.slideDir * 0.35 * (this.slideT / ICE_SPIN);
+    if (this.glitchT > 0) steerIn = steerIn * 0.55 + Math.sin(this.t * 17) * Math.sin(this.t * 5.3) * 0.6;
     this.steerSm += (steerIn - this.steerSm) * Math.min(1, dt * 14);
     // is: sämre grepp, mer glid och tröghet (bromsen hjälper fortfarande, men mindre)
     const ice = track.def?.theme === 'ice' && !this.inGap && !this.freeAir && !this.flight;
@@ -787,7 +821,7 @@ void main() {
     this.group.position.copy(this.tmp);
     this.m.makeBasis(f.right, f.up, this.tmp2.copy(f.tan).negate());
     this.q.setFromRotationMatrix(this.m);
-    const yaw = -Math.atan2(this.vx, Math.max(40, this.speed)) * 1.6 + (this.spinT > 0 ? (1 - this.spinT / 1.2) * Math.PI * 4 : 0);
+    const yaw = -Math.atan2(this.vx, Math.max(40, this.speed)) * 1.6 + (this.spinT > 0 ? (1 - this.spinT / 1.2) * Math.PI * 4 : 0) + (this.slideT > 0 ? this.slideDir * (1 - (this.slideT / ICE_SPIN) ** 2) * Math.PI * 2 : 0);
     const roll = -this.steerSm * 0.5 - k * 9 * (this.speed / BASE_SPEED) + Math.sin(this.t * 1.7) * 0.035 + this.hitFlash * Math.sin(this.t * 60) * 0.12;
     const pitch = -this.boostK * 0.06 + Math.sin(this.t * 2.1 + 1) * 0.015 + (this.airH > 0 ? Math.atan(this.airSlope) : 0);
     this.qa.setFromEuler(this.euler.set(pitch, yaw, roll, 'YXZ'));
