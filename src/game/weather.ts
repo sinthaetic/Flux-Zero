@@ -258,7 +258,7 @@ export class Weather {
     this.dur = instant ? 0 : rnd(7, 14);
     this.timer = instant ? rnd(25, 60) : this.dur;
     if (instant) this.rain = this.peak * 0.8;
-    this.nextFlash = rnd(3, 9);
+    this.nextFlash = rnd(8, 16);
   }
 
   private seed(i: number, anywhere: boolean): void {
@@ -637,7 +637,7 @@ export class Weather {
     if (!this.stormy || this.rain < 0.6) return;
     this.nextFlash -= dt;
     if (this.nextFlash <= 0) {
-      this.nextFlash = rnd(6, 20);
+      this.nextFlash = rnd(14, 35); // glesare blixtar på himlen
       const bolts = 1 + Math.floor(Math.random() * 3);
       for (let b = 0; b < bolts; b++) this.pending.push(b * rnd(0.09, 0.2));
       this.onThunder(rnd(0.5, 3), rnd(0.6, 1));
