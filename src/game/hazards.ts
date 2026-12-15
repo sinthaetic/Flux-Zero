@@ -71,6 +71,7 @@ interface Strike {
 }
 
 const PRESS_TOP = 9.5; // kolvens underkant i viloläge (m över vägen)
+const PAIR = 52; // avstånd mellan portalerna i ett par (m)
 const WARN = 0.5; // sekunder av rött sken innan slaget
 const STRIKE_WARN = 1.25;
 
@@ -462,7 +463,7 @@ export class Hazards {
     const spots: number[] = [];
     let s = 900;
     while (s < L - 600 && spots.length < 5) {
-      if (this.track.clearAt(s) && this.track.clearAt(s + 30) && this.track.clearAt(s - 30)) {
+      if (this.track.clearAt(s) && this.track.clearAt(s + 30) && this.track.clearAt(s - 30) && this.track.clearAt(s + PAIR + 30)) {
         spots.push(s);
         s += 1300;
       } else s += 40;
@@ -471,7 +472,9 @@ export class Hazards {
     const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
     const pillarGeo = new THREE.BoxGeometry(1.4, 14, 1.8);
     const beamGeo = new THREE.BoxGeometry(1, 1.6, 2.2);
-    for (const ps of spots) {
+    // varje plats har två portaler tätt efter varandra med olika fri fil: man måste väva mellan dem
+    let lastFree = -1;
+    for (const ps of spots.flatMap((p) => [p, p + PAIR])) {
       const hw = this.track.halfAt(ps);
       const lane = hw * 0.62;
       const w = Math.min(8, hw * 0.6);
@@ -488,7 +491,8 @@ export class Hazards {
       this.placeObj(gantry, ps, 0, 0);
       this.group.add(gantry);
       // två av tre filer får en kolv, i motsatt takt
-      const free = Math.floor(rnd() * 3);
+      const free = lastFree < 0 ? Math.floor(rnd() * 3) : (lastFree + 1 + Math.floor(rnd() * 2)) % 3;
+      lastFree = lastFree < 0 ? free : -1;
       const lanes = [-lane, 0, lane].filter((_, i) => i !== free);
       const per = 2.8 + rnd() * 0.8;
       const ph = rnd();
@@ -527,7 +531,7 @@ export class Hazards {
   private pressState(p: Press): { y: number; warn: number; down: boolean } {
     const u = (((this.t / p.per + p.ph) % 1) + 1) % 1;
     const T = p.per;
-    const tw0 = 0.62, tw1 = tw0 + WARN / T, slam = tw1 + 0.12 / T, hold = slam + 0.35 / T;
+    const tw0 = 0.62, tw1 = tw0 + WARN / T, slam = tw1 + 0.12 / T, hold = slam + 0.5 / T;
     if (u < tw0) return { y: PRESS_TOP, warn: 0, down: false };
     if (u < tw1) {
       const k = (u - tw0) / (tw1 - tw0);
@@ -557,7 +561,8 @@ export class Hazards {
       const pd = Math.abs(wrapD(player.s - p.s, L));
       if (st.down && !p.down && pd < 140) this.onSlam(1 - pd / 140); // dovt slag nära spelaren
       p.down = st.down;
-      if (!st.down || !racing) continue;
+      // farlig så länge kolven är nere i skeppshöjd (slaget, vilan och början av lyftet)
+      if (st.y > 2.6 || !racing) continue;
       for (const sh of ships) {
         if (sh.fork || sh.koT > 0 || (this.cool.get(sh) ?? 0) > 0) continue;
         if (Math.abs(wrapD(sh.s - p.s, L)) < 2.6 && Math.abs(sh.x - p.x) < p.w / 2 + 1.1) {
@@ -654,12 +659,12 @@ export class Hazards {
         if (sh.fork || sh.koT > 0) continue;
         const inside = Math.abs(wrapD(sh.s - g.s, L)) < g.len / 2 && Math.abs(sh.x - x) < w / 2 + 0.6;
         if (inside) {
-          sh.slowT = Math.max(sh.slowT, 0.7);
           if (this.inGlitch.get(sh) !== g) {
             this.inGlitch.set(sh, g);
-            sh.energy = Math.max(0, sh.energy - 0.2);
+            sh.glitchHit();
             this.onHit(sh, 'glitch');
           }
+          sh.slowT = Math.max(sh.slowT, 1.0);
         }
       }
     }
@@ -678,6 +683,7 @@ export class Hazards {
           sh.slick = 1;
           if (!this.onIce.has(sh)) {
             this.onIce.add(sh);
+            if (sh.speed > 50) sh.iceSpin(Math.sign(sh.vx) || (Math.random() < 0.5 ? -1 : 1));
             if (sh === player) this.onHit(sh, 'ice');
           }
         } else this.onIce.delete(sh);

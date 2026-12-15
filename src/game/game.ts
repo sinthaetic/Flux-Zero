@@ -1244,6 +1244,7 @@ export class Game {
     this.previewFollow();
     this.renderMirror(f, this.cam.camera);
     this.post.motionBlur = this.state === 'racing' ? Math.min(1, Math.max(0, (this.ship.speed / BASE_SPEED - 0.7) * 1.2) + this.ship.boostK * 0.5) : 0;
+    this.post.glitch = this.ship.glitchT > 0 ? Math.min(1, this.ship.glitchT * 1.1) * (Math.random() < 0.25 ? 0.2 : 1) : 0;
     this.post.render(this.scene, this.cam.camera, this.ship.boostK);
     this.onFrame(dt);
   }

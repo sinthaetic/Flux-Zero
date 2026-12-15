@@ -36,7 +36,7 @@ const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tBloom;
 uniform float strength; uniform float halo; uniform float aberr; uniform float vignette;
 uniform float mblur; uniform vec4 drops[32]; uniform vec4 dropV[32]; uniform float aspect; uniform float flash; uniform float gloom; uniform float under; uniform vec2 px; uniform float grade; uniform vec3 sunU; uniform vec3 sunCol;
-uniform sampler2D tDirt; uniform float dirtK;
+uniform sampler2D tDirt; uniform float dirtK; uniform float glit; uniform float gT;
 uniform vec3 gLift; uniform vec3 gGain; uniform float gSat; uniform float gCon;
 varying vec2 vUv;
 void main() {
@@ -83,11 +83,21 @@ void main() {
       }
     }
   }
+  // störningsfält: rader som hoppar i sidled och stark färgdelning
+  float gBand = 0.0;
+  if (glit > 0.001) {
+    float row = floor(vUv.y * 26.0 + floor(gT * 18.0) * 7.0);
+    float h = fract(sin(row * 91.7 + floor(gT * 24.0) * 13.1) * 43758.5453);
+    gBand = step(0.62, h) * glit;
+    uv.x += (h - 0.81) * 0.16 * gBand;
+  }
   vec2 dd = uv - 0.5;
+  float ab = aberr + glit * 0.035;
   vec3 col;
-  col.r = texture2D(tScene, uv + dd * aberr).r;
+  col.r = texture2D(tScene, uv + dd * ab + vec2(glit * 0.006, 0.0)).r;
   col.g = texture2D(tScene, uv).g;
-  col.b = texture2D(tScene, uv - dd * aberr).b;
+  col.b = texture2D(tScene, uv - dd * ab - vec2(glit * 0.006, 0.0)).b;
+  col = mix(col, col * vec3(1.25, 0.6, 1.3) + vec3(0.06, 0.0, 0.08), gBand * 0.5);
   // radiell rörelseoskärpa mot flyktpunkten (kanter suddas, mitten skarp)
   if (mblur > 0.001) {
     vec2 fc = uv - vec2(0.5, 0.56);
@@ -339,6 +349,8 @@ export class Post {
       strength: { value: 0.85 },
       halo: { value: 0 },
       aberr: { value: 0.002 },
+      glit: { value: 0 },
+      gT: { value: 0 },
       vignette: { value: 0.55 },
       drops: { value: Array.from({ length: 32 }, () => new THREE.Vector4()) },
       dropV: { value: Array.from({ length: 32 }, () => new THREE.Vector4(0, -1, 1, 0)) },
@@ -397,6 +409,9 @@ export class Post {
 
   /** Rörelseoskärpa 0–1 (sätts per bildruta av spelet). */
   motionBlur = 0;
+  /** störningsfältets skärmglitch 0–1 */
+  glitch = 0;
+  private gT = 0;
   /** Solens riktning i världen (null = inga solstrålar) och färg. */
   sunDir: THREE.Vector3 | null = null;
   sunStrength = 1;
@@ -439,6 +454,9 @@ export class Post {
     this.comp.uniforms.tScene.value = this.rt.texture;
     this.comp.uniforms.tBloom.value = this.a.texture;
     this.comp.uniforms.aberr.value = 0.0015 + boost * 0.012;
+    this.gT += 1 / 60;
+    this.comp.uniforms.glit.value = this.glitch;
+    this.comp.uniforms.gT.value = this.gT;
     this.comp.uniforms.strength.value = (0.8 + boost * 0.35) * this.bloomK;
     const flare = this.flareEnv();
     this.comp.uniforms.halo.value = this.halo * flare;
