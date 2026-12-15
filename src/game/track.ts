@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 
 export const TRACK_WIDTH = 26;
+/** Hemlig väg: hologramväggen sitter mellan dessa avstånd (m) efter avfartens början. */
+export const SECRET_IN0 = 6;
+export const SECRET_IN1 = 110;
 const SAMPLES = 2000;
 import type { StringKey } from '../strings';
 
@@ -70,6 +73,8 @@ export interface ForkDef {
   sideHigh?: boolean;
   /** Boostplattor på sidovägen (andel av längden); standard: nära starten och vid 74 %. */
   pads?: number[];
+  /** Hemlig väg: ingen avfart i vägen – man kör in genom en hologramvägg vid början. Inga skyltar, datorn tar den aldrig. */
+  secret?: boolean;
 }
 
 export interface Fork {
@@ -83,6 +88,7 @@ export interface Fork {
   sideKey: StringKey;
   sideHigh: boolean;
   pads?: number[];
+  secret?: boolean;
 }
 
 export interface Roll {
@@ -155,6 +161,8 @@ export class Track {
   tunnel: [number, number] | null = null;
   readonly gaps: Gap[] = [];
   readonly holes: Hole[] = [];
+  /** Sträckor där vägräcket saknas på en sida (hemliga vägens hologramvägg). */
+  readonly wallGaps: Array<{ s0: number; s1: number; side: -1 | 1 }> = [];
   readonly skips: Skip[] = [];
   readonly rolls: Roll[] = [];
   readonly barriers: Barrier[] = [];
@@ -344,14 +352,26 @@ export class Track {
         scale: def.scale,
         control: fk.control,
         open: true,
-        taper: [fk.taper ?? 70, fk.taper ?? 70],
+        taper: fk.secret ? [0, fk.taper ?? 40] : [fk.taper ?? 70, fk.taper ?? 70],
         jumps: fk.jumps,
         narrows: fk.narrows,
       });
-      this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side, fork: true }, { s0: sb - hole, s1: sb, side: fk.side, fork: true });
-      this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
+      if (fk.secret) {
+        this.holes.push({ s0: sb - hole, s1: sb, side: fk.side, fork: true });
+        this.wallGaps.push({ s0: sa + SECRET_IN0, s1: sa + SECRET_IN1, side: fk.side });
+        branch.wallGaps.push({ s0: 0, s1: SECRET_IN1 + 6, side: (-fk.side) as -1 | 1 });
+      } else this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side, fork: true }, { s0: sb - hole, s1: sb, side: fk.side, fork: true });
+      this.forks.push({ secret: fk.secret, sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
     }
     if (!open) this.genBarriers();
+  }
+
+  /** Sida där räcket är öppet vid s (0 = inget). */
+  wallOpen(s: number): -1 | 0 | 1 {
+    if (!this.wallGaps.length) return 0;
+    s = ((s % this.length) + this.length) % this.length;
+    for (const w of this.wallGaps) if (s >= w.s0 && s <= w.s1) return w.side;
+    return 0;
   }
 
   /** Ren raksträcka utan hopp, hål, avfarter, loopar eller skarpa kurvor (för spärrar och faror). */

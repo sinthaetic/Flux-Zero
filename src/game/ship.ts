@@ -181,6 +181,8 @@ export class Ship {
   s = 0;
   /** Sidoväg: om skeppet kör på en förgrening är `s`/`x` lokala för den vägen. */
   fork: Fork | null = null;
+  /** Får köra genom hemliga vägens hologramvägg (bara spelaren). */
+  secretOk = false;
   /** Varvbas (varv × banlängd) medan skeppet är på en sidoväg. */
   base = 0;
   x = 0;
@@ -679,10 +681,13 @@ void main() {
     const LIMIT = track.halfAt(this.s) - 1.7;
     if ((this.inGap || this.freeAir) && Math.abs(this.x) > LIMIT) this.x = Math.sign(this.x) * LIMIT;
     this.scrape = 0;
-    if (!this.inGap && !this.freeAir && Math.abs(this.x) > LIMIT) {
+    // hemliga vägen: räcket är ett hologram – spelaren glider rakt igenom (spelet byter till gränden)
+    const open = this.secretOk && !this.fork ? track.wallOpen(this.s) : 0;
+    const WL = open && Math.sign(this.x) === open ? LIMIT + 4 : LIMIT;
+    if (!this.inGap && !this.freeAir && Math.abs(this.x) > WL) {
       const side = Math.sign(this.x);
       this.scrape = side;
-      this.x = side * LIMIT;
+      this.x = side * WL;
       const kickOut = this.kick * side;
       if (this.invuln <= 0 && this.shieldT <= 0 && !this.spNoKO && kickOut > 4 + this.stats.shield * 0.95) {
         this.kick = 0;
