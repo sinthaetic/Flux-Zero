@@ -71,6 +71,8 @@ interface Strike {
 }
 
 const PRESS_TOP = 9.5; // kolvens underkant i viloläge (m över vägen)
+/** Störningsfältets bredd i andel av halva vägbredden (0,8 ≈ 40 % av vägen). */
+const GLITCH_W = 0.8;
 const PAIR = 52; // avstånd mellan portalerna i ett par (m)
 const WARN = 0.5; // sekunder av rött sken innan slaget
 const STRIKE_WARN = 1.25;
@@ -139,7 +141,7 @@ export class Hazards {
   // ---------------- Kaiten Tokyo: störningsfält ----------------
   private buildGlitch(): void {
     const geo = new THREE.BoxGeometry(1, 1, 1);
-    this.spots(1100, 1500, 5, undefined, 24).forEach((ps, i) => {
+    this.spots(1500, 2700, 3, undefined, 24).forEach((ps, i) => {
       const hw = this.track.halfAt(ps);
       const mat = new THREE.ShaderMaterial({
         uniforms: { t: { value: 0 }, k: { value: 0 }, warn: { value: 0 }, seed: { value: i * 7.3 } },
@@ -174,7 +176,7 @@ export class Hazards {
       this.mats.push(mat);
       const box = new THREE.Mesh(geo, mat);
       this.group.add(box);
-      this.glitches.push({ s: ps, len: 26, hw, per: 7 + (i % 3), ph: i * 0.37, side: i % 2 ? 1 : -1, k: 0, box, mat });
+      this.glitches.push({ s: ps, len: 16, hw, per: 7 + (i % 3), ph: i * 0.37, side: i % 2 ? 1 : -1, k: 0, box, mat });
     });
   }
 
@@ -650,7 +652,7 @@ export class Hazards {
       const st = this.glitchState(g);
       g.side = st.side;
       g.k = st.k;
-      const w = g.hw * 1.16;
+      const w = g.hw * GLITCH_W;
       const x = st.side * (g.hw - w / 2 + 0.4);
       g.box.scale.set(w, 5, g.len);
       this.placeObj(g.box, g.s, x, 2.5);
@@ -777,7 +779,7 @@ export class Hazards {
     for (const p of this.ice) if (ahead(p.s)) out.push({ s: p.s, x: p.x, w: p.w * 0.8 });
     for (const g of this.glitches) {
       if (!ahead(g.s) || g.k < 0.3) continue;
-      const w = g.hw * 1.16;
+      const w = g.hw * GLITCH_W;
       out.push({ s: g.s, x: g.side * (g.hw - w / 2 + 0.4), w });
     }
     return out;

@@ -384,7 +384,7 @@ export class Track {
     for (const f of this.forks) if (near(s, f.sa, f.sb, 90, 40)) return false;
     for (const l of this.loops) if (near(s, l.s0, l.s1, 80, 80)) return false;
     for (const k of this.skips) if (near(s, k.s0, k.s1, 120, 40)) return false;
-    for (const ro of this.rolls) if (near(s, ro.s0, ro.s1, 40, 40)) return false;
+    for (const ro of this.rolls) if (near(s, ro.s0 - ro.ease, ro.s1 + ro.ease, 40, 40)) return false;
     if (Math.abs(this.curv[Math.floor(s / this.ds) % this.n]) > 0.011) return false;
     return true;
   }
