@@ -1,686 +1,547 @@
+diff --git a/src/game/ai.ts b/src/game/ai.ts
+index f6d9022..24e5cb9 100644
+--- a/src/game/ai.ts
++++ b/src/game/ai.ts
+@@ -174,6 +174,7 @@ export class AiDriver {
+     // förgrening: välj väg (slumpas en gång per avfart) och håll rätt fil
+     let fk = null as (typeof track.forks)[number] | null;
+     for (const f of track.forks) {
++      if (f.secret) continue; // den hemliga gränden tar datorn aldrig
+       let d = f.sa - w;
+       if (d < -L / 2) d += L;
+       if (d > -8 && d < 320) fk = f;
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 224cd9d..851b1ba 100644
+index 812ff1f..ef436a9 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
-@@ -519,14 +519,15 @@ export class Game {
-       this.scene.remove(this.hazards.group);
-       this.hazards.dispose();
-     }
--    this.hazards = new Hazards(this.track);
-+    this.hazards = new Hazards(this.track, { waterY: this.world.waterY });
-     const hz = this.hazards;
-     setPressLookup(hz && hz.hasPresses ? (sh, d) => hz.pressAhead(sh, d) : null);
-     if (this.hazards) {
-       this.scene.add(this.hazards.group);
-       this.hazards.onHit = (s, kind) => {
-         if (s !== this.ship) return;
--        this.cam.addShake(1.2);
-+        if (kind === 'falls') this.weather.splash(14, true);
-+        this.cam.addShake(kind === 'ice' || kind === 'wind' ? 0.25 : kind === 'glitch' ? 0.6 : 1.2);
-         this.events.hazard?.(kind);
-       };
-       this.hazards.onStrike = (near) => {
-diff --git a/src/game/hazards.ts b/src/game/hazards.ts
-index d4b5d20..23043ff 100644
---- a/src/game/hazards.ts
-+++ b/src/game/hazards.ts
-@@ -3,10 +3,52 @@ import { Track, makeFrame } from './track';
- import type { Ship } from './ship';
+@@ -1,6 +1,6 @@
+ import * as THREE from 'three';
+ import { LAPS } from '../config';
+-import { Track, isNight, type Fork, type TrackDef } from './track';
++import { Track, isNight, SECRET_IN0, SECRET_IN1, type Fork, type TrackDef } from './track';
+ import { TRACKS } from './tracks';
+ import { World, THEMES } from './world';
+ import { Ship, BASE_SPEED } from './ship';
+@@ -19,6 +19,7 @@ import { Cryo, addFrost } from './cryo';
+ import { Mecha, addMechDetail } from './mecha';
+ import { ChromeSpire } from './spire';
+ import { NeonCity, addNeonRoad } from './neoncity';
++import { secretWalls, secretAlleyDeco } from './secret';
+ import { EmberCanyon, addEmberRoad, addEmberRock } from './ember';
+ import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
+ import { ChaseCam } from './camera';
+@@ -194,6 +195,7 @@ export class Game {
+   private quality: Quality = 'auto';
  
- /**
-- * Banfaror: stamp-pressar i Titanverket och blixtnedslag i regn. Allt syns innan det slår till:
-- * pressarna lyser rött och sänker sig lite, blixten markerar sin punkt på vägen en sekund i förväg.
-+ * Banfaror: stamp-pressar i Titanverket, blixtnedslag i regn, störningsfält i Kaiten Tokyo, isfläckar i Cryo,
-+ * sidvind på Neon Citys höga broar och vattenfall i The Deep. Allt syns innan det slår till.
-  */
--export type HazardKind = 'press' | 'strike';
-+export type HazardKind = 'press' | 'strike' | 'glitch' | 'falls' | 'wind' | 'ice';
-+
-+/** Störningsfält: hologramvägg över ena sidan av vägen som byter sida med flimmer i förväg. */
-+interface Glitch {
-+  s: number;
-+  len: number;
-+  hw: number;
-+  per: number;
-+  ph: number;
-+  side: number;
-+  k: number;
-+  box: THREE.Mesh;
-+  mat: THREE.ShaderMaterial;
-+}
-+/** Isfläck: blank is över en eller två filer. */
-+interface IcePatch {
-+  s: number;
-+  x: number;
-+  w: number;
-+  len: number;
-+}
-+/** Vindzon på en hög bro: byar åt omväxlande håll, vindstreck varnar. */
-+interface WindZone {
-+  s0: number;
-+  s1: number;
-+  per: number;
-+  ph: number;
-+  mat: THREE.ShaderMaterial;
-+  force: number;
-+  dir: number;
-+  gustOn: boolean;
-+}
-+/** Vattenfall: ridåer över två av tre filer i motsatt takt. */
-+interface Fall {
-+  s: number;
-+  x: number;
-+  w: number;
-+  per: number;
-+  ph: number;
-+  mat: THREE.ShaderMaterial;
-+  foam: THREE.ShaderMaterial;
-+  on: boolean;
-+}
- 
- interface Press {
-   s: number;
-@@ -60,9 +102,358 @@ export class Hazards {
-   private glowMat = new THREE.MeshBasicMaterial({ color: 0x5a8cff, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-   private boltMat = new THREE.MeshBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-   private boltGeo = new THREE.BoxGeometry(0.6, 1, 0.6);
-+  private glitches: Glitch[] = [];
-+  private ice: IcePatch[] = [];
-+  private winds: WindZone[] = [];
-+  private falls: Fall[] = [];
-+  private onIce = new Set<Ship>();
-+  private inGlitch = new Map<Ship, Glitch>();
-+  private mats: THREE.Material[] = [];
-+
-+  constructor(private track: Track, opts: { waterY?: number | null } = {}) {
-+    const th = track.def.theme;
-+    if (th === 'mecha') this.buildPresses();
-+    if (th === 'tokyo') this.buildGlitch();
-+    if (th === 'ice') this.buildIce();
-+    if (th === 'night') this.buildWind();
-+    if (th === 'water' && opts.waterY != null) this.buildFalls(opts.waterY);
-+  }
-+
-+  /** Rena platser längs banan med minst `gap` meters mellanrum. */
-+  private spots(start: number, gap: number, max: number, ok: (s: number) => boolean = () => true, margin = 30): number[] {
-+    const L = this.track.length;
-+    const out: number[] = [];
-+    let s = start;
-+    while (s < L - 500 && out.length < max) {
-+      if (this.track.clearAt(s) && this.track.clearAt(s + margin) && this.track.clearAt(s - margin) && ok(s)) {
-+        out.push(s);
-+        s += gap;
-+      } else s += 40;
+   constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
++    this.ship.secretOk = true;
+     const dpr = window.devicePixelRatio || 1;
+     this.renderer = new THREE.WebGLRenderer({
+       canvas,
+@@ -323,6 +325,12 @@ export class Game {
+     this.sunLight.castShadow = this.pvOn;
+     const th = this.track.def.theme;
+     this.world.setPillarKit(this.pvPillars);
++    // hemliga vägens hologramvägg (i samma färg som räcket på den sidan)
++    if (!this.world.group.userData.secret && this.track.forks.some((f) => f.secret)) {
++      this.world.group.userData.secret = true;
++      const fk = this.track.forks.find((f) => f.secret)!;
++      this.world.group.add(secretWalls(this.track, fk.side < 0 ? 0xff2bd6 : 0x19e6ff), secretAlleyDeco(this.track));
 +    }
-+    return out;
-+  }
+     if (PREVIEW) {
+       const RC: Record<string, [number, number, number]> = {
+         day: [0x19e6ff, 0xff2bd6, 0x2c2f38], dusk: [0xff3a6a, 0xffb020, 0x2a2328], water: [0x2affd0, 0xff2bd6, 0x10262c],
+@@ -1019,15 +1027,19 @@ export class Game {
+       const L = this.track.length;
+       const base = Math.floor(prev / L) * L;
+       for (const f of this.track.forks) {
+-        if (sh === this.ship && prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side <= 0) this.events.route?.(false, f);
++        // hemlig väg: bara spelaren, genom hologramväggen
++        const enter = f.secret
++          ? sh === this.ship && sh.s - base >= f.sa + SECRET_IN0 && sh.s - base <= f.sa + SECRET_IN1 && sh.x * f.side > this.track.halfAt(sh.s) - 1.1
++          : prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side > 0;
++        if (!f.secret && sh === this.ship && prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side <= 0) this.events.route?.(false, f);
+         // delning: den som passerar avfarten i sidovägens fil hamnar på sidovägen
+-        if (prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side > 0) {
++        if (enter) {
+           sh.fork = f;
+           if (sh === this.ship) this.events.route?.(true, f);
+           sh.base = base;
+           const hw = f.track.halfAt(0) - 1.5;
+           const ox = sh.x;
+-          const q = f.track.project(sh.group.position, Math.max(0.05, sh.s - base - f.sa), 24);
++          const q = f.track.project(sh.group.position, Math.max(0.05, sh.s - base - f.sa), f.secret ? 40 : 24);
+           sh.s = Math.max(0.05, q.s);
+           sh.x = Math.max(-hw, Math.min(hw, q.x));
+           if (sh === this.ship) this.cam.shiftLat(sh.x - ox);
+diff --git a/src/game/secret.ts b/src/game/secret.ts
+new file mode 100644
+index 0000000..1a253d7
+--- /dev/null
++++ b/src/game/secret.ts
+@@ -0,0 +1,174 @@
++import * as THREE from 'three';
++import { emberTime } from './preview';
++import { SECRET_IN0, SECRET_IN1, type Track } from './track';
 +
-+  // ---------------- Kaiten Tokyo: störningsfält ----------------
-+  private buildGlitch(): void {
-+    const geo = new THREE.BoxGeometry(1, 1, 1);
-+    this.spots(1100, 1500, 5, undefined, 24).forEach((ps, i) => {
-+      const hw = this.track.halfAt(ps);
-+      const mat = new THREE.ShaderMaterial({
-+        uniforms: { t: { value: 0 }, k: { value: 0 }, warn: { value: 0 }, seed: { value: i * 7.3 } },
-+        vertexShader: /* glsl */ `
-+          varying vec2 vUv; varying vec3 vN;
-+          void main() { vUv = uv; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-+        fragmentShader: /* glsl */ `
-+          uniform float t, k, warn, seed;
-+          varying vec2 vUv; varying vec3 vN;
-+          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+          void main() {
-+            vec2 u = vUv;
-+            // rasterlinjer som rullar uppåt, block som tänds och släcks hackigt
-+            float scan = 0.55 + 0.45 * sin((u.y - t * 0.8) * 90.0);
-+            float blk = step(0.72, h(floor(u * vec2(10.0, 6.0)) + floor(t * 14.0) + seed));
-+            float edge = max(smoothstep(0.9, 1.0, abs(u.x * 2.0 - 1.0)), smoothstep(0.88, 1.0, abs(u.y * 2.0 - 1.0)));
-+            float tear = step(0.93, h(vec2(floor(u.y * 24.0), floor(t * 9.0) + seed)));
-+            vec3 mag = vec3(1.0, 0.16, 0.75), cy = vec3(0.1, 0.9, 1.0);
-+            vec3 c = mix(mag, cy, step(0.5, fract(u.y * 6.0 + t * 2.0 + tear * 0.5)));
-+            float flick = warn > 0.0 ? step(0.45, h(vec2(floor(t * 22.0), seed))) : 1.0;
-+            float a = (0.26 * scan + 0.4 * blk + edge * 1.1 + tear * 0.7) * max(k, warn * 0.6 * flick);
-+            // golvet (normal uppåt) svagare, så att vägen syns
-+            a *= abs(vN.y) > 0.5 ? 0.35 : 1.0;
-+            gl_FragColor = vec4(c * a * 1.6, 1.0);
-+          }`,
-+        transparent: true,
-+        blending: THREE.AdditiveBlending,
-+        depthWrite: false,
-+        side: THREE.DoubleSide,
-+        toneMapped: false,
-+      });
-+      this.mats.push(mat);
-+      const box = new THREE.Mesh(geo, mat);
-+      this.group.add(box);
-+      this.glitches.push({ s: ps, len: 26, hw, per: 7 + (i % 3), ph: i * 0.37, side: i % 2 ? 1 : -1, k: 0, box, mat });
++/**
++ * Hemliga vägens hologramvägg: ser ut som räcket och väggljuset, men glitchar till med jämna mellanrum
++ * och visar då gränden bakom. Man kan köra rakt igenom den.
++ */
++export function secretWalls(track: Track, color: number): THREE.Group {
++  const g = new THREE.Group();
++  for (const fk of track.forks) {
++    if (!fk.secret) continue;
++    const s0 = fk.sa + SECRET_IN0, s1 = fk.sa + SECRET_IN1;
++    const N = Math.ceil((s1 - s0) / 2);
++    const H = 2.6;
++    const pos: number[] = [];
++    const uv: number[] = [];
++    const idx: number[] = [];
++    const p = new THREE.Vector3();
++    for (let i = 0; i <= N; i++) {
++      const s = s0 + ((s1 - s0) * i) / N;
++      const k = Math.floor(s / track.ds) % track.n;
++      const hw = track.half[k];
++      for (const h of [0, H]) {
++        p.set(track.pos[k * 3], track.pos[k * 3 + 1], track.pos[k * 3 + 2]);
++        p.x += track.right[k * 3] * fk.side * hw + track.up[k * 3] * h;
++        p.y += track.right[k * 3 + 1] * fk.side * hw + track.up[k * 3 + 1] * h;
++        p.z += track.right[k * 3 + 2] * fk.side * hw + track.up[k * 3 + 2] * h;
++        pos.push(p.x, p.y, p.z);
++        uv.push(s - s0, h / H);
++      }
++      if (i < N) {
++        const a = i * 2;
++        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
++      }
++    }
++    const geo = new THREE.BufferGeometry();
++    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
++    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
++    geo.setIndex(idx);
++    const mat = new THREE.ShaderMaterial({
++      uniforms: { t: emberTime, col: { value: new THREE.Color(color) }, len: { value: s1 - s0 } },
++      vertexShader: /* glsl */ `
++        varying vec2 vUv;
++        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
++      fragmentShader: /* glsl */ `
++        uniform float t; uniform vec3 col; uniform float len;
++        varying vec2 vUv;
++        float h1(float x) { return fract(sin(x * 91.7) * 43758.5453); }
++        void main() {
++          float x = vUv.x, y = vUv.y;
++          // som räcket: mörk barriär nertill och ett lysande band upptill
++          float barrier = step(y, 0.4);
++          float band = smoothstep(0.55, 0.62, y) * (1.0 - smoothstep(0.9, 1.0, y));
++          float lines = 0.75 + 0.25 * step(0.5, fract(x / 3.0));
++          vec3 c = mix(col * band * 1.6 * lines, vec3(0.5, 0.36, 0.58), barrier);
++          float a = barrier * 0.95 + band * 0.75;
++          // glitch: ungefär var fjärde sekund flimrar väggen bort en kort stund
++          float cyc = t / 3.7;
++          float u = fract(cyc);
++          float g = step(u, 0.11) * (0.6 + 0.4 * step(0.5, h1(floor(t * 22.0))));
++          g = max(g, step(0.985, h1(floor(t * 9.0) + 3.0)) * 0.7); // enstaka korta ryck
++          float row = floor(y * 9.0 + floor(t * 30.0));
++          float tear = step(0.55, h1(row + floor(t * 17.0)));
++          vec3 gc = mix(vec3(0.1, 1.0, 1.0), vec3(1.0, 0.2, 0.9), step(0.5, h1(row * 3.1)));
++          c = mix(c, gc * (0.6 + 0.6 * tear), g * 0.8);
++          a *= 1.0 - g * (0.55 + 0.45 * (1.0 - tear));
++          // fina skanlinjer hela tiden – ett litet tecken för den som tittar noga
++          a *= 0.9 + 0.1 * step(0.5, fract(y * 40.0 + t * 2.0));
++          // tona in i ändarna så att den smälter in i det riktiga räcket
++          a *= smoothstep(0.0, 1.5, x) * smoothstep(0.0, 1.5, len - x);
++          gl_FragColor = vec4(c, a);
++        }`,
++      transparent: true,
++      depthWrite: false,
++      side: THREE.DoubleSide,
 +    });
++    const m = new THREE.Mesh(geo, mat);
++    m.frustumCulled = false;
++    g.add(m);
 +  }
++  return g;
++}
 +
-+  /** Fältets läge: sida, styrka 0–1 och om det varnar för sidbyte. */
-+  private glitchState(g: Glitch): { side: number; k: number; warn: number } {
-+    const u = (((this.t / g.per + g.ph) % 1) + 1) % 1;
-+    const half = u < 0.5 ? 0 : 1;
-+    const v = (u % 0.5) * 2; // 0–1 inom halvperioden
-+    const side = half ? -1 : 1;
-+    const W = 1.6 / (g.per / 2); // de sista 1,6 s varnar
-+    const k = v < 0.08 ? v / 0.08 : v > 1 - W ? Math.max(0, 1 - (v - (1 - W)) / W) : 1;
-+    const warn = v > 1 - W ? (v - (1 - W)) / W : 0;
-+    return { side, k, warn };
-+  }
-+
-+  // ---------------- Cryo: isfläckar ----------------
-+  private buildIce(): void {
-+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-+    let seed = 23;
-+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-+    for (const ps of this.spots(800, 1000, 7, undefined, 20)) {
-+      const hw = this.track.halfAt(ps);
-+      const lane = hw * 0.62;
-+      const lanes = [-lane, 0, lane];
-+      // en eller två filer, alltid minst en fri
-+      const n = rnd() < 0.45 ? 2 : 1;
-+      const first = Math.floor(rnd() * (4 - n));
-+      const xs = lanes.slice(first, first + n);
-+      const x = xs.reduce((a, b) => a + b, 0) / xs.length;
-+      const w = lane * (n === 2 ? 1.9 : 1.05);
-+      const len = 18 + rnd() * 10;
-+      const mat = new THREE.ShaderMaterial({
-+        uniforms: { t: { value: 0 }, seed: { value: rnd() * 50 } },
-+        vertexShader: /* glsl */ `
-+          varying vec2 vUv; varying vec3 vW;
-+          void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-+        fragmentShader: /* glsl */ `
-+          uniform float t, seed;
-+          varying vec2 vUv; varying vec3 vW;
-+          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+          float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+            return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-+          void main() {
-+            vec2 p = vUv * 2.0 - 1.0;
-+            float wob = n(vUv * 5.0 + seed) * 0.25;
-+            float r = length(p * vec2(1.0, 1.0)) + wob;
-+            float body = 1.0 - smoothstep(0.78, 0.92, r);
-+            float rim = smoothstep(0.6, 0.86, r) * body;
-+            // sprickor och frostkant
-+            vec2 q = vW.xz * 0.6;
-+            float cr = abs(n(q) - 0.5) < 0.025 ? 1.0 : 0.0;
-+            vec3 c = mix(vec3(0.45, 0.82, 1.0), vec3(0.9, 0.98, 1.0), rim) * (0.75 + 0.3 * n(q * 3.0)) + cr * vec3(0.7, 0.95, 1.0) * 1.5;
-+            // lysande kant så att fläcken syns på håll mot den ljusa vägen
-+            float line = smoothstep(0.66, 0.8, r) * (1.0 - smoothstep(0.8, 0.9, r));
-+            c += vec3(0.25, 0.85, 1.0) * line * (2.2 + 0.6 * sin(t * 4.0 + seed));
-+            // blänk som glider förbi när man närmar sig
-+            float glint = pow(max(0.0, sin(vW.x * 0.3 + vW.z * 0.2 - t * 2.0)), 24.0) * 0.6;
-+            float sp = step(0.985, h(floor(vW.xz * 4.0))) * (0.5 + 0.5 * sin(t * 6.0 + h(floor(vW.xz * 4.0)) * 40.0));
-+            gl_FragColor = vec4(c + glint + sp * 1.5, body * (0.78 + rim * 0.22));
-+          }`,
-+        transparent: true,
-+        depthWrite: false,
-+        toneMapped: false,
-+      });
-+      this.mats.push(mat);
-+      const m = new THREE.Mesh(geo, mat);
-+      m.scale.set(w, 1, len);
-+      this.placeObj(m, ps, x, 0.06);
-+      this.group.add(m);
-+      this.ice.push({ s: ps, x, w, len });
-+    }
-+  }
-+
-+  // ---------------- Neon City: sidvind på höga broar ----------------
-+  private buildWind(): void {
-+    const t = this.track;
++/** Stämning i gränden: lyktslingor tvärs över, mörka balkar och en egen neonskylt (裏道 = bakgata). */
++export function secretAlleyDeco(track: Track): THREE.Group {
++  const g = new THREE.Group();
++  for (const fk of track.forks) {
++    if (!fk.secret) continue;
++    const t = fk.track;
 +    const L = t.length;
-+    let maxY = -Infinity, minY = Infinity;
-+    for (let i = 0; i < t.n; i++) { maxY = Math.max(maxY, t.pos[i * 3 + 1]); minY = Math.min(minY, t.pos[i * 3 + 1]); }
-+    const thr = minY + (maxY - minY) * 0.72;
-+    // sammanhängande höga sträckor
-+    const runs: Array<[number, number]> = [];
-+    let a = -1;
-+    for (let s = 0; s < L; s += 10) {
-+      const i = Math.floor(s / t.ds) % t.n;
-+      const hi = t.pos[i * 3 + 1] > thr && t.clearAt(s);
-+      if (hi && a < 0) a = s;
-+      if (!hi && a >= 0) { if (s - a >= 120) runs.push([a, s]); a = -1; }
-+    }
-+    runs.sort((p, q) => q[1] - q[0] - (p[1] - p[0]));
-+    runs.slice(0, 2).forEach(([r0, r1], zi) => {
-+      const mid = (r0 + r1) / 2, half = Math.min(170, (r1 - r0) / 2);
-+      const s0 = mid - half, s1 = mid + half;
-+      // vindstreck: tunna streck som far tvärs över bron
-+      const N = 220;
-+      const base: number[] = [], right: number[] = [], up: number[] = [], corner: number[] = [], seedA: number[] = [];
-+      const idx: number[] = [];
-+      let sd = 91 + zi;
-+      const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
-+      for (let k = 0; k < N; k++) {
-+        const ss = s0 + rnd() * (s1 - s0);
-+        t.frameAt(ss, this.f);
-+        const y = 0.4 + rnd() * 5;
-+        const sdv = rnd();
-+        for (let c = 0; c < 4; c++) {
-+          base.push(this.f.pos.x + this.f.up.x * y, this.f.pos.y + this.f.up.y * y, this.f.pos.z + this.f.up.z * y);
-+          right.push(this.f.right.x, this.f.right.y, this.f.right.z);
-+          up.push(this.f.up.x, this.f.up.y, this.f.up.z);
-+          corner.push(c & 1 ? 1 : -1, c & 2 ? 1 : -1);
-+          seedA.push(sdv);
++    const f = { pos: new THREE.Vector3(), tan: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3() };
++    const s0 = SECRET_IN1 + 10, s1 = L - 70;
++    // lyktor: slingor var 16:e meter, 6 lyktor per slinga som hänger i en lätt båge
++    const lanterns: THREE.Matrix4[] = [];
++    const cols: THREE.Color[] = [];
++    const palette = [0xff3a3a, 0xffa030, 0xff3a3a, 0xff2bd6];
++    const cable: number[] = [];
++    for (let s = s0, k = 0; s < s1; s += 16, k++) {
++      t.frameAt(s, f);
++      const hw = t.halfAt(s) + 0.6;
++      const H = 6.2;
++      let prev: THREE.Vector3 | null = null;
++      for (let j = 0; j <= 8; j++) {
++        const u = j / 8;
++        const x = -hw + 2 * hw * u;
++        const sag = 1.6 * Math.sin(Math.PI * u);
++        const p = f.pos.clone().addScaledVector(f.right, x).addScaledVector(f.up, H - sag);
++        if (prev) cable.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
++        prev = p;
++        if (j > 0 && j < 8 && j % 1 === 0 && (j + k) % 2 === 0) {
++          const lp = p.clone().addScaledVector(f.up, -0.7);
++          lanterns.push(new THREE.Matrix4().compose(lp, new THREE.Quaternion(), new THREE.Vector3(0.26, 0.36, 0.26)));
++          cols.push(new THREE.Color(palette[(j + k) % palette.length]).multiplyScalar(1.4));
 +        }
-+        const b = k * 4;
-+        idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
 +      }
-+      const g = new THREE.BufferGeometry();
-+      g.setAttribute('position', new THREE.Float32BufferAttribute(base, 3));
-+      g.setAttribute('aRight', new THREE.Float32BufferAttribute(right, 3));
-+      g.setAttribute('aUp', new THREE.Float32BufferAttribute(up, 3));
-+      g.setAttribute('aCorner', new THREE.Float32BufferAttribute(corner, 2));
-+      g.setAttribute('aSeed', new THREE.Float32BufferAttribute(seedA, 1));
-+      g.setIndex(idx);
-+      const span = t.halfAt(mid) * 2 + 30;
-+      const mat = new THREE.ShaderMaterial({
-+        uniforms: { t: { value: 0 }, k: { value: 0 }, dir: { value: 1 }, span: { value: span } },
-+        vertexShader: /* glsl */ `
-+          attribute vec3 aRight; attribute vec3 aUp; attribute vec2 aCorner; attribute float aSeed;
-+          uniform float t, k, dir, span;
-+          varying float vA; varying float vX;
-+          void main() {
-+            float ph = fract(aSeed * 7.13 + t * (0.9 + aSeed * 0.6));
-+            float off = (ph - 0.5) * span * dir;
-+            float len = 5.0 + aSeed * 6.0;
-+            vec3 p = position + aRight * (off + aCorner.x * len * 0.5) + aUp * aCorner.y * 0.05;
-+            vA = k * smoothstep(0.0, 0.15, ph) * smoothstep(1.0, 0.85, ph) * step(0.35 * (1.0 - k), aSeed);
-+            vX = aCorner.x * dir;
-+            gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-+          }`,
-+        fragmentShader: /* glsl */ `
-+          varying float vA; varying float vX;
-+          void main() {
-+            // ljusast i fronten av strecket
-+            float tail = smoothstep(-1.0, 1.0, vX);
-+            gl_FragColor = vec4(vec3(0.75, 0.95, 1.0) * vA * tail * 1.4, 1.0);
-+          }`,
-+        transparent: true,
-+        blending: THREE.AdditiveBlending,
-+        depthWrite: false,
-+        side: THREE.DoubleSide,
-+        toneMapped: false,
-+      });
-+      this.mats.push(mat);
-+      const mesh = new THREE.Mesh(g, mat);
-+      mesh.frustumCulled = false;
-+      this.group.add(mesh);
-+      this.winds.push({ s0, s1, per: 6.5 + zi, ph: zi * 0.4, mat, force: 0, dir: 1, gustOn: false });
-+    });
-+  }
- 
--  constructor(private track: Track) {
--    if (track.def.theme === 'mecha') this.buildPresses();
-+  /** Byns läge: kraft (m/s åt sidan), varningsgrad och riktning. */
-+  private windState(z: WindZone): { force: number; warn: number; dir: number } {
-+    const c = this.t / z.per + z.ph;
-+    const u = ((c % 1) + 1) % 1;
-+    const dir = Math.floor(c) % 2 ? 1 : -1;
-+    // 0–0.3 lugnt, 0.3–0.5 varning (strecken kommer), 0.5–0.85 by, sen avtagande
-+    if (u < 0.3) return { force: 0, warn: 0, dir };
-+    if (u < 0.5) return { force: 0, warn: (u - 0.3) / 0.2, dir };
-+    if (u < 0.85) return { force: Math.sin(((u - 0.5) / 0.35) * Math.PI * 0.5 + Math.PI * 0.25) * 11, warn: 1, dir };
-+    return { force: 11 * (1 - (u - 0.85) / 0.15) * 0.7, warn: 1 - (u - 0.85) / 0.15, dir };
-+  }
-+
-+  // ---------------- The Deep: vattenfall ----------------
-+  private buildFalls(waterY: number): void {
-+    const t = this.track;
-+    const above = (s: number): boolean => {
-+      for (const d of [-20, 0, 20]) {
-+        t.frameAt(s + d, this.f);
-+        if (this.f.pos.y < waterY + 10) return false;
-+      }
-+      return true;
-+    };
-+    let seed = 41;
-+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-+    const curtain = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
-+    const foamGeo = new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2);
-+    const beamGeo = new THREE.BoxGeometry(1, 1.8, 3.4);
-+    const pillarGeo = new THREE.BoxGeometry(1.6, 1, 2.2);
-+    const H = 16;
-+    for (const ps of this.spots(900, 1250, 5, above, 24)) {
-+      const hw = t.halfAt(ps);
-+      const lane = hw * 0.62;
-+      const w = Math.min(8.5, hw * 0.62);
-+      // ränna över banan som vattnet faller från
-+      const gantry = new THREE.Group();
-+      const beam = new THREE.Mesh(beamGeo, this.plate);
-+      beam.scale.x = hw * 2 + 5;
-+      beam.position.y = H + 0.9;
-+      gantry.add(beam);
-+      for (const side of [-1, 1]) {
-+        const p = new THREE.Mesh(pillarGeo, this.steel);
-+        p.scale.y = H + 1.8;
-+        p.position.set(side * (hw + 1.8), (H + 1.8) / 2, 0);
-+        gantry.add(p);
-+      }
-+      this.placeObj(gantry, ps, 0, 0);
-+      this.group.add(gantry);
-+      const free = Math.floor(rnd() * 3);
-+      const lanes = [-lane, 0, lane].filter((_, i) => i !== free);
-+      const per = 3.4 + rnd() * 0.8;
-+      const ph = rnd();
-+      lanes.forEach((x, k) => {
-+        const mat = new THREE.ShaderMaterial({
-+          uniforms: { t: { value: 0 }, k: { value: 0 } },
-+          vertexShader: /* glsl */ `
-+            varying vec2 vUv;
-+            void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-+          fragmentShader: /* glsl */ `
-+            uniform float t, k;
-+            varying vec2 vUv;
-+            float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+            float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+              return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-+            void main() {
-+              vec2 u = vUv;
-+              // strängar som forsar nedåt; ridån "rullar ut" uppifrån när den slås på
-+              float fall = n(vec2(u.x * 26.0, u.y * 3.0 + t * 7.0)) * 0.6 + n(vec2(u.x * 60.0, u.y * 6.0 + t * 11.0)) * 0.4;
-+              float edge = smoothstep(0.0, 0.08, u.x) * smoothstep(1.0, 0.92, u.x);
-+              float front = smoothstep(1.0 - k * 1.05, 1.0 - k * 1.05 + 0.08, u.y);
-+              float drip = step(0.82, h(vec2(floor(u.x * 18.0), floor(t * 3.0)))) * smoothstep(0.75, 1.0, u.y);
-+              float a = (0.35 + 0.65 * fall) * edge * max(front, drip * 0.6);
-+              vec3 c = mix(vec3(0.25, 0.75, 0.95), vec3(0.9, 1.0, 1.0), fall);
-+              gl_FragColor = vec4(c * 1.1, a * 0.85);
-+            }`,
-+          transparent: true,
-+          depthWrite: false,
-+          side: THREE.DoubleSide,
-+          toneMapped: false,
-+        });
-+        const foam = new THREE.ShaderMaterial({
-+          uniforms: { t: { value: 0 }, k: { value: 0 } },
-+          vertexShader: /* glsl */ `
-+            varying vec2 vP;
-+            void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-+          fragmentShader: /* glsl */ `
-+            uniform float t, k;
-+            varying vec2 vP;
-+            float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+            void main() {
-+              float r = length(vP);
-+              float ring = 0.5 + 0.5 * sin(r * 18.0 - t * 9.0);
-+              float sp = step(0.9, h(floor(vP * 9.0) + floor(t * 12.0)));
-+              float a = (1.0 - smoothstep(0.6, 1.0, r)) * (0.35 + 0.4 * ring + sp * 0.5) * k;
-+              gl_FragColor = vec4(vec3(0.85, 0.97, 1.0), a);
-+            }`,
-+          transparent: true,
-+          depthWrite: false,
-+          toneMapped: false,
-+        });
-+        this.mats.push(mat, foam);
-+        const c = new THREE.Mesh(curtain, mat);
-+        c.scale.set(w, H, 1);
-+        this.placeObj(c, ps, x, 0);
-+        // ridån står tvärs över filen (vänd mot den som kommer)
-+        this.group.add(c);
-+        const fm = new THREE.Mesh(foamGeo, foam);
-+        fm.scale.set(w * 0.75, 1, 3.2);
-+        this.placeObj(fm, ps, x, 0.1);
-+        this.group.add(fm);
-+        this.falls.push({ s: ps, x, w, per, ph: (ph + k * 0.5) % 1, mat, foam, on: false });
-+      });
 +    }
++    const lg = new THREE.SphereGeometry(1, 10, 8);
++    const lm = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
++    const im = new THREE.InstancedMesh(lg, lm, lanterns.length);
++    lanterns.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, cols[i]); });
++    im.frustumCulled = false;
++    g.add(im);
++    const cg = new THREE.BufferGeometry();
++    cg.setAttribute('position', new THREE.Float32BufferAttribute(cable, 3));
++    const cl = new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: 0x2a2030 }));
++    cl.frustumCulled = false;
++    g.add(cl);
++    // mörka stålbalkar högt upp
++    const beams: THREE.Matrix4[] = [];
++    const bq = new THREE.Quaternion();
++    const m4 = new THREE.Matrix4();
++    for (let s = s0 + 8; s < s1; s += 40) {
++      t.frameAt(s, f);
++      const hw = t.halfAt(s) + 1.2;
++      m4.makeBasis(f.right, f.up, f.tan.clone().negate());
++      bq.setFromRotationMatrix(m4);
++      beams.push(new THREE.Matrix4().compose(f.pos.clone().addScaledVector(f.up, 10.5), bq, new THREE.Vector3(hw * 2, 0.7, 0.9)));
++      for (const sd of [-1, 1]) beams.push(new THREE.Matrix4().compose(f.pos.clone().addScaledVector(f.right, sd * hw).addScaledVector(f.up, 5.4), bq, new THREE.Vector3(0.7, 10.8, 0.9)));
++    }
++    const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x1a1620, roughness: 0.6, metalness: 0.5 }), beams.length);
++    beams.forEach((m, i) => bm.setMatrixAt(i, m));
++    bm.frustumCulled = false;
++    g.add(bm);
++    // neonskylt mitt i gränden
++    const c = document.createElement('canvas');
++    c.width = 512;
++    c.height = 192;
++    const x = c.getContext('2d')!;
++    x.fillStyle = 'rgba(10,4,14,0.85)';
++    x.fillRect(0, 0, 512, 192);
++    x.strokeStyle = '#ff2bd6';
++    x.lineWidth = 8;
++    x.shadowColor = '#ff2bd6';
++    x.shadowBlur = 24;
++    x.strokeRect(10, 10, 492, 172);
++    x.font = 'bold 120px sans-serif';
++    x.textAlign = 'center';
++    x.textBaseline = 'middle';
++    x.fillStyle = '#ffe0f6';
++    x.shadowColor = '#ff2bd6';
++    x.shadowBlur = 30;
++    x.fillText('裏道', 256, 100);
++    const tex = new THREE.CanvasTexture(c);
++    tex.colorSpace = THREE.SRGBColorSpace;
++    const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false }));
++    t.frameAt(s0 + 30, f);
++    m4.makeBasis(f.right, f.up, f.tan.clone().negate());
++    sign.quaternion.setFromRotationMatrix(m4);
++    sign.position.copy(f.pos).addScaledVector(f.up, 12.6);
++    g.add(sign);
 +  }
-+
-+  /** Vattenfallets styrka 0–1 (0,6 s varning med droppar, sedan fullt flöde). */
-+  private fallState(f: Fall): { k: number; warn: boolean } {
-+    const u = (((this.t / f.per + f.ph) % 1) + 1) % 1;
-+    if (u < 0.42) return { k: 0, warn: false };
-+    const T = f.per;
-+    const w1 = 0.42 + 0.7 / T;
-+    if (u < w1) return { k: 0, warn: true };
-+    const ramp = Math.min(1, (u - w1) / (0.25 / T));
-+    const out = u > 0.92 ? Math.max(0, 1 - (u - 0.92) / 0.08) : 1;
-+    return { k: ramp * out, warn: false };
++  return g;
++}
+diff --git a/src/game/ship.ts b/src/game/ship.ts
+index 144759e..82083b7 100644
+--- a/src/game/ship.ts
++++ b/src/game/ship.ts
+@@ -181,6 +181,8 @@ export class Ship {
+   s = 0;
+   /** Sidoväg: om skeppet kör på en förgrening är `s`/`x` lokala för den vägen. */
+   fork: Fork | null = null;
++  /** Får köra genom hemliga vägens hologramvägg (bara spelaren). */
++  secretOk = false;
+   /** Varvbas (varv × banlängd) medan skeppet är på en sidoväg. */
+   base = 0;
+   x = 0;
+@@ -679,10 +681,13 @@ void main() {
+     const LIMIT = track.halfAt(this.s) - 1.7;
+     if ((this.inGap || this.freeAir) && Math.abs(this.x) > LIMIT) this.x = Math.sign(this.x) * LIMIT;
+     this.scrape = 0;
+-    if (!this.inGap && !this.freeAir && Math.abs(this.x) > LIMIT) {
++    // hemliga vägen: räcket är ett hologram – spelaren glider rakt igenom (spelet byter till gränden)
++    const open = this.secretOk && !this.fork ? track.wallOpen(this.s) : 0;
++    const WL = open && Math.sign(this.x) === open ? LIMIT + 4 : LIMIT;
++    if (!this.inGap && !this.freeAir && Math.abs(this.x) > WL) {
+       const side = Math.sign(this.x);
+       this.scrape = side;
+-      this.x = side * LIMIT;
++      this.x = side * WL;
+       const kickOut = this.kick * side;
+       if (this.invuln <= 0 && this.shieldT <= 0 && !this.spNoKO && kickOut > 4 + this.stats.shield * 0.95) {
+         this.kick = 0;
+diff --git a/src/game/track.ts b/src/game/track.ts
+index 081b821..9f0b6d7 100644
+--- a/src/game/track.ts
++++ b/src/game/track.ts
+@@ -1,6 +1,9 @@
+ import * as THREE from 'three';
+ 
+ export const TRACK_WIDTH = 26;
++/** Hemlig väg: hologramväggen sitter mellan dessa avstånd (m) efter avfartens början. */
++export const SECRET_IN0 = 6;
++export const SECRET_IN1 = 110;
+ const SAMPLES = 2000;
+ import type { StringKey } from '../strings';
+ 
+@@ -70,6 +73,8 @@ export interface ForkDef {
+   sideHigh?: boolean;
+   /** Boostplattor på sidovägen (andel av längden); standard: nära starten och vid 74 %. */
+   pads?: number[];
++  /** Hemlig väg: ingen avfart i vägen – man kör in genom en hologramvägg vid början. Inga skyltar, datorn tar den aldrig. */
++  secret?: boolean;
+ }
+ 
+ export interface Fork {
+@@ -83,6 +88,7 @@ export interface Fork {
+   sideKey: StringKey;
+   sideHigh: boolean;
+   pads?: number[];
++  secret?: boolean;
+ }
+ 
+ export interface Roll {
+@@ -155,6 +161,8 @@ export class Track {
+   tunnel: [number, number] | null = null;
+   readonly gaps: Gap[] = [];
+   readonly holes: Hole[] = [];
++  /** Sträckor där vägräcket saknas på en sida (hemliga vägens hologramvägg). */
++  readonly wallGaps: Array<{ s0: number; s1: number; side: -1 | 1 }> = [];
+   readonly skips: Skip[] = [];
+   readonly rolls: Roll[] = [];
+   readonly barriers: Barrier[] = [];
+@@ -344,16 +352,28 @@ export class Track {
+         scale: def.scale,
+         control: fk.control,
+         open: true,
+-        taper: [fk.taper ?? 70, fk.taper ?? 70],
++        taper: fk.secret ? [0, fk.taper ?? 40] : [fk.taper ?? 70, fk.taper ?? 70],
+         jumps: fk.jumps,
+         narrows: fk.narrows,
+       });
+-      this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side, fork: true }, { s0: sb - hole, s1: sb, side: fk.side, fork: true });
+-      this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
++      if (fk.secret) {
++        this.holes.push({ s0: sb - hole, s1: sb, side: fk.side, fork: true });
++        this.wallGaps.push({ s0: sa + SECRET_IN0, s1: sa + SECRET_IN1, side: fk.side });
++        branch.wallGaps.push({ s0: 0, s1: SECRET_IN1 + 6, side: (-fk.side) as -1 | 1 });
++      } else this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side, fork: true }, { s0: sb - hole, s1: sb, side: fk.side, fork: true });
++      this.forks.push({ secret: fk.secret, sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
+     }
+     if (!open) this.genBarriers();
    }
  
-   /** Pressar: några portaler över banan, varje med två kolvar i olika filer och motsatt takt – en fil är alltid fri. */
-@@ -178,6 +569,7 @@ export class Hazards {
++  /** Sida där räcket är öppet vid s (0 = inget). */
++  wallOpen(s: number): -1 | 0 | 1 {
++    if (!this.wallGaps.length) return 0;
++    s = ((s % this.length) + this.length) % this.length;
++    for (const w of this.wallGaps) if (s >= w.s0 && s <= w.s1) return w.side;
++    return 0;
++  }
++
+   /** Ren raksträcka utan hopp, hål, avfarter, loopar eller skarpa kurvor (för spärrar och faror). */
+   clearAt(s: number): boolean {
+     const L = this.length;
+diff --git a/src/game/tracks.ts b/src/game/tracks.ts
+index b1126dd..da87673 100644
+--- a/src/game/tracks.ts
++++ b/src/game/tracks.ts
+@@ -1,4 +1,4 @@
+-import type { TrackDef, ForkDef } from './track';
++import { SECRET_IN1, type TrackDef, type ForkDef } from './track';
+ import type { StringKey } from '../strings';
+ 
+ type P = [number, number, number];
+@@ -473,6 +473,39 @@ function sideRouteFor(r: ReturnType<ReturnType<typeof turtle>['end']>, scale: nu
+   return { a, b, side: 1, control: br.control, jumps: [[ja, ja + 2]], narrows: [[ja + 3, Math.min(br.n, ja + 7), 0.62]], hole, x0: 6.5, taper: 70, mainKey, sideKey, sideHigh };
+ }
+ 
++/** Kaiten Tokyos hemliga gränd ligger på den här sidan av startrakan. */
++const KAITEN_SECRET_SIDE: 1 | -1 = -1;
++
++/**
++ * Hemlig gränd längs en rak sträcka: börjar tätt intill huvudvägen (man kör in genom en hologramvägg),
++ * svänger ut bakom husen och ansluter som en vanlig påfart i slutet. Ungefär lika lång som huvudvägen.
++ */
++function secretAlley(r: ReturnType<ReturnType<typeof turtle>['end']>, scale: number, a: number, b: number, side: 1 | -1): ForkDef {
++  const pa = r.pts[a], pb = r.pts[b];
++  const dx = pb[0] - pa[0], dz = pb[2] - pa[2];
++  const D = Math.hypot(dx, dz);
++  const rx = -dz / D, rz = dx / D;
++  const half = 13 * ALLEY_W; // vägens halva bredd är 13 m
++  const A = (13 + half + 0.6) / scale; // intill huvudvägens kant
++  const B = 22 / scale; // hur långt ut gränden svänger
++  const X0 = 6.5 / scale; // påfarten: sidovägens mitt mitt i huvudvägens halva
++  const sm = (u: number) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
++  const step = 12;
++  const n = Math.max(8, Math.round(D / step));
++  const control: P[] = [];
++  for (let i = 0; i <= n; i++) {
++    const t = (D * i) / n;
++    const m = t * scale; // meter
++    const out = sm((m - (SECRET_IN1 + 8)) / 55); // ut bakom husen
++    const back = sm((m - (D * scale - 140)) / 80); // in mot påfarten
++    const off = (A + B * out) * (1 - back) + X0 * back;
++    const dip = -5 / scale * Math.sin(Math.PI * Math.max(0, Math.min(1, (m - (SECRET_IN1 + 8)) / (D * scale - SECRET_IN1 - 150)))); // gränden går lite lägre
++    control.push([pa[0] + (dx * i) / n + rx * off * side, pa[1] + ((pb[1] - pa[1]) * i) / n + dip, pa[2] + (dz * i) / n + rz * off * side]);
++  }
++  return { a, b, side, control, narrows: [[0, n - 9, ALLEY_W]], hole: 50, x0: 6.5, taper: 40, mainKey: 'routeShaft', sideKey: 'routeSecret', sideHigh: false, pads: [0.5], secret: true };
++}
++const ALLEY_W = 0.66;
++
+ export type Variant = { d: number[]; r: number; lead: number; e?: number[] };
+ 
+ /** Djuphavet: vatten, dyk under ytan, spiraler, hopp, två vägval och en genväg. */
+@@ -632,7 +665,11 @@ export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1,
+   const [d1, d2, d3, d4, d5] = v.d as Array<1 | -1>;
+   const [a2, a5] = v.a ?? [70, 90];
+   const [e0, e1, e2] = v.e ?? [0, 0, 0];
+-  t.fwd(460)
++  t.fwd(60)
++    .mark('s1a')
++    .fwd(330)
++    .mark('s1b')
++    .fwd(70)
+     .jump(85, 'j1')
+     .fwd(110)
+     .turn(d1, 90, 110, 12)
+@@ -707,7 +744,7 @@ export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1,
+     camFixed: [[m.w1a, m.w1b], [m.w2a, m.w2b]],
+     camFollow: [[m.c1a, m.c1b]],
+     // vägval: schaktet ned under gatan eller techkvarteret på en hög bro; senare överfarten eller underfarten
+-    forks: [sideRouteFor(r, SCALE.kaiten, m.f1a, m.f1b, 0.44, 'routeShaft', 'routeTech', true), sideRouteFor(r, SCALE.kaiten, m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false)],
++    forks: [sideRouteFor(r, SCALE.kaiten, m.f1a, m.f1b, 0.44, 'routeShaft', 'routeTech', true), sideRouteFor(r, SCALE.kaiten, m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false), secretAlley(r, SCALE.kaiten, m.s1a, m.s1b, KAITEN_SECRET_SIDE)],
+   };
+ }
+ 
+diff --git a/src/game/world.ts b/src/game/world.ts
+index 264308f..b8c31fb 100644
+--- a/src/game/world.ts
++++ b/src/game/world.ts
+@@ -1357,6 +1357,10 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+     const wallUv: number[] = [];
+     const idx: number[] = [];
+     const widx: number[] = [];
++    const widxL: number[] = [];
++    const widxR: number[] = [];
++    /** räcket saknas här (hemliga vägens hologramvägg) */
++    const wallOff = (i: number, side: -1 | 1) => track.wallGaps.some((w) => w.side === side && i * track.ds + track.ds > w.s0 && i * track.ds < w.s1);
+     const rt = (i: number) => i * 3;
+     const gapQuad = (i: number): boolean => track.gaps.some((g) => i >= Math.ceil(g.s0 / track.ds) && i < Math.floor(g.s1 / track.ds));
+     /** −1: vänster halva saknas, +1: höger halva saknas, 0: hel. */
+@@ -1391,6 +1395,8 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+           if (hs !== 1) idx.push(a + 1, a + 2, a + 4, a + 2, a + 5, a + 4); // höger halva
+           const w = i * 2;
+           widx.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
++          if (!wallOff(i, -1)) widxL.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
++          if (!wallOff(i, 1)) widxR.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
          }
        }
      }
-+    this.updateZones(ships, player, racing);
-     // blixtnedslag i regn (inte snö)
-     const stormOk = racing && rain.theme !== 'ice' && rain.rain > 0.5 && rain.visible > 0.2;
-     if (stormOk) {
-@@ -238,6 +630,101 @@ export class Hazards {
-     }
-   }
+@@ -1416,11 +1422,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+     road.frustumCulled = false;
+     g.add(road);
  
-+  private updateZones(ships: Ship[], player: Ship, racing: boolean): void {
-+    const L = this.track.length;
-+    const t = this.t;
-+    for (const sh of ships) {
-+      sh.slick = 0;
-+      sh.wind = 0;
-+    }
-+    // störningsfält
-+    for (const g of this.glitches) {
-+      const st = this.glitchState(g);
-+      g.side = st.side;
-+      g.k = st.k;
-+      const w = g.hw * 1.16;
-+      const x = st.side * (g.hw - w / 2 + 0.4);
-+      g.box.scale.set(w, 5, g.len);
-+      this.placeObj(g.box, g.s, x, 2.5);
-+      g.mat.uniforms.t.value = t;
-+      g.mat.uniforms.k.value = st.k;
-+      g.mat.uniforms.warn.value = st.warn;
-+      if (!racing || st.k < 0.75) continue;
-+      for (const sh of ships) {
-+        if (sh.fork || sh.koT > 0) continue;
-+        const inside = Math.abs(wrapD(sh.s - g.s, L)) < g.len / 2 && Math.abs(sh.x - x) < w / 2 + 0.6;
-+        if (inside) {
-+          sh.slowT = Math.max(sh.slowT, 0.7);
-+          if (this.inGlitch.get(sh) !== g) {
-+            this.inGlitch.set(sh, g);
-+            sh.energy = Math.max(0, sh.energy - 0.2);
-+            this.onHit(sh, 'glitch');
-+          }
-+        }
-+      }
-+    }
-+    // ett nytt fält räknas först när man lämnat det förra
-+    for (const [sh, g] of this.inGlitch) if (Math.abs(wrapD(sh.s - g.s, L)) > g.len) this.inGlitch.delete(sh);
-+    // isfläckar
-+    if (this.ice.length) {
-+      for (const sh of ships) {
-+        if (sh.fork || sh.inGap || sh.freeAir || sh.flight) continue;
-+        let on = false;
-+        for (const p of this.ice) {
-+          const ds = wrapD(sh.s - p.s, L) / (p.len / 2), dx = (sh.x - p.x) / (p.w / 2);
-+          if (ds * ds + dx * dx < 0.8) on = true;
-+        }
-+        if (on) {
-+          sh.slick = 1;
-+          if (!this.onIce.has(sh)) {
-+            this.onIce.add(sh);
-+            if (sh === player) this.onHit(sh, 'ice');
-+          }
-+        } else this.onIce.delete(sh);
-+      }
-+    }
-+    // sidvind
-+    for (const z of this.winds) {
-+      const st = this.windState(z);
-+      z.mat.uniforms.t.value = t;
-+      z.mat.uniforms.k.value = Math.max(st.warn * 0.55, Math.min(1, st.force / 8));
-+      z.mat.uniforms.dir.value = st.dir;
-+      const gust = st.force > 2;
-+      for (const sh of ships) {
-+        if (sh.fork || sh.koT > 0) continue;
-+        const ds = sh.s - z.s0;
-+        if (ds > 0 && sh.s < z.s1) {
-+          // byn ramper in och ut vid zonens ändar
-+          const edge = Math.min(1, ds / 40, (z.s1 - sh.s) / 40);
-+          sh.wind = st.dir * st.force * edge * (racing ? 1 : 0.4);
-+          if (gust && !z.gustOn && sh === player && racing) this.onHit(sh, 'wind');
-+        }
-+      }
-+      z.gustOn = gust;
-+    }
-+    // vattenfall
-+    for (const f of this.falls) {
-+      const st = this.fallState(f);
-+      f.mat.uniforms.t.value = t;
-+      f.mat.uniforms.k.value = st.warn ? 0.06 : st.k;
-+      f.foam.uniforms.t.value = t;
-+      f.foam.uniforms.k.value = st.k;
-+      const on = st.k > 0.6;
-+      f.on = on;
-+      if (!on || !racing) continue;
-+      for (const sh of ships) {
-+        if (sh.fork || sh.koT > 0 || (this.cool.get(sh) ?? 0) > 0) continue;
-+        if (Math.abs(wrapD(sh.s - f.s, L)) < 2.2 && Math.abs(sh.x - f.x) < f.w / 2 + 0.9) {
-+          this.cool.set(sh, 1.2);
-+          sh.speed *= 0.72;
-+          sh.slowT = Math.max(sh.slowT, 0.8);
-+          sh.kick += (Math.sign(sh.x - f.x) || 1) * 4;
-+          this.onHit(sh, 'falls');
-+        }
-+      }
-+    }
-+  }
-+
-   /** Taggig blixt från skyn ner till vägen (byggd av tunna lådor). */
-   private makeBolt(): THREE.Group {
-     const g = new THREE.Group();
-@@ -265,21 +752,30 @@ export class Hazards {
-   }
+-    const mkWall = (arr: number[], color: number, tex: THREE.CanvasTexture) => {
++    const mkWall = (arr: number[], color: number, tex: THREE.CanvasTexture, wi: number[]) => {
+       const geo = new THREE.BufferGeometry();
+       geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+       geo.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2));
+-      geo.setIndex(widx);
++      geo.setIndex(wi);
+       const m = new THREE.Mesh(
+         geo,
+         new THREE.MeshBasicMaterial({
+@@ -1438,8 +1444,8 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+     const wtl = wallTexture();
+     const wtr = wallTexture();
+     this.wallTex.push([wtl, wtr]);
+-    mkWall(wallL, day ? pal.barL : wt ? 0x2affd0 : ic ? 0x19e6ff : mc ? 0xff6a1a : cy ? 0xff7a1a : 0xff2bd6, wtl);
+-    mkWall(wallR, day ? pal.barR : wt ? 0xff2bd6 : ic ? 0xff5ae0 : mc ? 0xdfe9f4 : cy ? 0x2affd0 : 0x19e6ff, wtr);
++    mkWall(wallL, day ? pal.barL : wt ? 0x2affd0 : ic ? 0x19e6ff : mc ? 0xff6a1a : cy ? 0xff7a1a : 0xff2bd6, wtl, widxL);
++    mkWall(wallR, day ? pal.barR : wt ? 0xff2bd6 : ic ? 0xff5ae0 : mc ? 0xdfe9f4 : cy ? 0x2affd0 : 0x19e6ff, wtr, widxR);
  
-   get hasPresses(): boolean {
--    return this.presses.length > 0;
-+    return this.presses.length + this.glitches.length + this.ice.length + this.falls.length > 0;
-   }
+     // --- solida skyddsbarriärer (jersey-profil) längs kanterna ---
+     {
+@@ -1463,7 +1469,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+             const hw = track.half[i];
+             const j = track.open ? i + 1 : (i + 1) % n;
+             const hs = holeQuad(i);
+-            if (gapQuad(i) || hs === side) continue;
++            if (gapQuad(i) || hs === side || wallOff(i, side)) continue;
+             const hj = track.half[j];
+             for (const [ii, hh] of [[i, hw], [j, hj]] as const) {
+               const b = ii * 3;
+@@ -1736,7 +1742,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+     // boostplattor strax före varje hopp (fart för att klara gapet)
+     for (const gp of track.gaps) padList.push([gp.s0 - 95, 0], [gp.s0 - 150, -6], [gp.s0 - 150, 6]);
+     // lågvägen (huvudbanan genom förgreningen) belönas med boostplattor
+-    for (const fk of track.forks) padList.push([fk.sa + 200, 0], [fk.sb - 260, 0]);
++    for (const fk of track.forks) if (!fk.secret) padList.push([fk.sa + 200, 0], [fk.sb - 260, 0]);
+     for (const [s, x] of padList) {
+       this.pads.push({ s, x });
+       track.frameAt(s, f);
+@@ -1750,6 +1756,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
  
-   /** Närmaste press framför (för datorns väjning): sidoläge och bredd, eller null. */
-   pressAhead(sh: Ship, dist: number): { s: number; x: number; w: number }[] {
-     const L = this.track.length;
-     const out: { s: number; x: number; w: number }[] = [];
--    for (const p of this.presses) {
--      const d = wrapD(p.s - sh.s, L);
--      if (d > -3 && d < dist && !sh.fork) out.push({ s: p.s, x: p.x, w: p.w });
-+    const ahead = (s: number) => {
-+      const d = wrapD(s - sh.s, L);
-+      return d > -3 && d < dist && !sh.fork;
-+    };
-+    for (const p of this.presses) if (ahead(p.s)) out.push({ s: p.s, x: p.x, w: p.w });
-+    for (const f of this.falls) if (ahead(f.s)) out.push({ s: f.s, x: f.x, w: f.w });
-+    for (const p of this.ice) if (ahead(p.s)) out.push({ s: p.s, x: p.x, w: p.w * 0.8 });
-+    for (const g of this.glitches) {
-+      if (!ahead(g.s) || g.k < 0.3) continue;
-+      const w = g.hw * 1.16;
-+      out.push({ s: g.s, x: g.side * (g.hw - w / 2 + 0.4), w });
-     }
-     return out;
-   }
- 
-   dispose(): void {
-+    for (const m of this.mats) m.dispose();
-     this.group.traverse((o) => {
-       const m = o as THREE.Mesh;
-       if (m.isMesh && m.geometry !== this.ringGeo && m.geometry !== this.boltGeo && m.geometry !== this.discGeo && m.geometry !== this.colGeo) m.geometry.dispose();
-diff --git a/src/game/ship.ts b/src/game/ship.ts
-index 52d6279..e083b3e 100644
---- a/src/game/ship.ts
-+++ b/src/game/ship.ts
-@@ -195,6 +195,9 @@ export class Ship {
-   braking = false;
-   /** Kvarvarande tid med nedsatt fart efter väggkrock. */
-   slowT = 0;
-+  /** Banfaror sätter dessa varje bildruta: 1 = blank is (Cryos isfläckar), sidvind i m/s (Neon Citys broar). */
-+  slick = 0;
-+  wind = 0;
-   /** Sidohastighetens ändringstakt (för tröghet i styrningen). */
-   vxv = 0;
-   private hitCd = 0;
-@@ -413,6 +416,8 @@ void main() {
-     this.shieldT = 0;
-     this.spinT = 0;
-     this.slowT = 0;
-+    this.slick = 0;
-+    this.wind = 0;
-     this.vxv = 0;
-     this.airH = 0;
-     this.airSlope = 0;
-@@ -623,15 +628,17 @@ void main() {
-     // is: sämre grepp, mer glid och tröghet (bromsen hjälper fortfarande, men mindre)
-     const ice = track.def?.theme === 'ice' && !this.inGap && !this.freeAir && !this.flight;
-     const grip = braking ? (ice ? 1.3 : 1.6) : 1; // broms ger mycket bättre grepp i kurvor
--    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1) * this.spHand;
--    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK * (ice ? 0.8 : 1));
-+    // isfläck: nästan inget grepp – styrningen tar dåligt och skeppet glider vidare
-+    const sl = this.inGap || this.freeAir ? 0 : this.slick;
-+    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1) * this.spHand * (1 - 0.55 * sl);
-+    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK * (ice ? 0.8 : 1) * (1 - 0.35 * sl));
-     // andra ordningens svar (fjäder + dämpning): mjukt, med lätt tröghet och överslag, som en bubbla i ett vattenpass
--    const W = ice ? 4.6 : 6.5, Z = ice ? 0.5 : 0.78;
-+    const W = (ice ? 4.6 : 6.5) * (1 - 0.55 * sl), Z = (ice ? 0.5 : 0.78) * (1 - 0.3 * sl);
-     this.vxv += (W * W * (tvx - this.vx) - 2 * Z * W * this.vxv) * dt;
-     this.vx += this.vxv * dt;
-     // bromsladdning: att bromsa i en kurva fyller boostmätaren
-     if (braking && Math.abs(k) > 0.004 && this.speed > BASE_SPEED * 0.5) this.energy = Math.min(1, this.energy + dt * 0.32);
--    this.x += (this.vx + this.kick) * dt;
-+    this.x += (this.vx + this.kick + this.wind) * dt;
-     this.kick *= Math.exp(-dt * KICK_DECAY);
-     this.hitCd = Math.max(0, this.hitCd - dt);
-     this.hitFlash = Math.max(0, this.hitFlash - dt * 2.5);
+     // skyltbryggor vid avfarten: vänster = dalen (orange, nedåt), höger = bron (cyan, uppåt)
+     for (const fk of track.forks) {
++      if (fk.secret) continue; // inga skyltar till den hemliga gränden
+       const chev = (up: boolean, color: string): THREE.CanvasTexture => {
+         const c = document.createElement('canvas');
+         c.width = 256;
 diff --git a/src/main.ts b/src/main.ts
-index 4633d02..06784bc 100644
+index 06784bc..3927f70 100644
 --- a/src/main.ts
 +++ b/src/main.ts
-@@ -499,9 +499,19 @@ game.events = {
-     ui.banner(t(('sp_' + id) as 'sp_jammer').toUpperCase() + '!', 'gold');
+@@ -522,6 +522,16 @@ game.events = {
+     ui.banner(t(id === 'seeker' ? 'scoreSeeker' : id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
    },
-   hazard: (kind) => {
--    audio.hitSfx(kind === 'press' ? 'mine' : 'pulse');
--    buzz([60, 30, 90]);
--    ui.banner(t(kind === 'press' ? 'hitPress' : 'hitStrike'), 'hot');
-+    if (kind === 'ice') {
-+      buzz(15);
-+      ui.banner(t('hitIce'), 'gold');
+   route: (onSide, fk) => {
++    if (fk.secret) {
++      // första gången: hittad! Sedan bara gränden.
++      const key = 'fluxzero.secret.' + game.track.def.id;
++      const first = !localStorage.getItem(key);
++      if (first) localStorage.setItem(key, '1');
++      audio.boostSfx(true);
++      buzz([20, 40, 20, 40, 60]);
++      ui.banner(t(first ? 'secretFound' : 'routeSecret'), 'gold');
 +      return;
 +    }
-+    if (kind === 'wind') {
-+      buzz([20, 40, 20]);
-+      ui.banner(t('hitWind'), 'gold');
-+      return;
-+    }
-+    audio.hitSfx(kind === 'press' || kind === 'falls' ? 'mine' : 'pulse');
-+    buzz(kind === 'glitch' ? [15, 20, 15, 20, 15] : [60, 30, 90]);
-+    ui.banner(t(kind === 'press' ? 'hitPress' : kind === 'glitch' ? 'hitGlitch' : kind === 'falls' ? 'hitFalls' : 'hitStrike'), 'hot');
+     ui.banner(t(onSide ? fk.sideKey : fk.mainKey), onSide ? 'gold' : undefined);
    },
-   slam: (k) => {
-     audio.impactSfx(0.4 + 0.6 * k);
+   fell: () => {
 diff --git a/src/strings.ts b/src/strings.ts
-index f037762..5417bec 100644
+index 5417bec..2c4ce7d 100644
 --- a/src/strings.ts
 +++ b/src/strings.ts
-@@ -279,6 +279,10 @@ const sv = {
-   hitMissile: 'MISSILTRÄFF!',
-   hitPress: 'MOSAD AV PRESSEN!',
-   hitStrike: 'BLIXTNEDSLAG!',
-+  hitGlitch: 'STÖRNINGSFÄLT!',
-+  hitFalls: 'VATTENFALL!',
-+  hitIce: 'IS – SKEPPET GLIDER!',
-+  hitWind: 'SIDVIND!',
-   hitMine: 'PÅ EN MINA!',
-   hitPulse: 'PULSTRÄFF!',
-   scoreMissile: 'MISSIL TRÄFFAD!',
-@@ -559,6 +563,10 @@ const en: Dictionary = {
-   hitMissile: 'MISSILE HIT!',
-   hitPress: 'CRUSHED BY THE PRESS!',
-   hitStrike: 'LIGHTNING STRIKE!',
-+  hitGlitch: 'INTERFERENCE FIELD!',
-+  hitFalls: 'WATERFALL!',
-+  hitIce: 'ICE – YOU’RE SLIDING!',
-+  hitWind: 'CROSSWIND!',
-   hitMine: 'MINE BLAST!',
-   hitPulse: 'PULSE HIT!',
-   scoreMissile: 'MISSILE HIT!',
+@@ -269,6 +269,8 @@ const sv = {
+   routeValley: 'DALEN – längre, säkrare',
+   routeSky: 'SKYBRON – kort men smal',
+   routeTech: 'TECHKVARTERET – kort men smal',
++  routeSecret: 'HEMLIG GRÄND',
++  secretFound: 'HEMLIG VÄG HITTAD!',
+   routeShaft: 'SCHAKTET – längre, säkrare',
+   routeUnder: 'UNDERFARTEN – kort men smal',
+   routeOver: 'ÖVERFARTEN – längre, säkrare',
+@@ -553,6 +555,8 @@ const en: Dictionary = {
+   routeValley: 'THE VALLEY – longer, safer',
+   routeSky: 'THE SKYBRIDGE – short but narrow',
+   routeTech: 'THE TECH QUARTER – short but narrow',
++  routeSecret: 'SECRET ALLEY',
++  secretFound: 'SECRET ROUTE FOUND!',
+   routeShaft: 'THE SHAFT – longer, safer',
+   routeUnder: 'THE UNDERPASS – short but narrow',
+   routeOver: 'THE OVERPASS – longer, safer',
