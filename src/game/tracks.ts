@@ -1,4 +1,4 @@
-import type { TrackDef, ForkDef } from './track';
+import { SECRET_IN1, type TrackDef, type ForkDef } from './track';
 import type { StringKey } from '../strings';
 
 type P = [number, number, number];
@@ -473,6 +473,39 @@ function sideRouteFor(r: ReturnType<ReturnType<typeof turtle>['end']>, scale: nu
   return { a, b, side: 1, control: br.control, jumps: [[ja, ja + 2]], narrows: [[ja + 3, Math.min(br.n, ja + 7), 0.62]], hole, x0: 6.5, taper: 70, mainKey, sideKey, sideHigh };
 }
 
+/** Kaiten Tokyos hemliga gränd ligger på den här sidan av startrakan. */
+const KAITEN_SECRET_SIDE: 1 | -1 = -1;
+
+/**
+ * Hemlig gränd längs en rak sträcka: börjar tätt intill huvudvägen (man kör in genom en hologramvägg),
+ * svänger ut bakom husen och ansluter som en vanlig påfart i slutet. Ungefär lika lång som huvudvägen.
+ */
+function secretAlley(r: ReturnType<ReturnType<typeof turtle>['end']>, scale: number, a: number, b: number, side: 1 | -1): ForkDef {
+  const pa = r.pts[a], pb = r.pts[b];
+  const dx = pb[0] - pa[0], dz = pb[2] - pa[2];
+  const D = Math.hypot(dx, dz);
+  const rx = -dz / D, rz = dx / D;
+  const half = 13 * ALLEY_W; // vägens halva bredd är 13 m
+  const A = (13 + half + 0.6) / scale; // intill huvudvägens kant
+  const B = 22 / scale; // hur långt ut gränden svänger
+  const X0 = 6.5 / scale; // påfarten: sidovägens mitt mitt i huvudvägens halva
+  const sm = (u: number) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
+  const step = 12;
+  const n = Math.max(8, Math.round(D / step));
+  const control: P[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = (D * i) / n;
+    const m = t * scale; // meter
+    const out = sm((m - (SECRET_IN1 + 8)) / 55); // ut bakom husen
+    const back = sm((m - (D * scale - 140)) / 80); // in mot påfarten
+    const off = (A + B * out) * (1 - back) + X0 * back;
+    const dip = -5 / scale * Math.sin(Math.PI * Math.max(0, Math.min(1, (m - (SECRET_IN1 + 8)) / (D * scale - SECRET_IN1 - 150)))); // gränden går lite lägre
+    control.push([pa[0] + (dx * i) / n + rx * off * side, pa[1] + ((pb[1] - pa[1]) * i) / n + dip, pa[2] + (dz * i) / n + rz * off * side]);
+  }
+  return { a, b, side, control, narrows: [[0, n - 9, ALLEY_W]], hole: 50, x0: 6.5, taper: 40, mainKey: 'routeShaft', sideKey: 'routeSecret', sideHigh: false, pads: [0.5], secret: true };
+}
+const ALLEY_W = 0.66;
+
 export type Variant = { d: number[]; r: number; lead: number; e?: number[] };
 
 /** Djuphavet: vatten, dyk under ytan, spiraler, hopp, två vägval och en genväg. */
@@ -632,7 +665,11 @@ export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, 
   const [d1, d2, d3, d4, d5] = v.d as Array<1 | -1>;
   const [a2, a5] = v.a ?? [70, 90];
   const [e0, e1, e2] = v.e ?? [0, 0, 0];
-  t.fwd(460)
+  t.fwd(60)
+    .mark('s1a')
+    .fwd(330)
+    .mark('s1b')
+    .fwd(70)
     .jump(85, 'j1')
     .fwd(110)
     .turn(d1, 90, 110, 12)
@@ -707,7 +744,7 @@ export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1, 
     camFixed: [[m.w1a, m.w1b], [m.w2a, m.w2b]],
     camFollow: [[m.c1a, m.c1b]],
     // vägval: schaktet ned under gatan eller techkvarteret på en hög bro; senare överfarten eller underfarten
-    forks: [sideRouteFor(r, SCALE.kaiten, m.f1a, m.f1b, 0.44, 'routeShaft', 'routeTech', true), sideRouteFor(r, SCALE.kaiten, m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false)],
+    forks: [sideRouteFor(r, SCALE.kaiten, m.f1a, m.f1b, 0.44, 'routeShaft', 'routeTech', true), sideRouteFor(r, SCALE.kaiten, m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false), secretAlley(r, SCALE.kaiten, m.s1a, m.s1b, KAITEN_SECRET_SIDE)],
   };
 }
 

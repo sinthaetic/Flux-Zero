@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LAPS } from '../config';
-import { Track, isNight, type Fork, type TrackDef } from './track';
+import { Track, isNight, SECRET_IN0, SECRET_IN1, type Fork, type TrackDef } from './track';
 import { TRACKS } from './tracks';
 import { World, THEMES } from './world';
 import { Ship, BASE_SPEED } from './ship';
@@ -19,6 +19,7 @@ import { Cryo, addFrost } from './cryo';
 import { Mecha, addMechDetail } from './mecha';
 import { ChromeSpire } from './spire';
 import { NeonCity, addNeonRoad } from './neoncity';
+import { secretWalls, secretAlleyDeco } from './secret';
 import { EmberCanyon, addEmberRoad, addEmberRock } from './ember';
 import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
@@ -194,6 +195,7 @@ export class Game {
   private quality: Quality = 'auto';
 
   constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
+    this.ship.secretOk = true;
     const dpr = window.devicePixelRatio || 1;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -323,6 +325,12 @@ export class Game {
     this.sunLight.castShadow = this.pvOn;
     const th = this.track.def.theme;
     this.world.setPillarKit(this.pvPillars);
+    // hemliga vägens hologramvägg (i samma färg som räcket på den sidan)
+    if (!this.world.group.userData.secret && this.track.forks.some((f) => f.secret)) {
+      this.world.group.userData.secret = true;
+      const fk = this.track.forks.find((f) => f.secret)!;
+      this.world.group.add(secretWalls(this.track, fk.side < 0 ? 0xff2bd6 : 0x19e6ff), secretAlleyDeco(this.track));
+    }
     if (PREVIEW) {
       const RC: Record<string, [number, number, number]> = {
         day: [0x19e6ff, 0xff2bd6, 0x2c2f38], dusk: [0xff3a6a, 0xffb020, 0x2a2328], water: [0x2affd0, 0xff2bd6, 0x10262c],
@@ -1019,15 +1027,19 @@ export class Game {
       const L = this.track.length;
       const base = Math.floor(prev / L) * L;
       for (const f of this.track.forks) {
-        if (sh === this.ship && prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side <= 0) this.events.route?.(false, f);
+        // hemlig väg: bara spelaren, genom hologramväggen
+        const enter = f.secret
+          ? sh === this.ship && sh.s - base >= f.sa + SECRET_IN0 && sh.s - base <= f.sa + SECRET_IN1 && sh.x * f.side > this.track.halfAt(sh.s) - 1.1
+          : prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side > 0;
+        if (!f.secret && sh === this.ship && prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side <= 0) this.events.route?.(false, f);
         // delning: den som passerar avfarten i sidovägens fil hamnar på sidovägen
-        if (prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side > 0) {
+        if (enter) {
           sh.fork = f;
           if (sh === this.ship) this.events.route?.(true, f);
           sh.base = base;
           const hw = f.track.halfAt(0) - 1.5;
           const ox = sh.x;
-          const q = f.track.project(sh.group.position, Math.max(0.05, sh.s - base - f.sa), 24);
+          const q = f.track.project(sh.group.position, Math.max(0.05, sh.s - base - f.sa), f.secret ? 40 : 24);
           sh.s = Math.max(0.05, q.s);
           sh.x = Math.max(-hw, Math.min(hw, q.x));
           if (sh === this.ship) this.cam.shiftLat(sh.x - ox);

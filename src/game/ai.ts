@@ -174,6 +174,7 @@ export class AiDriver {
     // förgrening: välj väg (slumpas en gång per avfart) och håll rätt fil
     let fk = null as (typeof track.forks)[number] | null;
     for (const f of track.forks) {
+      if (f.secret) continue; // den hemliga gränden tar datorn aldrig
       let d = f.sa - w;
       if (d < -L / 2) d += L;
       if (d > -8 && d < 320) fk = f;

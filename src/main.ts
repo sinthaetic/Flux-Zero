@@ -522,6 +522,16 @@ game.events = {
     ui.banner(t(id === 'seeker' ? 'scoreSeeker' : id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
   },
   route: (onSide, fk) => {
+    if (fk.secret) {
+      // första gången: hittad! Sedan bara gränden.
+      const key = 'fluxzero.secret.' + game.track.def.id;
+      const first = !localStorage.getItem(key);
+      if (first) localStorage.setItem(key, '1');
+      audio.boostSfx(true);
+      buzz([20, 40, 20, 40, 60]);
+      ui.banner(t(first ? 'secretFound' : 'routeSecret'), 'gold');
+      return;
+    }
     ui.banner(t(onSide ? fk.sideKey : fk.mainKey), onSide ? 'gold' : undefined);
   },
   fell: () => {

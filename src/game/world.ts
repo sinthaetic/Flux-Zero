@@ -1357,6 +1357,10 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     const wallUv: number[] = [];
     const idx: number[] = [];
     const widx: number[] = [];
+    const widxL: number[] = [];
+    const widxR: number[] = [];
+    /** räcket saknas här (hemliga vägens hologramvägg) */
+    const wallOff = (i: number, side: -1 | 1) => track.wallGaps.some((w) => w.side === side && i * track.ds + track.ds > w.s0 && i * track.ds < w.s1);
     const rt = (i: number) => i * 3;
     const gapQuad = (i: number): boolean => track.gaps.some((g) => i >= Math.ceil(g.s0 / track.ds) && i < Math.floor(g.s1 / track.ds));
     /** −1: vänster halva saknas, +1: höger halva saknas, 0: hel. */
@@ -1391,6 +1395,8 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
           if (hs !== 1) idx.push(a + 1, a + 2, a + 4, a + 2, a + 5, a + 4); // höger halva
           const w = i * 2;
           widx.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
+          if (!wallOff(i, -1)) widxL.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
+          if (!wallOff(i, 1)) widxR.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
         }
       }
     }
@@ -1416,11 +1422,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     road.frustumCulled = false;
     g.add(road);
 
-    const mkWall = (arr: number[], color: number, tex: THREE.CanvasTexture) => {
+    const mkWall = (arr: number[], color: number, tex: THREE.CanvasTexture, wi: number[]) => {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2));
-      geo.setIndex(widx);
+      geo.setIndex(wi);
       const m = new THREE.Mesh(
         geo,
         new THREE.MeshBasicMaterial({
@@ -1438,8 +1444,8 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     const wtl = wallTexture();
     const wtr = wallTexture();
     this.wallTex.push([wtl, wtr]);
-    mkWall(wallL, day ? pal.barL : wt ? 0x2affd0 : ic ? 0x19e6ff : mc ? 0xff6a1a : cy ? 0xff7a1a : 0xff2bd6, wtl);
-    mkWall(wallR, day ? pal.barR : wt ? 0xff2bd6 : ic ? 0xff5ae0 : mc ? 0xdfe9f4 : cy ? 0x2affd0 : 0x19e6ff, wtr);
+    mkWall(wallL, day ? pal.barL : wt ? 0x2affd0 : ic ? 0x19e6ff : mc ? 0xff6a1a : cy ? 0xff7a1a : 0xff2bd6, wtl, widxL);
+    mkWall(wallR, day ? pal.barR : wt ? 0xff2bd6 : ic ? 0xff5ae0 : mc ? 0xdfe9f4 : cy ? 0x2affd0 : 0x19e6ff, wtr, widxR);
 
     // --- solida skyddsbarriärer (jersey-profil) längs kanterna ---
     {
@@ -1463,7 +1469,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
             const hw = track.half[i];
             const j = track.open ? i + 1 : (i + 1) % n;
             const hs = holeQuad(i);
-            if (gapQuad(i) || hs === side) continue;
+            if (gapQuad(i) || hs === side || wallOff(i, side)) continue;
             const hj = track.half[j];
             for (const [ii, hh] of [[i, hw], [j, hj]] as const) {
               const b = ii * 3;
@@ -1736,7 +1742,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
     // boostplattor strax före varje hopp (fart för att klara gapet)
     for (const gp of track.gaps) padList.push([gp.s0 - 95, 0], [gp.s0 - 150, -6], [gp.s0 - 150, 6]);
     // lågvägen (huvudbanan genom förgreningen) belönas med boostplattor
-    for (const fk of track.forks) padList.push([fk.sa + 200, 0], [fk.sb - 260, 0]);
+    for (const fk of track.forks) if (!fk.secret) padList.push([fk.sa + 200, 0], [fk.sb - 260, 0]);
     for (const [s, x] of padList) {
       this.pads.push({ s, x });
       track.frameAt(s, f);
@@ -1750,6 +1756,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
 
     // skyltbryggor vid avfarten: vänster = dalen (orange, nedåt), höger = bron (cyan, uppåt)
     for (const fk of track.forks) {
+      if (fk.secret) continue; // inga skyltar till den hemliga gränden
       const chev = (up: boolean, color: string): THREE.CanvasTexture => {
         const c = document.createElement('canvas');
         c.width = 256;
