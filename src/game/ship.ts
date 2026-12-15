@@ -195,6 +195,9 @@ export class Ship {
   braking = false;
   /** Kvarvarande tid med nedsatt fart efter väggkrock. */
   slowT = 0;
+  /** Banfaror sätter dessa varje bildruta: 1 = blank is (Cryos isfläckar), sidvind i m/s (Neon Citys broar). */
+  slick = 0;
+  wind = 0;
   /** Sidohastighetens ändringstakt (för tröghet i styrningen). */
   vxv = 0;
   private hitCd = 0;
@@ -413,6 +416,8 @@ void main() {
     this.shieldT = 0;
     this.spinT = 0;
     this.slowT = 0;
+    this.slick = 0;
+    this.wind = 0;
     this.vxv = 0;
     this.airH = 0;
     this.airSlope = 0;
@@ -623,15 +628,17 @@ void main() {
     // is: sämre grepp, mer glid och tröghet (bromsen hjälper fortfarande, men mindre)
     const ice = track.def?.theme === 'ice' && !this.inGap && !this.freeAir && !this.flight;
     const grip = braking ? (ice ? 1.3 : 1.6) : 1; // broms ger mycket bättre grepp i kurvor
-    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1) * this.spHand;
-    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK * (ice ? 0.8 : 1));
+    // isfläck: nästan inget grepp – styrningen tar dåligt och skeppet glider vidare
+    const sl = this.inGap || this.freeAir ? 0 : this.slick;
+    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1) * this.spHand * (1 - 0.55 * sl);
+    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK * (ice ? 0.8 : 1) * (1 - 0.35 * sl));
     // andra ordningens svar (fjäder + dämpning): mjukt, med lätt tröghet och överslag, som en bubbla i ett vattenpass
-    const W = ice ? 4.6 : 6.5, Z = ice ? 0.5 : 0.78;
+    const W = (ice ? 4.6 : 6.5) * (1 - 0.55 * sl), Z = (ice ? 0.5 : 0.78) * (1 - 0.3 * sl);
     this.vxv += (W * W * (tvx - this.vx) - 2 * Z * W * this.vxv) * dt;
     this.vx += this.vxv * dt;
     // bromsladdning: att bromsa i en kurva fyller boostmätaren
     if (braking && Math.abs(k) > 0.004 && this.speed > BASE_SPEED * 0.5) this.energy = Math.min(1, this.energy + dt * 0.32);
-    this.x += (this.vx + this.kick) * dt;
+    this.x += (this.vx + this.kick + this.wind) * dt;
     this.kick *= Math.exp(-dt * KICK_DECAY);
     this.hitCd = Math.max(0, this.hitCd - dt);
     this.hitFlash = Math.max(0, this.hitFlash - dt * 2.5);

@@ -499,9 +499,19 @@ game.events = {
     ui.banner(t(('sp_' + id) as 'sp_jammer').toUpperCase() + '!', 'gold');
   },
   hazard: (kind) => {
-    audio.hitSfx(kind === 'press' ? 'mine' : 'pulse');
-    buzz([60, 30, 90]);
-    ui.banner(t(kind === 'press' ? 'hitPress' : 'hitStrike'), 'hot');
+    if (kind === 'ice') {
+      buzz(15);
+      ui.banner(t('hitIce'), 'gold');
+      return;
+    }
+    if (kind === 'wind') {
+      buzz([20, 40, 20]);
+      ui.banner(t('hitWind'), 'gold');
+      return;
+    }
+    audio.hitSfx(kind === 'press' || kind === 'falls' ? 'mine' : 'pulse');
+    buzz(kind === 'glitch' ? [15, 20, 15, 20, 15] : [60, 30, 90]);
+    ui.banner(t(kind === 'press' ? 'hitPress' : kind === 'glitch' ? 'hitGlitch' : kind === 'falls' ? 'hitFalls' : 'hitStrike'), 'hot');
   },
   slam: (k) => {
     audio.impactSfx(0.4 + 0.6 * k);
