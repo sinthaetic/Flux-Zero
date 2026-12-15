@@ -1,644 +1,686 @@
-diff --git a/src/game/ember.ts b/src/game/ember.ts
-new file mode 100644
-index 0000000..5f181f9
---- /dev/null
-+++ b/src/game/ember.ts
-@@ -0,0 +1,265 @@
-+import * as THREE from 'three';
-+import type { Track } from './track';
-+import { emberTime } from './preview';
-+
-+/**
-+ * Ember Canyon: basaltväg med glödande värmesprickor, svävande glöd i luften,
-+ * skiktade klippor och en vulkan med rökplym vid horisonten.
-+ */
-+
-+/** Värmesprickor i vägen (previewRoad måste ha körts först – återanvänder rx/ry/roadGlow därifrån). */
-+export function addEmberRoad(m: THREE.MeshStandardMaterial): void {
-+  if (m.userData.emRoad || !m.userData.pvRoad) return;
-+  m.userData.emRoad = true;
-+  const prev = m.onBeforeCompile;
-+  const prevKey = m.customProgramCacheKey.bind(m);
-+  m.onBeforeCompile = (sh, r) => {
-+    prev.call(m, sh, r);
-+    sh.fragmentShader = sh.fragmentShader
-+      .replace('#include <common>', `#include <common>
-+vec2 emH2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
-+// Voronoi: x = avstånd till kant mellan celler
-+float emCrack(vec2 p) {
-+  vec2 i = floor(p), f = fract(p);
-+  float d1 = 8.0, d2 = 8.0;
-+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-+    vec2 g = vec2(float(x), float(y));
-+    vec2 o = emH2(i + g);
-+    float d = length(g + o - f);
-+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-+  }
-+  return d2 - d1;
-+}
-+float emN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+  return mix(mix(emH2(i).x, emH2(i + vec2(1, 0)).x, f.x), mix(emH2(i + vec2(0, 1)).x, emH2(i + vec2(1, 1)).x, f.x), f.y); }`)
-+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-+{
-+  vec2 cp = vec2(rx, ry) * vec2(0.42, 0.3);
-+  float e = emCrack(cp);
-+  float e2 = emCrack(cp * 2.3 + 11.0);
-+  // sprickorna finns i fläckar och tätast mot kanterna, inte i körspåren
-+  float zone = smoothstep(0.55, 0.8, emN(vec2(rx * 0.12, ry * 0.035))) + smoothstep(7.5, 11.5, abs(rx)) * 0.7;
-+  zone = clamp(zone, 0.0, 1.0) * smoothstep(0.35, 0.6, emN(cp * 1.7 + 5.0));
-+  float aaE = fwidth(e) * 1.3 + 1e-4;
-+  float crack = (1.0 - smoothstep(0.022 - aaE, 0.022 + aaE, e)) * zone;
-+  float fine = (1.0 - smoothstep(0.02 - aaE, 0.02 + aaE, e2)) * zone * 0.5;
-+  float aaC = 1.0 - smoothstep(0.1, 0.5, fwidth(ry));
-+  // glöden andas långsamt och vandrar längs vägen
-+  float heat = 0.6 + 0.4 * sin(pvT * 1.3 + ry * 0.05 + rx * 0.2);
-+  vec3 lava = mix(vec3(1.0, 0.18, 0.02), vec3(1.0, 0.55, 0.12), heat);
-+  roadGlow += lava * (crack * 1.6 + fine * 0.6) * heat * aaC;
-+  // basalt: mörkare och lite rödbrun, med en svag halo av värme runt sprickorna
-+  diffuseColor.rgb *= vec3(0.78, 0.7, 0.68);
-+  diffuseColor.rgb += vec3(0.08, 0.015, 0.0) * smoothstep(0.25, 0.0, e) * zone;
-+}`);
-+  };
-+  m.customProgramCacheKey = () => prevKey() + '_emroad';
-+  m.needsUpdate = true;
-+}
-+
-+/** Klipporna: tydliga lagerskikt, kornig yta och mörkare sot nertill (bygger på glödklippornas egen shader). */
-+export function addEmberRock(m: THREE.MeshStandardMaterial): void {
-+  if (m.userData.emRock) return;
-+  m.userData.emRock = true;
-+  const prev = m.onBeforeCompile;
-+  const prevKey = m.customProgramCacheKey.bind(m);
-+  m.onBeforeCompile = (sh, r) => {
-+    prev.call(m, sh, r);
-+    sh.fragmentShader = sh.fragmentShader
-+      .replace('uniform float pvT;', `uniform float pvT;
-+float erH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-+float erN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+  return mix(mix(mix(erH(i), erH(i + vec3(1,0,0)), f.x), mix(erH(i + vec3(0,1,0)), erH(i + vec3(1,1,0)), f.x), f.y),
-+             mix(mix(erH(i + vec3(0,0,1)), erH(i + vec3(1,0,1)), f.x), mix(erH(i + vec3(0,1,1)), erH(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
-+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-+{
-+  vec3 p = vEmPos;
-+  float warp = erN(p * 0.02) * 9.0 + erN(p * 0.07) * 2.5;
-+  float strata = sin((p.y + warp) * 0.55);
-+  float band = smoothstep(-0.2, 0.9, strata);
-+  float grain = erN(p * 0.9) * 0.6 + erN(p * 3.1) * 0.4;
-+  diffuseColor.rgb *= mix(0.72, 1.12, band) * (0.82 + 0.3 * grain);
-+  // varmare, rostiga skikt emellanåt
-+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 0.82, 0.62), smoothstep(0.92, 1.0, strata) * 0.6);
-+  roughnessFactor = clamp(roughnessFactor * (0.85 + 0.3 * grain), 0.3, 1.0);
-+}`);
-+  };
-+  m.customProgramCacheKey = () => prevKey() + '_emrock';
-+  m.needsUpdate = true;
-+}
-+
-+export class EmberCanyon {
-+  readonly group = new THREE.Group();
-+  private sky = new THREE.Group();
-+  private sparkMat: THREE.ShaderMaterial;
-+  private plumes: THREE.Mesh[] = [];
-+  private mats: THREE.Material[] = [];
-+  private geos: THREE.BufferGeometry[] = [];
-+
-+  constructor(
-+    readonly track: Track,
-+    quality: 'high' | 'low',
-+    haze: THREE.Color,
-+  ) {
-+    const hi = quality === 'high';
-+    this.buildVolcano(haze);
-+    this.group.add(this.sky);
-+    this.sparkMat = this.buildSparks(hi ? 900 : 450);
-+  }
-+
-+  private keep<T extends THREE.Material>(m: T, g?: THREE.BufferGeometry): T {
-+    this.mats.push(m);
-+    if (g) this.geos.push(g);
-+    return m;
-+  }
-+
-+  /** Vulkan långt bort: mörk kon i diset, glödande krater och lavaflöden, rökplym som lyses upp underifrån. */
-+  private buildVolcano(haze: THREE.Color): void {
-+    const pts: THREE.Vector2[] = [];
-+    const H = 880, R = 1500, C = 150;
-+    for (let i = 0; i <= 24; i++) {
-+      const t = i / 24;
-+      // konkav profil: bred fot, brant topp, kraterkant
-+      const r = C + (R - C) * Math.pow(1 - t, 2.2);
-+      pts.push(new THREE.Vector2(r, H * t));
-+    }
-+    pts.push(new THREE.Vector2(C * 0.7, H - 25));
-+    const geo = new THREE.LatheGeometry(pts, 96);
-+    const mat = this.keep(new THREE.ShaderMaterial({
-+      uniforms: { t: emberTime, haze: { value: haze.clone() }, H: { value: H } },
-+      vertexShader: /* glsl */ `
-+        varying vec3 vP; varying vec3 vW;
-+        void main() {
-+          vP = position;
-+          vec4 w = modelMatrix * vec4(position, 1.0);
-+          vW = w.xyz;
-+          gl_Position = projectionMatrix * viewMatrix * w;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float t, H; uniform vec3 haze;
-+        varying vec3 vP; varying vec3 vW;
-+        float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+          return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-+        void main() {
-+          float a = atan(vP.z, vP.x);
-+          float y = vP.y / H;
-+          // åsar som löper nedför sidorna
-+          float ridge = n(vec2(a * 14.0, y * 3.0)) * 0.6 + n(vec2(a * 40.0, y * 8.0)) * 0.4;
-+          vec3 rock = vec3(0.07, 0.035, 0.04) * (0.6 + 0.8 * ridge);
-+          // lavaflöden: smala, slingrande rännor från kratern
-+          float wig = a * 9.0 + sin(y * 9.0 + a * 3.0) * 0.35 + n(vec2(a * 5.0, y * 4.0)) * 0.6;
-+          float river = pow(max(0.0, sin(wig * 3.14159)), 60.0) * step(0.5, h(vec2(floor(wig), 3.0)));
-+          float reach = smoothstep(0.15 + 0.55 * h(vec2(floor(wig), 7.0)), 1.0, y);
-+          float flow = 0.7 + 0.3 * sin(t * 1.5 - y * 30.0 + floor(wig));
-+          vec3 lava = vec3(1.0, 0.28, 0.04) * river * reach * flow * 2.2;
-+          // kraterglöd längst upp
-+          lava += vec3(1.0, 0.4, 0.08) * smoothstep(0.9, 1.0, y) * (0.8 + 0.2 * sin(t * 2.3)) * 1.8;
-+          // dis: foten försvinner i horisontens färg
-+          float fogK = 0.45 * (1.0 - smoothstep(0.0, 0.5, y)) + 0.12;
-+          vec3 c = mix(rock, haze, fogK) + lava * (1.0 - fogK * 0.6);
-+          gl_FragColor = vec4(c, 1.0);
-+        }`,
-+      fog: false,
-+    }), geo);
-+    const v = new THREE.Mesh(geo, mat);
-+    v.frustumCulled = false;
-+    // åt nordost, bort från den låga solen
-+    v.position.set(1500, -60, -2350);
-+    this.sky.add(v);
-+    // rökplym: några lager som vrids mot kameran
-+    const pg = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
-+    this.geos.push(pg);
-+    const pm = this.keep(new THREE.ShaderMaterial({
-+      uniforms: { t: emberTime, haze: { value: haze.clone() } },
-+      vertexShader: /* glsl */ `
-+        varying vec2 vUv;
-+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float t; uniform vec3 haze;
-+        varying vec2 vUv;
-+        float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+          return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-+        void main() {
-+          vec2 p = vUv;
-+          // plymen vidgas uppåt och böjer av för vinden
-+          float cx = 0.5 + p.y * p.y * 0.25;
-+          float w = 0.05 + p.y * 0.38;
-+          vec2 q = vec2((p.x - cx) / w, p.y);
-+          float billow = n(vec2(q.x * 1.5, p.y * 4.0 - t * 0.12)) * 0.6 + n(vec2(q.x * 3.5, p.y * 9.0 - t * 0.2)) * 0.4;
-+          float body = smoothstep(1.0, 0.2, abs(q.x) + (billow - 0.5) * 0.9) * smoothstep(0.0, 0.05, p.y) * smoothstep(1.0, 0.55, p.y);
-+          vec3 smoke = mix(vec3(0.06, 0.03, 0.04), haze * 0.6, p.y * 0.7);
-+          smoke += vec3(1.0, 0.3, 0.06) * smoothstep(0.3, 0.0, p.y) * 0.9 * (0.8 + 0.2 * sin(t * 2.1));
-+          gl_FragColor = vec4(smoke, body * 0.85);
-+        }`,
-+      transparent: true,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+      fog: false,
-+    }));
-+    for (let k = 0; k < 2; k++) {
-+      const pl = new THREE.Mesh(pg, pm);
-+      pl.scale.set(1500 - k * 350, 1900 - k * 450, 1);
-+      pl.position.set(1500 + k * 30, -60 + 850, -2350 + k * 20);
-+      pl.frustumCulled = false;
-+      pl.renderOrder = 1;
-+      this.sky.add(pl);
-+      this.plumes.push(pl);
-+    }
-+  }
-+
-+  /** Glöd i luften: små gnistor som stiger, virvlar och flimrar runt kameran. */
-+  private buildSparks(n: number): THREE.ShaderMaterial {
-+    const g = new THREE.BufferGeometry();
-+    const P = new Float32Array(n * 3);
-+    for (let i = 0; i < n * 3; i++) P[i] = Math.random() * 140;
-+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-+    const mat = this.keep(new THREE.ShaderMaterial({
-+      uniforms: { t: emberTime, cam: { value: new THREE.Vector3() }, px: { value: 1 } },
-+      vertexShader: /* glsl */ `
-+        uniform float t; uniform vec3 cam; uniform float px;
-+        varying float vA; varying float vHot;
-+        void main() {
-+          float s = fract(sin(dot(position.xz, vec2(12.9898, 78.233))) * 43758.5453);
-+          vec3 p = position + vec3(sin(t * 0.7 + position.y * 0.2 + s * 6.0) * 4.0, t * (2.0 + s * 3.0), cos(t * 0.6 + position.x * 0.2) * 4.0);
-+          p = mod(p - cam + 70.0, 140.0) - 70.0 + cam;
-+          vec4 mv = viewMatrix * vec4(p, 1.0);
-+          float d = -mv.z;
-+          float flick = 0.55 + 0.45 * sin(t * (5.0 + s * 9.0) + s * 40.0);
-+          vHot = s;
-+          vA = (1.0 - smoothstep(35.0, 70.0, d)) * smoothstep(1.5, 4.0, d) * flick;
-+          gl_PointSize = clamp(px * (10.0 + s * 10.0) / max(d, 0.5), 1.0, 6.0 * px);
-+          gl_Position = projectionMatrix * mv;
-+        }`,
-+      fragmentShader: /* glsl */ `
-+        varying float vA; varying float vHot;
-+        void main() {
-+          float r = length(gl_PointCoord - 0.5);
-+          float a = smoothstep(0.5, 0.0, r) * vA;
-+          vec3 c = mix(vec3(1.0, 0.3, 0.04), vec3(1.0, 0.75, 0.3), vHot);
-+          gl_FragColor = vec4(c * a * 1.6, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+    }), g);
-+    const pts = new THREE.Points(g, mat);
-+    pts.frustumCulled = false;
-+    this.group.add(pts);
-+    return mat;
-+  }
-+
-+  update(camPos: THREE.Vector3, pixelRatio: number): void {
-+    this.sky.position.set(camPos.x, 0, camPos.z);
-+    this.sparkMat.uniforms.cam.value.copy(camPos);
-+    this.sparkMat.uniforms.px.value = pixelRatio;
-+    // plymen vrids runt sin egen axel mot kameran
-+    for (const p of this.plumes) p.rotation.y = Math.atan2(-p.position.x, -p.position.z);
-+  }
-+
-+  dispose(): void {
-+    for (const m of this.mats) m.dispose();
-+    for (const g of this.geos) g.dispose();
-+  }
-+}
 diff --git a/src/game/game.ts b/src/game/game.ts
-index 7d6db73..224cd9d 100644
+index 224cd9d..851b1ba 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
-@@ -18,6 +18,8 @@ import { Deep, addCaustics, deepU } from './deep';
- import { Cryo, addFrost } from './cryo';
- import { Mecha, addMechDetail } from './mecha';
- import { ChromeSpire } from './spire';
-+import { NeonCity, addNeonRoad } from './neoncity';
-+import { EmberCanyon, addEmberRoad, addEmberRock } from './ember';
- import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
- import { ChaseCam } from './camera';
- import { Ambient } from './ambient';
-@@ -98,6 +100,8 @@ export class Game {
-   private mecha: Mecha | null = null;
-   private spire: ChromeSpire | null = null;
-   private spireTrack: unknown = null;
-+  private neonCity: NeonCity | null = null;
-+  private emberC: EmberCanyon | null = null;
-   private hemi = new THREE.HemisphereLight();
-   private sunLight = new THREE.DirectionalLight();
-   private worldQuality: 'high' | 'low';
-@@ -399,10 +403,37 @@ export class Game {
-       this.world.hideSpire();
-       this.scene.add(this.spire.group);
+@@ -519,14 +519,15 @@ export class Game {
+       this.scene.remove(this.hazards.group);
+       this.hazards.dispose();
      }
-+    // Neon City: kretskortsväg, holografisk måne, strålkastare och reklamluftskepp
-+    if (this.neonCity && this.neonCity.track !== this.track) {
-+      this.scene.remove(this.neonCity.group);
-+      this.neonCity.dispose();
-+      this.neonCity = null;
-+    }
-+    if (PREVIEW && th === 'night') {
-+      for (const m of this.world.roadMaterials) addNeonRoad(m);
-+      if (!this.neonCity) {
-+        this.neonCity = new NeonCity(this.track, this.worldQuality === 'low' ? 'low' : 'high', this.env ?? null);
-+        this.scene.add(this.neonCity.group);
-+      }
-+    }
-     if (PREVIEW && th === 'cyber' && this.pvFacade) {
-       this.pvFacade.metalness = 0.85;
-       this.pvFacade.roughness = 0.2;
-     } else if (this.pvFacade) this.pvFacade.metalness = 0.6;
-+    // Ember Canyon: värmesprickor i vägen, svävande glöd, skiktade klippor och en vulkan vid horisonten
-+    if (this.emberC && this.emberC.track !== this.track) {
-+      this.scene.remove(this.emberC.group);
-+      this.emberC.dispose();
-+      this.emberC = null;
-+    }
-+    if (PREVIEW && th === 'dusk') {
-+      for (const m of this.world.roadMaterials) addEmberRoad(m);
-+      if (this.pvEmber) for (const ms of this.pvEmber.values()) for (const mm of ms) addEmberRock(mm.material as THREE.MeshStandardMaterial);
-+      if (!this.emberC) {
-+        this.emberC = new EmberCanyon(this.track, this.worldQuality === 'low' ? 'low' : 'high', (this.scene.fog as THREE.Fog).color);
-+        this.scene.add(this.emberC.group);
-+      }
-+    }
-     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
-       this.world.previewDusk(this.pvEmber);
-       this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
-@@ -1245,6 +1276,8 @@ export class Game {
-     this.cryo?.update(this.cam.camera.position, this.renderer.getPixelRatio(), w.rain);
-     this.mecha?.update(dt, this.cam.camera.position, this.renderer.getPixelRatio());
-     this.spire?.update(dt);
-+    this.neonCity?.update(dt, this.cam.camera.position);
-+    this.emberC?.update(this.cam.camera.position, this.renderer.getPixelRatio());
-     if (this.scene.background instanceof THREE.Color) this.scene.background.copy(this.fogTmp);
-     else this.scene.backgroundIntensity = this.base.bgI * (1 - 0.45 * v);
-     this.renderer.setClearColor(this.fogTmp);
-diff --git a/src/game/neoncity.ts b/src/game/neoncity.ts
-new file mode 100644
-index 0000000..fa88619
---- /dev/null
-+++ b/src/game/neoncity.ts
-@@ -0,0 +1,298 @@
-+import * as THREE from 'three';
-+import type { Track } from './track';
-+import { emberTime } from './preview';
+-    this.hazards = new Hazards(this.track);
++    this.hazards = new Hazards(this.track, { waterY: this.world.waterY });
+     const hz = this.hazards;
+     setPressLookup(hz && hz.hasPresses ? (sh, d) => hz.pressAhead(sh, d) : null);
+     if (this.hazards) {
+       this.scene.add(this.hazards.group);
+       this.hazards.onHit = (s, kind) => {
+         if (s !== this.ship) return;
+-        this.cam.addShake(1.2);
++        if (kind === 'falls') this.weather.splash(14, true);
++        this.cam.addShake(kind === 'ice' || kind === 'wind' ? 0.25 : kind === 'glitch' ? 0.6 : 1.2);
+         this.events.hazard?.(kind);
+       };
+       this.hazards.onStrike = (near) => {
+diff --git a/src/game/hazards.ts b/src/game/hazards.ts
+index d4b5d20..23043ff 100644
+--- a/src/game/hazards.ts
++++ b/src/game/hazards.ts
+@@ -3,10 +3,52 @@ import { Track, makeFrame } from './track';
+ import type { Ship } from './ship';
+ 
+ /**
+- * Banfaror: stamp-pressar i Titanverket och blixtnedslag i regn. Allt syns innan det slår till:
+- * pressarna lyser rött och sänker sig lite, blixten markerar sin punkt på vägen en sekund i förväg.
++ * Banfaror: stamp-pressar i Titanverket, blixtnedslag i regn, störningsfält i Kaiten Tokyo, isfläckar i Cryo,
++ * sidvind på Neon Citys höga broar och vattenfall i The Deep. Allt syns innan det slår till.
+  */
+-export type HazardKind = 'press' | 'strike';
++export type HazardKind = 'press' | 'strike' | 'glitch' | 'falls' | 'wind' | 'ice';
 +
-+/**
-+ * Neon City: egen vägyta med kretsbanor där datapulser rusar framåt,
-+ * en holografisk måne, svepande strålkastare och reklamluftskepp.
-+ */
-+
-+/** Kretskortsväg: lägger kretsbanor, lödpunkter och pulser ovanpå förhandsvägen (previewRoad måste ha körts först). */
-+export function addNeonRoad(m: THREE.MeshStandardMaterial): void {
-+  if (m.userData.ncRoad || !m.userData.pvRoad) return;
-+  m.userData.ncRoad = true;
-+  const prev = m.onBeforeCompile;
-+  const prevKey = m.customProgramCacheKey.bind(m);
-+  m.onBeforeCompile = (sh, r) => {
-+    prev.call(m, sh, r);
-+    sh.fragmentShader = sh.fragmentShader.replace(
-+      '#include <emissivemap_fragment>',
-+      `#include <emissivemap_fragment>
-+{
-+  // lugnare grundlinjer, så att kretsarna bär ytan
-+  roadGlow *= 0.6;
-+  float trace = 0.0, pad = 0.0;
-+  vec3 pulse = vec3(0.0), traceC = vec3(0.0);
-+  float fy = fract(ry / 12.0) * 12.0;
-+  float cell = floor(ry / 12.0);
-+  for (int k = 0; k < 4; k++) {
-+    float fk = float(k);
-+    float baseX = -8.6 + fk * 5.733;
-+    float h = rH(vec2(fk, cell)), h2 = rH(vec2(fk, cell + 1.0));
-+    float x0 = baseX + (h - 0.5) * 2.2, x1 = baseX + (h2 - 0.5) * 2.2;
-+    // banan byter spår i en snedsträcka mot nästa block
-+    float tj = smoothstep(8.5, 11.0, fy);
-+    float x = mix(x0, x1, tj);
-+    float slope = (x1 - x0) / 2.5 * step(8.5, fy) * step(fy, 11.0);
-+    float d = abs(rx - x) / sqrt(1.0 + slope * slope);
-+    float on = step(0.18, h);
-+    trace += rLine(d, 0.045) * on;
-+    // lödpunkt med hål i mitten vid blockets början
-+    float pd = length(vec2(rx - x0, fy - 1.5));
-+    pad += rLine(abs(pd - 0.2), 0.06) * on * step(0.55, h);
-+    // datapuls: ljust huvud med svans bakåt, rusar framåt längs banan
-+    float hk = rH(vec2(fk, 7.0));
-+    float P = 38.0 + 30.0 * hk;
-+    float sp = 26.0 + 22.0 * rH(vec2(fk, 3.0));
-+    float back = fract((pvT * sp - ry) / P + hk) * P;
-+    float tail = exp(-back / 3.5) * (1.0 - smoothstep(0.0, 0.05, -back));
-+    vec3 pc = mod(fk, 2.0) < 0.5 ? pvRoadA : pvRoadB;
-+    pulse += pc * rLine(d, 0.09) * tail * on;
-+    traceC += pc * rLine(d, 0.045) * on;
-+  }
-+  float aaN = 1.0 - smoothstep(0.08, 0.45, fwidth(ry));
-+  roadGlow += (traceC * 0.7 + vec3(0.9, 0.95, 1.0) * pad * 0.9) * aaN + pulse * 5.0 * aaN;
-+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.03), clamp(trace, 0.0, 1.0) * 0.5);
-+}`,
-+    );
-+  };
-+  m.customProgramCacheKey = () => prevKey() + '_ncroad';
-+  m.needsUpdate = true;
++/** Störningsfält: hologramvägg över ena sidan av vägen som byter sida med flimmer i förväg. */
++interface Glitch {
++  s: number;
++  len: number;
++  hw: number;
++  per: number;
++  ph: number;
++  side: number;
++  k: number;
++  box: THREE.Mesh;
++  mat: THREE.ShaderMaterial;
 +}
-+
-+export class NeonCity {
-+  readonly group = new THREE.Group();
-+  private moon: THREE.Group;
-+  private moonDir = new THREE.Vector3(0.55, 0.32, -0.77).normalize();
-+  private lights: Array<{ mesh: THREE.Mesh; ph: number; sp: number; tilt: number }> = [];
-+  private ships: Array<{ g: THREE.Group; r: number; a: number; sp: number; y: number }> = [];
-+  private center = new THREE.Vector3();
++/** Isfläck: blank is över en eller två filer. */
++interface IcePatch {
++  s: number;
++  x: number;
++  w: number;
++  len: number;
++}
++/** Vindzon på en hög bro: byar åt omväxlande håll, vindstreck varnar. */
++interface WindZone {
++  s0: number;
++  s1: number;
++  per: number;
++  ph: number;
++  mat: THREE.ShaderMaterial;
++  force: number;
++  dir: number;
++  gustOn: boolean;
++}
++/** Vattenfall: ridåer över två av tre filer i motsatt takt. */
++interface Fall {
++  s: number;
++  x: number;
++  w: number;
++  per: number;
++  ph: number;
++  mat: THREE.ShaderMaterial;
++  foam: THREE.ShaderMaterial;
++  on: boolean;
++}
+ 
+ interface Press {
+   s: number;
+@@ -60,9 +102,358 @@ export class Hazards {
+   private glowMat = new THREE.MeshBasicMaterial({ color: 0x5a8cff, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+   private boltMat = new THREE.MeshBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+   private boltGeo = new THREE.BoxGeometry(0.6, 1, 0.6);
++  private glitches: Glitch[] = [];
++  private ice: IcePatch[] = [];
++  private winds: WindZone[] = [];
++  private falls: Fall[] = [];
++  private onIce = new Set<Ship>();
++  private inGlitch = new Map<Ship, Glitch>();
 +  private mats: THREE.Material[] = [];
-+  private geos: THREE.BufferGeometry[] = [];
-+  private t = 0;
 +
-+  constructor(
-+    readonly track: Track,
-+    quality: 'high' | 'low',
-+    env: THREE.Texture | null,
-+  ) {
-+    const tracks = [track, ...track.forks.map((f) => f.track)];
-+    let minY = Infinity, maxY = -Infinity;
-+    const box = new THREE.Box3();
-+    for (const t of tracks) for (let i = 0; i < t.n; i++) {
-+      const y = t.pos[i * 3 + 1];
-+      minY = Math.min(minY, y);
-+      maxY = Math.max(maxY, y);
-+      box.expandByPoint(new THREE.Vector3(t.pos[i * 3], y, t.pos[i * 3 + 2]));
++  constructor(private track: Track, opts: { waterY?: number | null } = {}) {
++    const th = track.def.theme;
++    if (th === 'mecha') this.buildPresses();
++    if (th === 'tokyo') this.buildGlitch();
++    if (th === 'ice') this.buildIce();
++    if (th === 'night') this.buildWind();
++    if (th === 'water' && opts.waterY != null) this.buildFalls(opts.waterY);
++  }
++
++  /** Rena platser längs banan med minst `gap` meters mellanrum. */
++  private spots(start: number, gap: number, max: number, ok: (s: number) => boolean = () => true, margin = 30): number[] {
++    const L = this.track.length;
++    const out: number[] = [];
++    let s = start;
++    while (s < L - 500 && out.length < max) {
++      if (this.track.clearAt(s) && this.track.clearAt(s + margin) && this.track.clearAt(s - margin) && ok(s)) {
++        out.push(s);
++        s += gap;
++      } else s += 40;
 +    }
-+    box.getCenter(this.center);
-+    const size = box.getSize(new THREE.Vector3());
-+    const hi = quality === 'high';
-+    this.moon = this.buildMoon();
-+    this.group.add(this.moon);
-+    this.buildSearchlights(track, minY - 25, hi ? 12 : 6);
-+    this.buildAirships(env, maxY, Math.max(size.x, size.z) * 0.5, hi ? 3 : 2);
++    return out;
 +  }
 +
-+  private keep<T extends THREE.Material>(m: T, g?: THREE.BufferGeometry): T {
-+    this.mats.push(m);
-+    if (g) this.geos.push(g);
-+    return m;
-+  }
-+
-+  /** Holografisk måne: blek skiva med kratrar, svepande rasterlinjer, glitchband och tunna ringar. */
-+  private buildMoon(): THREE.Group {
-+    const g = new THREE.Group();
-+    const disc = new THREE.PlaneGeometry(1, 1);
-+    const mat = this.keep(new THREE.ShaderMaterial({
-+      uniforms: { t: emberTime },
-+      vertexShader: /* glsl */ `
-+        varying vec2 vUv;
-+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float t;
-+        varying vec2 vUv;
-+        float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-+          return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-+        void main() {
-+          vec2 p = vUv * 2.0 - 1.0;
-+          // glitch: ibland förskjuts ett band i sidled
-+          float band = floor(p.y * 14.0 + floor(t * 3.0) * 7.0);
-+          float gl = step(0.93, h(vec2(band, floor(t * 5.0)))) * (h(vec2(band, 2.0)) - 0.5) * 0.09;
-+          p.x += gl;
-+          float r = length(p) / 0.62;
-+          float disc = 1.0 - smoothstep(0.985, 1.0, r);
-+          // kratrar och mare
-+          vec2 q = p * 3.2;
-+          float m = n(q) * 0.55 + n(q * 2.3) * 0.3 + n(q * 6.0) * 0.15;
-+          float sh = 0.55 + 0.45 * smoothstep(0.35, 0.75, m);
-+          float limb = sqrt(max(0.0, 1.0 - r * r));
-+          vec3 col = mix(vec3(0.55, 0.45, 0.95), vec3(0.95, 0.9, 1.0), sh) * (0.45 + 0.55 * limb);
-+          // rasterlinjer och en ljus svep som rullar nedåt
-+          float scan = 0.8 + 0.2 * sin(vUv.y * 420.0);
-+          float sweep = exp(-pow((fract(vUv.y + t * 0.07) - 0.5) * 18.0, 2.0));
-+          col *= scan;
-+          col += vec3(0.4, 1.0, 1.0) * sweep * 0.35 * disc;
-+          // kantglöd i cyan och yttre magentahalo
-+          float rim = exp(-pow((r - 1.0) * 22.0, 2.0));
-+          float halo = exp(-max(0.0, r - 1.0) * 5.0) * (1.0 - disc);
-+          // två tunna ringar
-+          float ring = exp(-pow((r - 1.32) * 90.0, 2.0)) * (0.6 + 0.4 * sin(atan(p.y, p.x) * 3.0 + t * 0.6))
-+                     + exp(-pow((r - 1.5) * 140.0, 2.0)) * 0.5;
-+          vec3 c = col * disc * 1.15 + vec3(0.3, 1.0, 1.0) * rim * 1.4 + vec3(1.0, 0.25, 0.85) * (halo * 0.45 + ring * 0.9);
-+          // färgförskjutning i glitchbandet
-+          c += vec3(1.0, 0.1, 0.6) * abs(gl) * 9.0 * disc;
-+          gl_FragColor = vec4(c * 0.75, 1.0);
-+        }`,
-+      transparent: true,
-+      blending: THREE.AdditiveBlending,
-+      depthWrite: false,
-+      fog: false,
-+    }), disc);
-+    const m = new THREE.Mesh(disc, mat);
-+    m.scale.setScalar(1100);
-+    m.renderOrder = -1;
-+    m.frustumCulled = false;
-+    g.add(m);
-+    return g;
-+  }
-+
-+  /** Strålkastare från gatunivå: genomskinliga ljuskäglor som sveper över himlen. */
-+  private buildSearchlights(track: Track, groundY: number, count: number): void {
-+    const H = 1100;
-+    const geo = new THREE.CylinderGeometry(70, 1.5, H, 28, 1, true).translate(0, H / 2, 0);
-+    this.geos.push(geo);
-+    const cols = [0x2af0ff, 0xff3ad0, 0xd8e4ff];
-+    for (let k = 0; k < count; k++) {
-+      const mat = this.keep(new THREE.ShaderMaterial({
-+        uniforms: { col: { value: new THREE.Color(cols[k % 3]) }, H: { value: H } },
++  // ---------------- Kaiten Tokyo: störningsfält ----------------
++  private buildGlitch(): void {
++    const geo = new THREE.BoxGeometry(1, 1, 1);
++    this.spots(1100, 1500, 5, undefined, 24).forEach((ps, i) => {
++      const hw = this.track.halfAt(ps);
++      const mat = new THREE.ShaderMaterial({
++        uniforms: { t: { value: 0 }, k: { value: 0 }, warn: { value: 0 }, seed: { value: i * 7.3 } },
 +        vertexShader: /* glsl */ `
-+          varying float vY; varying vec3 vN; varying vec3 vV; varying float vD;
-+          void main() {
-+            vY = position.y;
-+            vec4 wp = modelMatrix * vec4(position, 1.0);
-+            vN = normalize(mat3(modelMatrix) * normal);
-+            vV = normalize(cameraPosition - wp.xyz);
-+            vD = distance(cameraPosition, wp.xyz);
-+            gl_Position = projectionMatrix * viewMatrix * wp;
-+          }`,
++          varying vec2 vUv; varying vec3 vN;
++          void main() { vUv = uv; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
 +        fragmentShader: /* glsl */ `
-+          uniform vec3 col; uniform float H;
-+          varying float vY; varying vec3 vN; varying vec3 vV; varying float vD;
++          uniform float t, k, warn, seed;
++          varying vec2 vUv; varying vec3 vN;
++          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 +          void main() {
-+            float along = vY / H;
-+            float fall = pow(1.0 - along, 1.6) * smoothstep(0.0, 0.02, along);
-+            float edge = pow(abs(dot(normalize(vN), vV)), 1.4);
-+            gl_FragColor = vec4(col * fall * edge * 0.4 * smoothstep(60.0, 260.0, vD), 1.0);
++            vec2 u = vUv;
++            // rasterlinjer som rullar uppåt, block som tänds och släcks hackigt
++            float scan = 0.55 + 0.45 * sin((u.y - t * 0.8) * 90.0);
++            float blk = step(0.72, h(floor(u * vec2(10.0, 6.0)) + floor(t * 14.0) + seed));
++            float edge = max(smoothstep(0.9, 1.0, abs(u.x * 2.0 - 1.0)), smoothstep(0.88, 1.0, abs(u.y * 2.0 - 1.0)));
++            float tear = step(0.93, h(vec2(floor(u.y * 24.0), floor(t * 9.0) + seed)));
++            vec3 mag = vec3(1.0, 0.16, 0.75), cy = vec3(0.1, 0.9, 1.0);
++            vec3 c = mix(mag, cy, step(0.5, fract(u.y * 6.0 + t * 2.0 + tear * 0.5)));
++            float flick = warn > 0.0 ? step(0.45, h(vec2(floor(t * 22.0), seed))) : 1.0;
++            float a = (0.26 * scan + 0.4 * blk + edge * 1.1 + tear * 0.7) * max(k, warn * 0.6 * flick);
++            // golvet (normal uppåt) svagare, så att vägen syns
++            a *= abs(vN.y) > 0.5 ? 0.35 : 1.0;
++            gl_FragColor = vec4(c * a * 1.6, 1.0);
 +          }`,
 +        transparent: true,
 +        blending: THREE.AdditiveBlending,
 +        depthWrite: false,
 +        side: THREE.DoubleSide,
-+        fog: false,
-+      }));
-+      const mesh = new THREE.Mesh(geo, mat);
-+      // vid sidan av banan, jämnt fördelade
-+      const i = Math.floor(((k + 0.5) / count) * track.n) % track.n;
-+      const side = k % 2 ? 1 : -1;
-+      const off = 90 + ((k * 53) % 110);
-+      mesh.position.set(
-+        track.pos[i * 3] + track.right[i * 3] * off * side,
-+        groundY,
-+        track.pos[i * 3 + 2] + track.right[i * 3 + 2] * off * side,
-+      );
++        toneMapped: false,
++      });
++      this.mats.push(mat);
++      const box = new THREE.Mesh(geo, mat);
++      this.group.add(box);
++      this.glitches.push({ s: ps, len: 26, hw, per: 7 + (i % 3), ph: i * 0.37, side: i % 2 ? 1 : -1, k: 0, box, mat });
++    });
++  }
++
++  /** Fältets läge: sida, styrka 0–1 och om det varnar för sidbyte. */
++  private glitchState(g: Glitch): { side: number; k: number; warn: number } {
++    const u = (((this.t / g.per + g.ph) % 1) + 1) % 1;
++    const half = u < 0.5 ? 0 : 1;
++    const v = (u % 0.5) * 2; // 0–1 inom halvperioden
++    const side = half ? -1 : 1;
++    const W = 1.6 / (g.per / 2); // de sista 1,6 s varnar
++    const k = v < 0.08 ? v / 0.08 : v > 1 - W ? Math.max(0, 1 - (v - (1 - W)) / W) : 1;
++    const warn = v > 1 - W ? (v - (1 - W)) / W : 0;
++    return { side, k, warn };
++  }
++
++  // ---------------- Cryo: isfläckar ----------------
++  private buildIce(): void {
++    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
++    let seed = 23;
++    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
++    for (const ps of this.spots(800, 1000, 7, undefined, 20)) {
++      const hw = this.track.halfAt(ps);
++      const lane = hw * 0.62;
++      const lanes = [-lane, 0, lane];
++      // en eller två filer, alltid minst en fri
++      const n = rnd() < 0.45 ? 2 : 1;
++      const first = Math.floor(rnd() * (4 - n));
++      const xs = lanes.slice(first, first + n);
++      const x = xs.reduce((a, b) => a + b, 0) / xs.length;
++      const w = lane * (n === 2 ? 1.9 : 1.05);
++      const len = 18 + rnd() * 10;
++      const mat = new THREE.ShaderMaterial({
++        uniforms: { t: { value: 0 }, seed: { value: rnd() * 50 } },
++        vertexShader: /* glsl */ `
++          varying vec2 vUv; varying vec3 vW;
++          void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
++        fragmentShader: /* glsl */ `
++          uniform float t, seed;
++          varying vec2 vUv; varying vec3 vW;
++          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
++          float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
++            return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
++          void main() {
++            vec2 p = vUv * 2.0 - 1.0;
++            float wob = n(vUv * 5.0 + seed) * 0.25;
++            float r = length(p * vec2(1.0, 1.0)) + wob;
++            float body = 1.0 - smoothstep(0.78, 0.92, r);
++            float rim = smoothstep(0.6, 0.86, r) * body;
++            // sprickor och frostkant
++            vec2 q = vW.xz * 0.6;
++            float cr = abs(n(q) - 0.5) < 0.025 ? 1.0 : 0.0;
++            vec3 c = mix(vec3(0.45, 0.82, 1.0), vec3(0.9, 0.98, 1.0), rim) * (0.75 + 0.3 * n(q * 3.0)) + cr * vec3(0.7, 0.95, 1.0) * 1.5;
++            // lysande kant så att fläcken syns på håll mot den ljusa vägen
++            float line = smoothstep(0.66, 0.8, r) * (1.0 - smoothstep(0.8, 0.9, r));
++            c += vec3(0.25, 0.85, 1.0) * line * (2.2 + 0.6 * sin(t * 4.0 + seed));
++            // blänk som glider förbi när man närmar sig
++            float glint = pow(max(0.0, sin(vW.x * 0.3 + vW.z * 0.2 - t * 2.0)), 24.0) * 0.6;
++            float sp = step(0.985, h(floor(vW.xz * 4.0))) * (0.5 + 0.5 * sin(t * 6.0 + h(floor(vW.xz * 4.0)) * 40.0));
++            gl_FragColor = vec4(c + glint + sp * 1.5, body * (0.78 + rim * 0.22));
++          }`,
++        transparent: true,
++        depthWrite: false,
++        toneMapped: false,
++      });
++      this.mats.push(mat);
++      const m = new THREE.Mesh(geo, mat);
++      m.scale.set(w, 1, len);
++      this.placeObj(m, ps, x, 0.06);
++      this.group.add(m);
++      this.ice.push({ s: ps, x, w, len });
++    }
++  }
++
++  // ---------------- Neon City: sidvind på höga broar ----------------
++  private buildWind(): void {
++    const t = this.track;
++    const L = t.length;
++    let maxY = -Infinity, minY = Infinity;
++    for (let i = 0; i < t.n; i++) { maxY = Math.max(maxY, t.pos[i * 3 + 1]); minY = Math.min(minY, t.pos[i * 3 + 1]); }
++    const thr = minY + (maxY - minY) * 0.72;
++    // sammanhängande höga sträckor
++    const runs: Array<[number, number]> = [];
++    let a = -1;
++    for (let s = 0; s < L; s += 10) {
++      const i = Math.floor(s / t.ds) % t.n;
++      const hi = t.pos[i * 3 + 1] > thr && t.clearAt(s);
++      if (hi && a < 0) a = s;
++      if (!hi && a >= 0) { if (s - a >= 120) runs.push([a, s]); a = -1; }
++    }
++    runs.sort((p, q) => q[1] - q[0] - (p[1] - p[0]));
++    runs.slice(0, 2).forEach(([r0, r1], zi) => {
++      const mid = (r0 + r1) / 2, half = Math.min(170, (r1 - r0) / 2);
++      const s0 = mid - half, s1 = mid + half;
++      // vindstreck: tunna streck som far tvärs över bron
++      const N = 220;
++      const base: number[] = [], right: number[] = [], up: number[] = [], corner: number[] = [], seedA: number[] = [];
++      const idx: number[] = [];
++      let sd = 91 + zi;
++      const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
++      for (let k = 0; k < N; k++) {
++        const ss = s0 + rnd() * (s1 - s0);
++        t.frameAt(ss, this.f);
++        const y = 0.4 + rnd() * 5;
++        const sdv = rnd();
++        for (let c = 0; c < 4; c++) {
++          base.push(this.f.pos.x + this.f.up.x * y, this.f.pos.y + this.f.up.y * y, this.f.pos.z + this.f.up.z * y);
++          right.push(this.f.right.x, this.f.right.y, this.f.right.z);
++          up.push(this.f.up.x, this.f.up.y, this.f.up.z);
++          corner.push(c & 1 ? 1 : -1, c & 2 ? 1 : -1);
++          seedA.push(sdv);
++        }
++        const b = k * 4;
++        idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
++      }
++      const g = new THREE.BufferGeometry();
++      g.setAttribute('position', new THREE.Float32BufferAttribute(base, 3));
++      g.setAttribute('aRight', new THREE.Float32BufferAttribute(right, 3));
++      g.setAttribute('aUp', new THREE.Float32BufferAttribute(up, 3));
++      g.setAttribute('aCorner', new THREE.Float32BufferAttribute(corner, 2));
++      g.setAttribute('aSeed', new THREE.Float32BufferAttribute(seedA, 1));
++      g.setIndex(idx);
++      const span = t.halfAt(mid) * 2 + 30;
++      const mat = new THREE.ShaderMaterial({
++        uniforms: { t: { value: 0 }, k: { value: 0 }, dir: { value: 1 }, span: { value: span } },
++        vertexShader: /* glsl */ `
++          attribute vec3 aRight; attribute vec3 aUp; attribute vec2 aCorner; attribute float aSeed;
++          uniform float t, k, dir, span;
++          varying float vA; varying float vX;
++          void main() {
++            float ph = fract(aSeed * 7.13 + t * (0.9 + aSeed * 0.6));
++            float off = (ph - 0.5) * span * dir;
++            float len = 5.0 + aSeed * 6.0;
++            vec3 p = position + aRight * (off + aCorner.x * len * 0.5) + aUp * aCorner.y * 0.05;
++            vA = k * smoothstep(0.0, 0.15, ph) * smoothstep(1.0, 0.85, ph) * step(0.35 * (1.0 - k), aSeed);
++            vX = aCorner.x * dir;
++            gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
++          }`,
++        fragmentShader: /* glsl */ `
++          varying float vA; varying float vX;
++          void main() {
++            // ljusast i fronten av strecket
++            float tail = smoothstep(-1.0, 1.0, vX);
++            gl_FragColor = vec4(vec3(0.75, 0.95, 1.0) * vA * tail * 1.4, 1.0);
++          }`,
++        transparent: true,
++        blending: THREE.AdditiveBlending,
++        depthWrite: false,
++        side: THREE.DoubleSide,
++        toneMapped: false,
++      });
++      this.mats.push(mat);
++      const mesh = new THREE.Mesh(g, mat);
 +      mesh.frustumCulled = false;
 +      this.group.add(mesh);
-+      this.lights.push({ mesh, ph: k * 1.7, sp: 0.18 + ((k * 37) % 10) * 0.02, tilt: 0.28 + ((k * 29) % 10) * 0.025 });
-+    }
++      this.winds.push({ s0, s1, per: 6.5 + zi, ph: zi * 0.4, mat, force: 0, dir: 1, gustOn: false });
++    });
++  }
+ 
+-  constructor(private track: Track) {
+-    if (track.def.theme === 'mecha') this.buildPresses();
++  /** Byns läge: kraft (m/s åt sidan), varningsgrad och riktning. */
++  private windState(z: WindZone): { force: number; warn: number; dir: number } {
++    const c = this.t / z.per + z.ph;
++    const u = ((c % 1) + 1) % 1;
++    const dir = Math.floor(c) % 2 ? 1 : -1;
++    // 0–0.3 lugnt, 0.3–0.5 varning (strecken kommer), 0.5–0.85 by, sen avtagande
++    if (u < 0.3) return { force: 0, warn: 0, dir };
++    if (u < 0.5) return { force: 0, warn: (u - 0.3) / 0.2, dir };
++    if (u < 0.85) return { force: Math.sin(((u - 0.5) / 0.35) * Math.PI * 0.5 + Math.PI * 0.25) * 11, warn: 1, dir };
++    return { force: 11 * (1 - (u - 0.85) / 0.15) * 0.7, warn: 1 - (u - 0.85) / 0.15, dir };
 +  }
 +
-+  /** Luftskepp med holografiska reklamskärmar på sidorna och blinkande positionsljus. */
-+  private buildAirships(env: THREE.Texture | null, maxY: number, radius: number, count: number): void {
-+    const body = new THREE.SphereGeometry(1, 32, 16).scale(30, 26, 110);
-+    const fin = new THREE.BoxGeometry(2, 34, 26).translate(0, 0, -98);
-+    const finH = new THREE.BoxGeometry(60, 2, 24).translate(0, 0, -98);
-+    const gond = new THREE.BoxGeometry(14, 8, 36).translate(0, -28, 6);
-+    const screen = new THREE.PlaneGeometry(120, 30);
-+    const lamp = new THREE.SphereGeometry(1.8, 8, 6);
-+    this.geos.push(body, fin, finH, gond, screen, lamp);
-+    const hull = this.keep(new THREE.MeshStandardMaterial({ color: 0x1c2030, metalness: 0.55, roughness: 0.38, envMap: env, envMapIntensity: 0.9 }));
-+    const red = this.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.4) }));
-+    const grn = this.keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 4, 1) }));
-+    const adCols: Array<[number, number]> = [[0xff3ad0, 0x2af0ff], [0xffb02a, 0xff3a6a], [0x6aff9a, 0x7a5cff]];
-+    for (let k = 0; k < count; k++) {
-+      const scr = this.keep(new THREE.ShaderMaterial({
-+        uniforms: { t: emberTime, a: { value: new THREE.Color(adCols[k % 3][0]) }, b: { value: new THREE.Color(adCols[k % 3][1]) }, seed: { value: k * 3.7 } },
-+        vertexShader: /* glsl */ `
-+          varying vec2 vUv;
-+          void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-+        fragmentShader: /* glsl */ `
-+          uniform float t, seed; uniform vec3 a, b;
-+          varying vec2 vUv;
-+          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-+          void main() {
-+            vec2 p = vUv;
-+            float slide = floor(t * 0.25 + seed);
-+            // "glyfer": block i ett rutnät som byts per bild, rullande text i nederkant
-+            vec2 g = floor(vec2(p.x * 16.0, p.y * 4.0));
-+            float on = step(0.45, h(g + slide * 13.0)) * step(0.2, p.y);
-+            vec2 f = fract(vec2(p.x * 16.0, p.y * 4.0));
-+            float blk = on * step(0.12, f.x) * step(f.x, 0.88) * step(0.15, f.y) * step(f.y, 0.85);
-+            float tick = step(p.y, 0.16) * step(0.5, h(vec2(floor(p.x * 40.0 - t * 6.0), 1.0 + slide)));
-+            float wipe = smoothstep(0.0, 0.08, fract(t * 0.25 + seed));
-+            vec3 c = mix(a, b, p.x + 0.3 * sin(t + p.y * 3.0)) * (blk * 1.6 + 0.12) * wipe + b * tick * 1.2;
-+            float frame = 1.0 - step(0.015, p.x) * step(p.x, 0.985) * step(0.04, p.y) * step(p.y, 0.96);
-+            c += a * frame * 2.0;
-+            c *= 0.85 + 0.15 * sin(p.y * 220.0);
-+            gl_FragColor = vec4(c, 1.0);
-+          }`,
-+        side: THREE.DoubleSide,
-+        fog: false,
-+      }));
-+      const g = new THREE.Group();
-+      g.add(new THREE.Mesh(body, hull), new THREE.Mesh(fin, hull), new THREE.Mesh(finH, hull), new THREE.Mesh(gond, hull));
-+      for (const s of [-1, 1]) {
-+        const sc = new THREE.Mesh(screen, scr);
-+        sc.position.set(s * 30.5, 0, 4);
-+        sc.rotation.y = (s * Math.PI) / 2;
-+        g.add(sc);
-+        const l = new THREE.Mesh(lamp, s < 0 ? red : grn);
-+        l.position.set(s * 31, -10, 60);
-+        g.add(l);
++  // ---------------- The Deep: vattenfall ----------------
++  private buildFalls(waterY: number): void {
++    const t = this.track;
++    const above = (s: number): boolean => {
++      for (const d of [-20, 0, 20]) {
++        t.frameAt(s + d, this.f);
++        if (this.f.pos.y < waterY + 10) return false;
 +      }
-+      const top = new THREE.Mesh(lamp, red);
-+      top.position.set(0, 27, 0);
-+      g.add(top);
-+      g.userData.top = top;
-+      g.traverse((o) => { o.frustumCulled = false; });
-+      this.group.add(g);
-+      this.ships.push({ g, r: radius * (0.55 + 0.25 * k), a: k * 2.3, sp: (k % 2 ? -1 : 1) * (0.012 + 0.004 * k), y: maxY + 140 + k * 70 });
++      return true;
++    };
++    let seed = 41;
++    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
++    const curtain = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
++    const foamGeo = new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2);
++    const beamGeo = new THREE.BoxGeometry(1, 1.8, 3.4);
++    const pillarGeo = new THREE.BoxGeometry(1.6, 1, 2.2);
++    const H = 16;
++    for (const ps of this.spots(900, 1250, 5, above, 24)) {
++      const hw = t.halfAt(ps);
++      const lane = hw * 0.62;
++      const w = Math.min(8.5, hw * 0.62);
++      // ränna över banan som vattnet faller från
++      const gantry = new THREE.Group();
++      const beam = new THREE.Mesh(beamGeo, this.plate);
++      beam.scale.x = hw * 2 + 5;
++      beam.position.y = H + 0.9;
++      gantry.add(beam);
++      for (const side of [-1, 1]) {
++        const p = new THREE.Mesh(pillarGeo, this.steel);
++        p.scale.y = H + 1.8;
++        p.position.set(side * (hw + 1.8), (H + 1.8) / 2, 0);
++        gantry.add(p);
++      }
++      this.placeObj(gantry, ps, 0, 0);
++      this.group.add(gantry);
++      const free = Math.floor(rnd() * 3);
++      const lanes = [-lane, 0, lane].filter((_, i) => i !== free);
++      const per = 3.4 + rnd() * 0.8;
++      const ph = rnd();
++      lanes.forEach((x, k) => {
++        const mat = new THREE.ShaderMaterial({
++          uniforms: { t: { value: 0 }, k: { value: 0 } },
++          vertexShader: /* glsl */ `
++            varying vec2 vUv;
++            void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
++          fragmentShader: /* glsl */ `
++            uniform float t, k;
++            varying vec2 vUv;
++            float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
++            float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
++              return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
++            void main() {
++              vec2 u = vUv;
++              // strängar som forsar nedåt; ridån "rullar ut" uppifrån när den slås på
++              float fall = n(vec2(u.x * 26.0, u.y * 3.0 + t * 7.0)) * 0.6 + n(vec2(u.x * 60.0, u.y * 6.0 + t * 11.0)) * 0.4;
++              float edge = smoothstep(0.0, 0.08, u.x) * smoothstep(1.0, 0.92, u.x);
++              float front = smoothstep(1.0 - k * 1.05, 1.0 - k * 1.05 + 0.08, u.y);
++              float drip = step(0.82, h(vec2(floor(u.x * 18.0), floor(t * 3.0)))) * smoothstep(0.75, 1.0, u.y);
++              float a = (0.35 + 0.65 * fall) * edge * max(front, drip * 0.6);
++              vec3 c = mix(vec3(0.25, 0.75, 0.95), vec3(0.9, 1.0, 1.0), fall);
++              gl_FragColor = vec4(c * 1.1, a * 0.85);
++            }`,
++          transparent: true,
++          depthWrite: false,
++          side: THREE.DoubleSide,
++          toneMapped: false,
++        });
++        const foam = new THREE.ShaderMaterial({
++          uniforms: { t: { value: 0 }, k: { value: 0 } },
++          vertexShader: /* glsl */ `
++            varying vec2 vP;
++            void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
++          fragmentShader: /* glsl */ `
++            uniform float t, k;
++            varying vec2 vP;
++            float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
++            void main() {
++              float r = length(vP);
++              float ring = 0.5 + 0.5 * sin(r * 18.0 - t * 9.0);
++              float sp = step(0.9, h(floor(vP * 9.0) + floor(t * 12.0)));
++              float a = (1.0 - smoothstep(0.6, 1.0, r)) * (0.35 + 0.4 * ring + sp * 0.5) * k;
++              gl_FragColor = vec4(vec3(0.85, 0.97, 1.0), a);
++            }`,
++          transparent: true,
++          depthWrite: false,
++          toneMapped: false,
++        });
++        this.mats.push(mat, foam);
++        const c = new THREE.Mesh(curtain, mat);
++        c.scale.set(w, H, 1);
++        this.placeObj(c, ps, x, 0);
++        // ridån står tvärs över filen (vänd mot den som kommer)
++        this.group.add(c);
++        const fm = new THREE.Mesh(foamGeo, foam);
++        fm.scale.set(w * 0.75, 1, 3.2);
++        this.placeObj(fm, ps, x, 0.1);
++        this.group.add(fm);
++        this.falls.push({ s: ps, x, w, per, ph: (ph + k * 0.5) % 1, mat, foam, on: false });
++      });
 +    }
 +  }
 +
-+  update(dt: number, camPos: THREE.Vector3): void {
-+    this.t += dt;
++  /** Vattenfallets styrka 0–1 (0,6 s varning med droppar, sedan fullt flöde). */
++  private fallState(f: Fall): { k: number; warn: boolean } {
++    const u = (((this.t / f.per + f.ph) % 1) + 1) % 1;
++    if (u < 0.42) return { k: 0, warn: false };
++    const T = f.per;
++    const w1 = 0.42 + 0.7 / T;
++    if (u < w1) return { k: 0, warn: true };
++    const ramp = Math.min(1, (u - w1) / (0.25 / T));
++    const out = u > 0.92 ? Math.max(0, 1 - (u - 0.92) / 0.08) : 1;
++    return { k: ramp * out, warn: false };
+   }
+ 
+   /** Pressar: några portaler över banan, varje med två kolvar i olika filer och motsatt takt – en fil är alltid fri. */
+@@ -178,6 +569,7 @@ export class Hazards {
+         }
+       }
+     }
++    this.updateZones(ships, player, racing);
+     // blixtnedslag i regn (inte snö)
+     const stormOk = racing && rain.theme !== 'ice' && rain.rain > 0.5 && rain.visible > 0.2;
+     if (stormOk) {
+@@ -238,6 +630,101 @@ export class Hazards {
+     }
+   }
+ 
++  private updateZones(ships: Ship[], player: Ship, racing: boolean): void {
++    const L = this.track.length;
 +    const t = this.t;
-+    this.moon.position.copy(camPos).addScaledVector(this.moonDir, 2900);
-+    this.moon.lookAt(camPos);
-+    for (const L of this.lights) {
-+      const a = L.ph + t * L.sp;
-+      L.mesh.rotation.set(Math.sin(a) * L.tilt, 0, Math.cos(a * 0.8) * L.tilt, 'YXZ');
++    for (const sh of ships) {
++      sh.slick = 0;
++      sh.wind = 0;
 +    }
-+    for (const s of this.ships) {
-+      s.a += s.sp * dt;
-+      const x = this.center.x + Math.cos(s.a) * s.r;
-+      const z = this.center.z + Math.sin(s.a) * s.r;
-+      s.g.position.set(x, s.y + Math.sin(t * 0.3 + s.a) * 6, z);
-+      // nosen i färdriktningen
-+      s.g.rotation.y = Math.atan2(-Math.sin(s.a) * Math.sign(s.sp), Math.cos(s.a) * Math.sign(s.sp));
-+      (s.g.userData.top as THREE.Object3D).visible = (t + s.a) % 1.4 < 0.15;
++    // störningsfält
++    for (const g of this.glitches) {
++      const st = this.glitchState(g);
++      g.side = st.side;
++      g.k = st.k;
++      const w = g.hw * 1.16;
++      const x = st.side * (g.hw - w / 2 + 0.4);
++      g.box.scale.set(w, 5, g.len);
++      this.placeObj(g.box, g.s, x, 2.5);
++      g.mat.uniforms.t.value = t;
++      g.mat.uniforms.k.value = st.k;
++      g.mat.uniforms.warn.value = st.warn;
++      if (!racing || st.k < 0.75) continue;
++      for (const sh of ships) {
++        if (sh.fork || sh.koT > 0) continue;
++        const inside = Math.abs(wrapD(sh.s - g.s, L)) < g.len / 2 && Math.abs(sh.x - x) < w / 2 + 0.6;
++        if (inside) {
++          sh.slowT = Math.max(sh.slowT, 0.7);
++          if (this.inGlitch.get(sh) !== g) {
++            this.inGlitch.set(sh, g);
++            sh.energy = Math.max(0, sh.energy - 0.2);
++            this.onHit(sh, 'glitch');
++          }
++        }
++      }
++    }
++    // ett nytt fält räknas först när man lämnat det förra
++    for (const [sh, g] of this.inGlitch) if (Math.abs(wrapD(sh.s - g.s, L)) > g.len) this.inGlitch.delete(sh);
++    // isfläckar
++    if (this.ice.length) {
++      for (const sh of ships) {
++        if (sh.fork || sh.inGap || sh.freeAir || sh.flight) continue;
++        let on = false;
++        for (const p of this.ice) {
++          const ds = wrapD(sh.s - p.s, L) / (p.len / 2), dx = (sh.x - p.x) / (p.w / 2);
++          if (ds * ds + dx * dx < 0.8) on = true;
++        }
++        if (on) {
++          sh.slick = 1;
++          if (!this.onIce.has(sh)) {
++            this.onIce.add(sh);
++            if (sh === player) this.onHit(sh, 'ice');
++          }
++        } else this.onIce.delete(sh);
++      }
++    }
++    // sidvind
++    for (const z of this.winds) {
++      const st = this.windState(z);
++      z.mat.uniforms.t.value = t;
++      z.mat.uniforms.k.value = Math.max(st.warn * 0.55, Math.min(1, st.force / 8));
++      z.mat.uniforms.dir.value = st.dir;
++      const gust = st.force > 2;
++      for (const sh of ships) {
++        if (sh.fork || sh.koT > 0) continue;
++        const ds = sh.s - z.s0;
++        if (ds > 0 && sh.s < z.s1) {
++          // byn ramper in och ut vid zonens ändar
++          const edge = Math.min(1, ds / 40, (z.s1 - sh.s) / 40);
++          sh.wind = st.dir * st.force * edge * (racing ? 1 : 0.4);
++          if (gust && !z.gustOn && sh === player && racing) this.onHit(sh, 'wind');
++        }
++      }
++      z.gustOn = gust;
++    }
++    // vattenfall
++    for (const f of this.falls) {
++      const st = this.fallState(f);
++      f.mat.uniforms.t.value = t;
++      f.mat.uniforms.k.value = st.warn ? 0.06 : st.k;
++      f.foam.uniforms.t.value = t;
++      f.foam.uniforms.k.value = st.k;
++      const on = st.k > 0.6;
++      f.on = on;
++      if (!on || !racing) continue;
++      for (const sh of ships) {
++        if (sh.fork || sh.koT > 0 || (this.cool.get(sh) ?? 0) > 0) continue;
++        if (Math.abs(wrapD(sh.s - f.s, L)) < 2.2 && Math.abs(sh.x - f.x) < f.w / 2 + 0.9) {
++          this.cool.set(sh, 1.2);
++          sh.speed *= 0.72;
++          sh.slowT = Math.max(sh.slowT, 0.8);
++          sh.kick += (Math.sign(sh.x - f.x) || 1) * 4;
++          this.onHit(sh, 'falls');
++        }
++      }
 +    }
 +  }
 +
-+  dispose(): void {
+   /** Taggig blixt från skyn ner till vägen (byggd av tunna lådor). */
+   private makeBolt(): THREE.Group {
+     const g = new THREE.Group();
+@@ -265,21 +752,30 @@ export class Hazards {
+   }
+ 
+   get hasPresses(): boolean {
+-    return this.presses.length > 0;
++    return this.presses.length + this.glitches.length + this.ice.length + this.falls.length > 0;
+   }
+ 
+   /** Närmaste press framför (för datorns väjning): sidoläge och bredd, eller null. */
+   pressAhead(sh: Ship, dist: number): { s: number; x: number; w: number }[] {
+     const L = this.track.length;
+     const out: { s: number; x: number; w: number }[] = [];
+-    for (const p of this.presses) {
+-      const d = wrapD(p.s - sh.s, L);
+-      if (d > -3 && d < dist && !sh.fork) out.push({ s: p.s, x: p.x, w: p.w });
++    const ahead = (s: number) => {
++      const d = wrapD(s - sh.s, L);
++      return d > -3 && d < dist && !sh.fork;
++    };
++    for (const p of this.presses) if (ahead(p.s)) out.push({ s: p.s, x: p.x, w: p.w });
++    for (const f of this.falls) if (ahead(f.s)) out.push({ s: f.s, x: f.x, w: f.w });
++    for (const p of this.ice) if (ahead(p.s)) out.push({ s: p.s, x: p.x, w: p.w * 0.8 });
++    for (const g of this.glitches) {
++      if (!ahead(g.s) || g.k < 0.3) continue;
++      const w = g.hw * 1.16;
++      out.push({ s: g.s, x: g.side * (g.hw - w / 2 + 0.4), w });
+     }
+     return out;
+   }
+ 
+   dispose(): void {
 +    for (const m of this.mats) m.dispose();
-+    for (const g of this.geos) g.dispose();
-+  }
-+}
+     this.group.traverse((o) => {
+       const m = o as THREE.Mesh;
+       if (m.isMesh && m.geometry !== this.ringGeo && m.geometry !== this.boltGeo && m.geometry !== this.discGeo && m.geometry !== this.colGeo) m.geometry.dispose();
+diff --git a/src/game/ship.ts b/src/game/ship.ts
+index 52d6279..e083b3e 100644
+--- a/src/game/ship.ts
++++ b/src/game/ship.ts
+@@ -195,6 +195,9 @@ export class Ship {
+   braking = false;
+   /** Kvarvarande tid med nedsatt fart efter väggkrock. */
+   slowT = 0;
++  /** Banfaror sätter dessa varje bildruta: 1 = blank is (Cryos isfläckar), sidvind i m/s (Neon Citys broar). */
++  slick = 0;
++  wind = 0;
+   /** Sidohastighetens ändringstakt (för tröghet i styrningen). */
+   vxv = 0;
+   private hitCd = 0;
+@@ -413,6 +416,8 @@ void main() {
+     this.shieldT = 0;
+     this.spinT = 0;
+     this.slowT = 0;
++    this.slick = 0;
++    this.wind = 0;
+     this.vxv = 0;
+     this.airH = 0;
+     this.airSlope = 0;
+@@ -623,15 +628,17 @@ void main() {
+     // is: sämre grepp, mer glid och tröghet (bromsen hjälper fortfarande, men mindre)
+     const ice = track.def?.theme === 'ice' && !this.inGap && !this.freeAir && !this.flight;
+     const grip = braking ? (ice ? 1.3 : 1.6) : 1; // broms ger mycket bättre grepp i kurvor
+-    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1) * this.spHand;
+-    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK * (ice ? 0.8 : 1));
++    // isfläck: nästan inget grepp – styrningen tar dåligt och skeppet glider vidare
++    const sl = this.inGap || this.freeAir ? 0 : this.slick;
++    const latMax = (17 + this.speed * 0.045) * grip * this.handlingK * (ice ? 0.92 : 1) * this.spHand * (1 - 0.55 * sl);
++    const tvx = this.steerSm * latMax - (k * this.speed * this.speed * CENT_K) / (grip * this.gripK * (ice ? 0.8 : 1) * (1 - 0.35 * sl));
+     // andra ordningens svar (fjäder + dämpning): mjukt, med lätt tröghet och överslag, som en bubbla i ett vattenpass
+-    const W = ice ? 4.6 : 6.5, Z = ice ? 0.5 : 0.78;
++    const W = (ice ? 4.6 : 6.5) * (1 - 0.55 * sl), Z = (ice ? 0.5 : 0.78) * (1 - 0.3 * sl);
+     this.vxv += (W * W * (tvx - this.vx) - 2 * Z * W * this.vxv) * dt;
+     this.vx += this.vxv * dt;
+     // bromsladdning: att bromsa i en kurva fyller boostmätaren
+     if (braking && Math.abs(k) > 0.004 && this.speed > BASE_SPEED * 0.5) this.energy = Math.min(1, this.energy + dt * 0.32);
+-    this.x += (this.vx + this.kick) * dt;
++    this.x += (this.vx + this.kick + this.wind) * dt;
+     this.kick *= Math.exp(-dt * KICK_DECAY);
+     this.hitCd = Math.max(0, this.hitCd - dt);
+     this.hitFlash = Math.max(0, this.hitFlash - dt * 2.5);
+diff --git a/src/main.ts b/src/main.ts
+index 4633d02..06784bc 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -499,9 +499,19 @@ game.events = {
+     ui.banner(t(('sp_' + id) as 'sp_jammer').toUpperCase() + '!', 'gold');
+   },
+   hazard: (kind) => {
+-    audio.hitSfx(kind === 'press' ? 'mine' : 'pulse');
+-    buzz([60, 30, 90]);
+-    ui.banner(t(kind === 'press' ? 'hitPress' : 'hitStrike'), 'hot');
++    if (kind === 'ice') {
++      buzz(15);
++      ui.banner(t('hitIce'), 'gold');
++      return;
++    }
++    if (kind === 'wind') {
++      buzz([20, 40, 20]);
++      ui.banner(t('hitWind'), 'gold');
++      return;
++    }
++    audio.hitSfx(kind === 'press' || kind === 'falls' ? 'mine' : 'pulse');
++    buzz(kind === 'glitch' ? [15, 20, 15, 20, 15] : [60, 30, 90]);
++    ui.banner(t(kind === 'press' ? 'hitPress' : kind === 'glitch' ? 'hitGlitch' : kind === 'falls' ? 'hitFalls' : 'hitStrike'), 'hot');
+   },
+   slam: (k) => {
+     audio.impactSfx(0.4 + 0.6 * k);
+diff --git a/src/strings.ts b/src/strings.ts
+index f037762..5417bec 100644
+--- a/src/strings.ts
++++ b/src/strings.ts
+@@ -279,6 +279,10 @@ const sv = {
+   hitMissile: 'MISSILTRÄFF!',
+   hitPress: 'MOSAD AV PRESSEN!',
+   hitStrike: 'BLIXTNEDSLAG!',
++  hitGlitch: 'STÖRNINGSFÄLT!',
++  hitFalls: 'VATTENFALL!',
++  hitIce: 'IS – SKEPPET GLIDER!',
++  hitWind: 'SIDVIND!',
+   hitMine: 'PÅ EN MINA!',
+   hitPulse: 'PULSTRÄFF!',
+   scoreMissile: 'MISSIL TRÄFFAD!',
+@@ -559,6 +563,10 @@ const en: Dictionary = {
+   hitMissile: 'MISSILE HIT!',
+   hitPress: 'CRUSHED BY THE PRESS!',
+   hitStrike: 'LIGHTNING STRIKE!',
++  hitGlitch: 'INTERFERENCE FIELD!',
++  hitFalls: 'WATERFALL!',
++  hitIce: 'ICE – YOU’RE SLIDING!',
++  hitWind: 'CROSSWIND!',
+   hitMine: 'MINE BLAST!',
+   hitPulse: 'PULSE HIT!',
+   scoreMissile: 'MISSILE HIT!',
