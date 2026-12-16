@@ -1,547 +1,88 @@
-diff --git a/src/game/ai.ts b/src/game/ai.ts
-index f6d9022..24e5cb9 100644
---- a/src/game/ai.ts
-+++ b/src/game/ai.ts
-@@ -174,6 +174,7 @@ export class AiDriver {
-     // förgrening: välj väg (slumpas en gång per avfart) och håll rätt fil
-     let fk = null as (typeof track.forks)[number] | null;
-     for (const f of track.forks) {
-+      if (f.secret) continue; // den hemliga gränden tar datorn aldrig
-       let d = f.sa - w;
-       if (d < -L / 2) d += L;
-       if (d > -8 && d < 320) fk = f;
-diff --git a/src/game/game.ts b/src/game/game.ts
-index 812ff1f..ef436a9 100644
---- a/src/game/game.ts
-+++ b/src/game/game.ts
-@@ -1,6 +1,6 @@
+diff --git a/src/game/preview.ts b/src/game/preview.ts
+index 0ae53ea..3db50f4 100644
+--- a/src/game/preview.ts
++++ b/src/game/preview.ts
+@@ -1,8 +1,7 @@
  import * as THREE from 'three';
- import { LAPS } from '../config';
--import { Track, isNight, type Fork, type TrackDef } from './track';
-+import { Track, isNight, SECRET_IN0, SECRET_IN1, type Fork, type TrackDef } from './track';
- import { TRACKS } from './tracks';
- import { World, THEMES } from './world';
- import { Ship, BASE_SPEED } from './ship';
-@@ -19,6 +19,7 @@ import { Cryo, addFrost } from './cryo';
- import { Mecha, addMechDetail } from './mecha';
- import { ChromeSpire } from './spire';
- import { NeonCity, addNeonRoad } from './neoncity';
-+import { secretWalls, secretAlleyDeco } from './secret';
- import { EmberCanyon, addEmberRoad, addEmberRock } from './ember';
- import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
- import { ChaseCam } from './camera';
-@@ -194,6 +195,7 @@ export class Game {
-   private quality: Quality = 'auto';
+ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+ import type { Track } from './track';
+-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+-import { jsonToGlb } from './shipmodels';
++import { jsonToGlb, gltfLoader, dequantize } from './shipmodels';
  
-   constructor(canvas: HTMLCanvasElement, def: TrackDef = TRACKS[0]) {
-+    this.ship.secretOk = true;
-     const dpr = window.devicePixelRatio || 1;
-     this.renderer = new THREE.WebGLRenderer({
-       canvas,
-@@ -323,6 +325,12 @@ export class Game {
-     this.sunLight.castShadow = this.pvOn;
-     const th = this.track.def.theme;
-     this.world.setPillarKit(this.pvPillars);
-+    // hemliga vägens hologramvägg (i samma färg som räcket på den sidan)
-+    if (!this.world.group.userData.secret && this.track.forks.some((f) => f.secret)) {
-+      this.world.group.userData.secret = true;
-+      const fk = this.track.forks.find((f) => f.secret)!;
-+      this.world.group.add(secretWalls(this.track, fk.side < 0 ? 0xff2bd6 : 0x19e6ff), secretAlleyDeco(this.track));
-+    }
-     if (PREVIEW) {
-       const RC: Record<string, [number, number, number]> = {
-         day: [0x19e6ff, 0xff2bd6, 0x2c2f38], dusk: [0xff3a6a, 0xffb020, 0x2a2328], water: [0x2affd0, 0xff2bd6, 0x10262c],
-@@ -1019,15 +1027,19 @@ export class Game {
-       const L = this.track.length;
-       const base = Math.floor(prev / L) * L;
-       for (const f of this.track.forks) {
--        if (sh === this.ship && prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side <= 0) this.events.route?.(false, f);
-+        // hemlig väg: bara spelaren, genom hologramväggen
-+        const enter = f.secret
-+          ? sh === this.ship && sh.s - base >= f.sa + SECRET_IN0 && sh.s - base <= f.sa + SECRET_IN1 && sh.x * f.side > this.track.halfAt(sh.s) - 1.1
-+          : prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side > 0;
-+        if (!f.secret && sh === this.ship && prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side <= 0) this.events.route?.(false, f);
-         // delning: den som passerar avfarten i sidovägens fil hamnar på sidovägen
--        if (prev < base + f.sa && sh.s >= base + f.sa && sh.x * f.side > 0) {
-+        if (enter) {
-           sh.fork = f;
-           if (sh === this.ship) this.events.route?.(true, f);
-           sh.base = base;
-           const hw = f.track.halfAt(0) - 1.5;
-           const ox = sh.x;
--          const q = f.track.project(sh.group.position, Math.max(0.05, sh.s - base - f.sa), 24);
-+          const q = f.track.project(sh.group.position, Math.max(0.05, sh.s - base - f.sa), f.secret ? 40 : 24);
-           sh.s = Math.max(0.05, q.s);
-           sh.x = Math.max(-hw, Math.min(hw, q.x));
-           if (sh === this.ship) this.cam.shiftLat(sh.x - ox);
-diff --git a/src/game/secret.ts b/src/game/secret.ts
-new file mode 100644
-index 0000000..1a253d7
---- /dev/null
-+++ b/src/game/secret.ts
-@@ -0,0 +1,174 @@
-+import * as THREE from 'three';
-+import { emberTime } from './preview';
-+import { SECRET_IN0, SECRET_IN1, type Track } from './track';
-+
-+/**
-+ * Hemliga vägens hologramvägg: ser ut som räcket och väggljuset, men glitchar till med jämna mellanrum
-+ * och visar då gränden bakom. Man kan köra rakt igenom den.
-+ */
-+export function secretWalls(track: Track, color: number): THREE.Group {
-+  const g = new THREE.Group();
-+  for (const fk of track.forks) {
-+    if (!fk.secret) continue;
-+    const s0 = fk.sa + SECRET_IN0, s1 = fk.sa + SECRET_IN1;
-+    const N = Math.ceil((s1 - s0) / 2);
-+    const H = 2.6;
-+    const pos: number[] = [];
-+    const uv: number[] = [];
-+    const idx: number[] = [];
-+    const p = new THREE.Vector3();
-+    for (let i = 0; i <= N; i++) {
-+      const s = s0 + ((s1 - s0) * i) / N;
-+      const k = Math.floor(s / track.ds) % track.n;
-+      const hw = track.half[k];
-+      for (const h of [0, H]) {
-+        p.set(track.pos[k * 3], track.pos[k * 3 + 1], track.pos[k * 3 + 2]);
-+        p.x += track.right[k * 3] * fk.side * hw + track.up[k * 3] * h;
-+        p.y += track.right[k * 3 + 1] * fk.side * hw + track.up[k * 3 + 1] * h;
-+        p.z += track.right[k * 3 + 2] * fk.side * hw + track.up[k * 3 + 2] * h;
-+        pos.push(p.x, p.y, p.z);
-+        uv.push(s - s0, h / H);
-+      }
-+      if (i < N) {
-+        const a = i * 2;
-+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-+      }
-+    }
-+    const geo = new THREE.BufferGeometry();
-+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-+    geo.setIndex(idx);
-+    const mat = new THREE.ShaderMaterial({
-+      uniforms: { t: emberTime, col: { value: new THREE.Color(color) }, len: { value: s1 - s0 } },
-+      vertexShader: /* glsl */ `
-+        varying vec2 vUv;
-+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-+      fragmentShader: /* glsl */ `
-+        uniform float t; uniform vec3 col; uniform float len;
-+        varying vec2 vUv;
-+        float h1(float x) { return fract(sin(x * 91.7) * 43758.5453); }
-+        void main() {
-+          float x = vUv.x, y = vUv.y;
-+          // som räcket: mörk barriär nertill och ett lysande band upptill
-+          float barrier = step(y, 0.4);
-+          float band = smoothstep(0.55, 0.62, y) * (1.0 - smoothstep(0.9, 1.0, y));
-+          float lines = 0.75 + 0.25 * step(0.5, fract(x / 3.0));
-+          vec3 c = mix(col * band * 1.6 * lines, vec3(0.5, 0.36, 0.58), barrier);
-+          float a = barrier * 0.95 + band * 0.75;
-+          // glitch: ungefär var fjärde sekund flimrar väggen bort en kort stund
-+          float cyc = t / 3.7;
-+          float u = fract(cyc);
-+          float g = step(u, 0.11) * (0.6 + 0.4 * step(0.5, h1(floor(t * 22.0))));
-+          g = max(g, step(0.985, h1(floor(t * 9.0) + 3.0)) * 0.7); // enstaka korta ryck
-+          float row = floor(y * 9.0 + floor(t * 30.0));
-+          float tear = step(0.55, h1(row + floor(t * 17.0)));
-+          vec3 gc = mix(vec3(0.1, 1.0, 1.0), vec3(1.0, 0.2, 0.9), step(0.5, h1(row * 3.1)));
-+          c = mix(c, gc * (0.6 + 0.6 * tear), g * 0.8);
-+          a *= 1.0 - g * (0.55 + 0.45 * (1.0 - tear));
-+          // fina skanlinjer hela tiden – ett litet tecken för den som tittar noga
-+          a *= 0.9 + 0.1 * step(0.5, fract(y * 40.0 + t * 2.0));
-+          // tona in i ändarna så att den smälter in i det riktiga räcket
-+          a *= smoothstep(0.0, 1.5, x) * smoothstep(0.0, 1.5, len - x);
-+          gl_FragColor = vec4(c, a);
-+        }`,
-+      transparent: true,
-+      depthWrite: false,
-+      side: THREE.DoubleSide,
-+    });
-+    const m = new THREE.Mesh(geo, mat);
-+    m.frustumCulled = false;
-+    g.add(m);
-+  }
-+  return g;
-+}
-+
-+/** Stämning i gränden: lyktslingor tvärs över, mörka balkar och en egen neonskylt (裏道 = bakgata). */
-+export function secretAlleyDeco(track: Track): THREE.Group {
-+  const g = new THREE.Group();
-+  for (const fk of track.forks) {
-+    if (!fk.secret) continue;
-+    const t = fk.track;
-+    const L = t.length;
-+    const f = { pos: new THREE.Vector3(), tan: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3() };
-+    const s0 = SECRET_IN1 + 10, s1 = L - 70;
-+    // lyktor: slingor var 16:e meter, 6 lyktor per slinga som hänger i en lätt båge
-+    const lanterns: THREE.Matrix4[] = [];
-+    const cols: THREE.Color[] = [];
-+    const palette = [0xff3a3a, 0xffa030, 0xff3a3a, 0xff2bd6];
-+    const cable: number[] = [];
-+    for (let s = s0, k = 0; s < s1; s += 16, k++) {
-+      t.frameAt(s, f);
-+      const hw = t.halfAt(s) + 0.6;
-+      const H = 6.2;
-+      let prev: THREE.Vector3 | null = null;
-+      for (let j = 0; j <= 8; j++) {
-+        const u = j / 8;
-+        const x = -hw + 2 * hw * u;
-+        const sag = 1.6 * Math.sin(Math.PI * u);
-+        const p = f.pos.clone().addScaledVector(f.right, x).addScaledVector(f.up, H - sag);
-+        if (prev) cable.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
-+        prev = p;
-+        if (j > 0 && j < 8 && j % 1 === 0 && (j + k) % 2 === 0) {
-+          const lp = p.clone().addScaledVector(f.up, -0.7);
-+          lanterns.push(new THREE.Matrix4().compose(lp, new THREE.Quaternion(), new THREE.Vector3(0.26, 0.36, 0.26)));
-+          cols.push(new THREE.Color(palette[(j + k) % palette.length]).multiplyScalar(1.4));
-+        }
-+      }
-+    }
-+    const lg = new THREE.SphereGeometry(1, 10, 8);
-+    const lm = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-+    const im = new THREE.InstancedMesh(lg, lm, lanterns.length);
-+    lanterns.forEach((m, i) => { im.setMatrixAt(i, m); im.setColorAt(i, cols[i]); });
-+    im.frustumCulled = false;
-+    g.add(im);
-+    const cg = new THREE.BufferGeometry();
-+    cg.setAttribute('position', new THREE.Float32BufferAttribute(cable, 3));
-+    const cl = new THREE.LineSegments(cg, new THREE.LineBasicMaterial({ color: 0x2a2030 }));
-+    cl.frustumCulled = false;
-+    g.add(cl);
-+    // mörka stålbalkar högt upp
-+    const beams: THREE.Matrix4[] = [];
-+    const bq = new THREE.Quaternion();
-+    const m4 = new THREE.Matrix4();
-+    for (let s = s0 + 8; s < s1; s += 40) {
-+      t.frameAt(s, f);
-+      const hw = t.halfAt(s) + 1.2;
-+      m4.makeBasis(f.right, f.up, f.tan.clone().negate());
-+      bq.setFromRotationMatrix(m4);
-+      beams.push(new THREE.Matrix4().compose(f.pos.clone().addScaledVector(f.up, 10.5), bq, new THREE.Vector3(hw * 2, 0.7, 0.9)));
-+      for (const sd of [-1, 1]) beams.push(new THREE.Matrix4().compose(f.pos.clone().addScaledVector(f.right, sd * hw).addScaledVector(f.up, 5.4), bq, new THREE.Vector3(0.7, 10.8, 0.9)));
-+    }
-+    const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x1a1620, roughness: 0.6, metalness: 0.5 }), beams.length);
-+    beams.forEach((m, i) => bm.setMatrixAt(i, m));
-+    bm.frustumCulled = false;
-+    g.add(bm);
-+    // neonskylt mitt i gränden
-+    const c = document.createElement('canvas');
-+    c.width = 512;
-+    c.height = 192;
-+    const x = c.getContext('2d')!;
-+    x.fillStyle = 'rgba(10,4,14,0.85)';
-+    x.fillRect(0, 0, 512, 192);
-+    x.strokeStyle = '#ff2bd6';
-+    x.lineWidth = 8;
-+    x.shadowColor = '#ff2bd6';
-+    x.shadowBlur = 24;
-+    x.strokeRect(10, 10, 492, 172);
-+    x.font = 'bold 120px sans-serif';
-+    x.textAlign = 'center';
-+    x.textBaseline = 'middle';
-+    x.fillStyle = '#ffe0f6';
-+    x.shadowColor = '#ff2bd6';
-+    x.shadowBlur = 30;
-+    x.fillText('裏道', 256, 100);
-+    const tex = new THREE.CanvasTexture(c);
-+    tex.colorSpace = THREE.SRGBColorSpace;
-+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false }));
-+    t.frameAt(s0 + 30, f);
-+    m4.makeBasis(f.right, f.up, f.tan.clone().negate());
-+    sign.quaternion.setFromRotationMatrix(m4);
-+    sign.position.copy(f.pos).addScaledVector(f.up, 12.6);
-+    g.add(sign);
-+  }
-+  return g;
-+}
-diff --git a/src/game/ship.ts b/src/game/ship.ts
-index 144759e..82083b7 100644
---- a/src/game/ship.ts
-+++ b/src/game/ship.ts
-@@ -181,6 +181,8 @@ export class Ship {
-   s = 0;
-   /** Sidoväg: om skeppet kör på en förgrening är `s`/`x` lokala för den vägen. */
-   fork: Fork | null = null;
-+  /** Får köra genom hemliga vägens hologramvägg (bara spelaren). */
-+  secretOk = false;
-   /** Varvbas (varv × banlängd) medan skeppet är på en sidoväg. */
-   base = 0;
-   x = 0;
-@@ -679,10 +681,13 @@ void main() {
-     const LIMIT = track.halfAt(this.s) - 1.7;
-     if ((this.inGap || this.freeAir) && Math.abs(this.x) > LIMIT) this.x = Math.sign(this.x) * LIMIT;
-     this.scrape = 0;
--    if (!this.inGap && !this.freeAir && Math.abs(this.x) > LIMIT) {
-+    // hemliga vägen: räcket är ett hologram – spelaren glider rakt igenom (spelet byter till gränden)
-+    const open = this.secretOk && !this.fork ? track.wallOpen(this.s) : 0;
-+    const WL = open && Math.sign(this.x) === open ? LIMIT + 4 : LIMIT;
-+    if (!this.inGap && !this.freeAir && Math.abs(this.x) > WL) {
-       const side = Math.sign(this.x);
-       this.scrape = side;
--      this.x = side * LIMIT;
-+      this.x = side * WL;
-       const kickOut = this.kick * side;
-       if (this.invuln <= 0 && this.shieldT <= 0 && !this.spNoKO && kickOut > 4 + this.stats.shield * 0.95) {
-         this.kick = 0;
-diff --git a/src/game/track.ts b/src/game/track.ts
-index 081b821..9f0b6d7 100644
---- a/src/game/track.ts
-+++ b/src/game/track.ts
-@@ -1,6 +1,9 @@
- import * as THREE from 'three';
- 
- export const TRACK_WIDTH = 26;
-+/** Hemlig väg: hologramväggen sitter mellan dessa avstånd (m) efter avfartens början. */
-+export const SECRET_IN0 = 6;
-+export const SECRET_IN1 = 110;
- const SAMPLES = 2000;
- import type { StringKey } from '../strings';
- 
-@@ -70,6 +73,8 @@ export interface ForkDef {
-   sideHigh?: boolean;
-   /** Boostplattor på sidovägen (andel av längden); standard: nära starten och vid 74 %. */
-   pads?: number[];
-+  /** Hemlig väg: ingen avfart i vägen – man kör in genom en hologramvägg vid början. Inga skyltar, datorn tar den aldrig. */
-+  secret?: boolean;
- }
- 
- export interface Fork {
-@@ -83,6 +88,7 @@ export interface Fork {
-   sideKey: StringKey;
-   sideHigh: boolean;
-   pads?: number[];
-+  secret?: boolean;
- }
- 
- export interface Roll {
-@@ -155,6 +161,8 @@ export class Track {
-   tunnel: [number, number] | null = null;
-   readonly gaps: Gap[] = [];
-   readonly holes: Hole[] = [];
-+  /** Sträckor där vägräcket saknas på en sida (hemliga vägens hologramvägg). */
-+  readonly wallGaps: Array<{ s0: number; s1: number; side: -1 | 1 }> = [];
-   readonly skips: Skip[] = [];
-   readonly rolls: Roll[] = [];
-   readonly barriers: Barrier[] = [];
-@@ -344,16 +352,28 @@ export class Track {
-         scale: def.scale,
-         control: fk.control,
-         open: true,
--        taper: [fk.taper ?? 70, fk.taper ?? 70],
-+        taper: fk.secret ? [0, fk.taper ?? 40] : [fk.taper ?? 70, fk.taper ?? 70],
-         jumps: fk.jumps,
-         narrows: fk.narrows,
-       });
--      this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side, fork: true }, { s0: sb - hole, s1: sb, side: fk.side, fork: true });
--      this.forks.push({ sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
-+      if (fk.secret) {
-+        this.holes.push({ s0: sb - hole, s1: sb, side: fk.side, fork: true });
-+        this.wallGaps.push({ s0: sa + SECRET_IN0, s1: sa + SECRET_IN1, side: fk.side });
-+        branch.wallGaps.push({ s0: 0, s1: SECRET_IN1 + 6, side: (-fk.side) as -1 | 1 });
-+      } else this.holes.push({ s0: sa + 6, s1: sa + hole, side: fk.side, fork: true }, { s0: sb - hole, s1: sb, side: fk.side, fork: true });
-+      this.forks.push({ secret: fk.secret, sa, sb, side: fk.side, x0: fk.x0 ?? TRACK_WIDTH / 4, hole, track: branch, mainKey: fk.mainKey ?? 'routeValley', sideKey: fk.sideKey ?? 'routeBridge', sideHigh: fk.sideHigh ?? true, pads: fk.pads });
+ /** Ny grafik (Blender-skepp, nya miljöer). Påslagen i spelet sedan dec 2026; den gamla finns kvar på grenen `klassisk`. */
+ export const PREVIEW = true;
+@@ -32,10 +31,11 @@ async function loadKit(file: string, prep: (m: THREE.Mesh) => void): Promise<Map
+     w.createImageBitmap = undefined;
+     let gltf: { scene: THREE.Object3D };
+     try {
+-      gltf = await new Promise((ok, no) => new GLTFLoader().parse(jsonToGlb(text), base, ok as never, no));
++      gltf = await new Promise((ok, no) => gltfLoader().parse(jsonToGlb(text), base, ok as never, no));
+     } finally {
+       w.createImageBitmap = cib;
      }
-     if (!open) this.genBarriers();
-   }
++    dequantize(gltf.scene);
+     gltf.scene.updateMatrixWorld(true);
+     const res = new Map<string, THREE.Mesh[]>();
+     for (const obj of gltf.scene.children) {
+diff --git a/src/game/shipmodels.ts b/src/game/shipmodels.ts
+index e494aee..b350ae1 100644
+--- a/src/game/shipmodels.ts
++++ b/src/game/shipmodels.ts
+@@ -1,6 +1,7 @@
+ import * as THREE from 'three';
+ import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
++import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
  
-+  /** Sida där räcket är öppet vid s (0 = inget). */
-+  wallOpen(s: number): -1 | 0 | 1 {
-+    if (!this.wallGaps.length) return 0;
-+    s = ((s % this.length) + this.length) % this.length;
-+    for (const w of this.wallGaps) if (s >= w.s0 && s <= w.s1) return w.side;
-+    return 0;
-+  }
-+
-   /** Ren raksträcka utan hopp, hål, avfarter, loopar eller skarpa kurvor (för spärrar och faror). */
-   clearAt(s: number): boolean {
-     const L = this.length;
-diff --git a/src/game/tracks.ts b/src/game/tracks.ts
-index b1126dd..da87673 100644
---- a/src/game/tracks.ts
-+++ b/src/game/tracks.ts
-@@ -1,4 +1,4 @@
--import type { TrackDef, ForkDef } from './track';
-+import { SECRET_IN1, type TrackDef, type ForkDef } from './track';
- import type { StringKey } from '../strings';
+ export type ShipId = 'vektor' | 'kestrel' | 'bastion' | 'shard' | 'corvid' | 'mammoth' | 'helix' | 'ember';
  
- type P = [number, number, number];
-@@ -473,6 +473,39 @@ function sideRouteFor(r: ReturnType<ReturnType<typeof turtle>['end']>, scale: nu
-   return { a, b, side: 1, control: br.control, jumps: [[ja, ja + 2]], narrows: [[ja + 3, Math.min(br.n, ja + 7), 0.62]], hole, x0: 6.5, taper: 70, mainKey, sideKey, sideHigh };
- }
- 
-+/** Kaiten Tokyos hemliga gränd ligger på den här sidan av startrakan. */
-+const KAITEN_SECRET_SIDE: 1 | -1 = -1;
-+
-+/**
-+ * Hemlig gränd längs en rak sträcka: börjar tätt intill huvudvägen (man kör in genom en hologramvägg),
-+ * svänger ut bakom husen och ansluter som en vanlig påfart i slutet. Ungefär lika lång som huvudvägen.
-+ */
-+function secretAlley(r: ReturnType<ReturnType<typeof turtle>['end']>, scale: number, a: number, b: number, side: 1 | -1): ForkDef {
-+  const pa = r.pts[a], pb = r.pts[b];
-+  const dx = pb[0] - pa[0], dz = pb[2] - pa[2];
-+  const D = Math.hypot(dx, dz);
-+  const rx = -dz / D, rz = dx / D;
-+  const half = 13 * ALLEY_W; // vägens halva bredd är 13 m
-+  const A = (13 + half + 0.6) / scale; // intill huvudvägens kant
-+  const B = 22 / scale; // hur långt ut gränden svänger
-+  const X0 = 6.5 / scale; // påfarten: sidovägens mitt mitt i huvudvägens halva
-+  const sm = (u: number) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
-+  const step = 12;
-+  const n = Math.max(8, Math.round(D / step));
-+  const control: P[] = [];
-+  for (let i = 0; i <= n; i++) {
-+    const t = (D * i) / n;
-+    const m = t * scale; // meter
-+    const out = sm((m - (SECRET_IN1 + 8)) / 55); // ut bakom husen
-+    const back = sm((m - (D * scale - 140)) / 80); // in mot påfarten
-+    const off = (A + B * out) * (1 - back) + X0 * back;
-+    const dip = -5 / scale * Math.sin(Math.PI * Math.max(0, Math.min(1, (m - (SECRET_IN1 + 8)) / (D * scale - SECRET_IN1 - 150)))); // gränden går lite lägre
-+    control.push([pa[0] + (dx * i) / n + rx * off * side, pa[1] + ((pb[1] - pa[1]) * i) / n + dip, pa[2] + (dz * i) / n + rz * off * side]);
-+  }
-+  return { a, b, side, control, narrows: [[0, n - 9, ALLEY_W]], hole: 50, x0: 6.5, taper: 40, mainKey: 'routeShaft', sideKey: 'routeSecret', sideHigh: false, pads: [0.5], secret: true };
+@@ -323,6 +324,31 @@ const glbScenes = new Map<string, THREE.Object3D>();
+ /** FÖRHANDSVERSION: Blender-skepp med bakade texturer (färg+AO, råhet, metall) som visas som de är. */
+ const BAKED: Partial<Record<ShipId, string>> = { vektor: 'lans2', mammoth: 'mammoth', kestrel: 'kestrel', bastion: 'bastion', shard: 'shard', corvid: 'corvid', helix: 'helix', ember: 'ember' };
+ const baked = new Map<string, THREE.Object3D>();
++/** GLTF-läsare som klarar meshoptimizer-komprimerade modeller (gltfpack -cc). */
++export function gltfLoader(): GLTFLoader {
++  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 +}
-+const ALLEY_W = 0.66;
 +
- export type Variant = { d: number[]; r: number; lead: number; e?: number[] };
- 
- /** Djuphavet: vatten, dyk under ytan, spiraler, hopp, två vägval och en genväg. */
-@@ -632,7 +665,11 @@ export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1,
-   const [d1, d2, d3, d4, d5] = v.d as Array<1 | -1>;
-   const [a2, a5] = v.a ?? [70, 90];
-   const [e0, e1, e2] = v.e ?? [0, 0, 0];
--  t.fwd(460)
-+  t.fwd(60)
-+    .mark('s1a')
-+    .fwd(330)
-+    .mark('s1b')
-+    .fwd(70)
-     .jump(85, 'j1')
-     .fwd(110)
-     .turn(d1, 90, 110, 12)
-@@ -707,7 +744,7 @@ export function kaitenControl(v: Variant & { a?: number[] } = { d: [1, 1, 1, 1,
-     camFixed: [[m.w1a, m.w1b], [m.w2a, m.w2b]],
-     camFollow: [[m.c1a, m.c1b]],
-     // vägval: schaktet ned under gatan eller techkvarteret på en hög bro; senare överfarten eller underfarten
--    forks: [sideRouteFor(r, SCALE.kaiten, m.f1a, m.f1b, 0.44, 'routeShaft', 'routeTech', true), sideRouteFor(r, SCALE.kaiten, m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false)],
-+    forks: [sideRouteFor(r, SCALE.kaiten, m.f1a, m.f1b, 0.44, 'routeShaft', 'routeTech', true), sideRouteFor(r, SCALE.kaiten, m.f2a, m.f2b, 0.3, 'routeOver', 'routeUnder', false), secretAlley(r, SCALE.kaiten, m.s1a, m.s1b, KAITEN_SECRET_SIDE)],
-   };
++/** Packade normaler (heltal) → vanliga flyttal, så att geometrin kan flyttas, slås ihop och ändras som förut. */
++export function dequantize(root: THREE.Object3D): void {
++  root.traverse((o) => {
++    const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
++    if (!g) return;
++    for (const k of Object.keys(g.attributes)) {
++      const a = g.attributes[k] as THREE.BufferAttribute;
++      if (a.array instanceof Float32Array && !(a as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) continue;
++      const n = a.itemSize, f = new Float32Array(a.count * n);
++      for (let i = 0; i < a.count; i++) {
++        f[i * n] = a.getX(i);
++        if (n > 1) f[i * n + 1] = a.getY(i);
++        if (n > 2) f[i * n + 2] = a.getZ(i);
++        if (n > 3) f[i * n + 3] = a.getW(i);
++      }
++      g.setAttribute(k, new THREE.BufferAttribute(f, n));
++    }
++  });
++}
++
+ /** glTF-JSON med inbäddad buffert → GLB i minnet (artefaktvärden serverar inte .glb, och data:-hämtningar kan vara spärrade). */
+ export function jsonToGlb(text: string): ArrayBuffer {
+   const j = JSON.parse(text);
+@@ -343,7 +369,7 @@ export function jsonToGlb(text: string): ArrayBuffer {
+   return out.buffer;
  }
- 
-diff --git a/src/game/world.ts b/src/game/world.ts
-index 264308f..b8c31fb 100644
---- a/src/game/world.ts
-+++ b/src/game/world.ts
-@@ -1357,6 +1357,10 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-     const wallUv: number[] = [];
-     const idx: number[] = [];
-     const widx: number[] = [];
-+    const widxL: number[] = [];
-+    const widxR: number[] = [];
-+    /** räcket saknas här (hemliga vägens hologramvägg) */
-+    const wallOff = (i: number, side: -1 | 1) => track.wallGaps.some((w) => w.side === side && i * track.ds + track.ds > w.s0 && i * track.ds < w.s1);
-     const rt = (i: number) => i * 3;
-     const gapQuad = (i: number): boolean => track.gaps.some((g) => i >= Math.ceil(g.s0 / track.ds) && i < Math.floor(g.s1 / track.ds));
-     /** −1: vänster halva saknas, +1: höger halva saknas, 0: hel. */
-@@ -1391,6 +1395,8 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-           if (hs !== 1) idx.push(a + 1, a + 2, a + 4, a + 2, a + 5, a + 4); // höger halva
-           const w = i * 2;
-           widx.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
-+          if (!wallOff(i, -1)) widxL.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
-+          if (!wallOff(i, 1)) widxR.push(w, w + 1, w + 2, w + 1, w + 3, w + 2);
-         }
+ async function loadBaked(base: string): Promise<boolean> {
+-  const loader = new GLTFLoader();
++  const loader = gltfLoader();
+   let any = false;
+   for (const [id, file] of Object.entries(BAKED)) {
+     try {
+@@ -358,6 +384,7 @@ async function loadBaked(base: string): Promise<boolean> {
+       } finally {
+         w.createImageBitmap = cib;
        }
-     }
-@@ -1416,11 +1422,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-     road.frustumCulled = false;
-     g.add(road);
- 
--    const mkWall = (arr: number[], color: number, tex: THREE.CanvasTexture) => {
-+    const mkWall = (arr: number[], color: number, tex: THREE.CanvasTexture, wi: number[]) => {
-       const geo = new THREE.BufferGeometry();
-       geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-       geo.setAttribute('uv', new THREE.Float32BufferAttribute(wallUv, 2));
--      geo.setIndex(widx);
-+      geo.setIndex(wi);
-       const m = new THREE.Mesh(
-         geo,
-         new THREE.MeshBasicMaterial({
-@@ -1438,8 +1444,8 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-     const wtl = wallTexture();
-     const wtr = wallTexture();
-     this.wallTex.push([wtl, wtr]);
--    mkWall(wallL, day ? pal.barL : wt ? 0x2affd0 : ic ? 0x19e6ff : mc ? 0xff6a1a : cy ? 0xff7a1a : 0xff2bd6, wtl);
--    mkWall(wallR, day ? pal.barR : wt ? 0xff2bd6 : ic ? 0xff5ae0 : mc ? 0xdfe9f4 : cy ? 0x2affd0 : 0x19e6ff, wtr);
-+    mkWall(wallL, day ? pal.barL : wt ? 0x2affd0 : ic ? 0x19e6ff : mc ? 0xff6a1a : cy ? 0xff7a1a : 0xff2bd6, wtl, widxL);
-+    mkWall(wallR, day ? pal.barR : wt ? 0xff2bd6 : ic ? 0xff5ae0 : mc ? 0xdfe9f4 : cy ? 0x2affd0 : 0x19e6ff, wtr, widxR);
- 
-     // --- solida skyddsbarriärer (jersey-profil) längs kanterna ---
-     {
-@@ -1463,7 +1469,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-             const hw = track.half[i];
-             const j = track.open ? i + 1 : (i + 1) % n;
-             const hs = holeQuad(i);
--            if (gapQuad(i) || hs === side) continue;
-+            if (gapQuad(i) || hs === side || wallOff(i, side)) continue;
-             const hj = track.half[j];
-             for (const [ii, hh] of [[i, hw], [j, hj]] as const) {
-               const b = ii * 3;
-@@ -1736,7 +1742,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
-     // boostplattor strax före varje hopp (fart för att klara gapet)
-     for (const gp of track.gaps) padList.push([gp.s0 - 95, 0], [gp.s0 - 150, -6], [gp.s0 - 150, 6]);
-     // lågvägen (huvudbanan genom förgreningen) belönas med boostplattor
--    for (const fk of track.forks) padList.push([fk.sa + 200, 0], [fk.sb - 260, 0]);
-+    for (const fk of track.forks) if (!fk.secret) padList.push([fk.sa + 200, 0], [fk.sb - 260, 0]);
-     for (const [s, x] of padList) {
-       this.pads.push({ s, x });
-       track.frameAt(s, f);
-@@ -1750,6 +1756,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
- 
-     // skyltbryggor vid avfarten: vänster = dalen (orange, nedåt), höger = bron (cyan, uppåt)
-     for (const fk of track.forks) {
-+      if (fk.secret) continue; // inga skyltar till den hemliga gränden
-       const chev = (up: boolean, color: string): THREE.CanvasTexture => {
-         const c = document.createElement('canvas');
-         c.width = 256;
-diff --git a/src/main.ts b/src/main.ts
-index 06784bc..3927f70 100644
---- a/src/main.ts
-+++ b/src/main.ts
-@@ -522,6 +522,16 @@ game.events = {
-     ui.banner(t(id === 'seeker' ? 'scoreSeeker' : id === 'missile' ? 'scoreMissile' : id === 'mine' ? 'scoreMine' : 'scorePulse'), 'gold');
-   },
-   route: (onSide, fk) => {
-+    if (fk.secret) {
-+      // första gången: hittad! Sedan bara gränden.
-+      const key = 'fluxzero.secret.' + game.track.def.id;
-+      const first = !localStorage.getItem(key);
-+      if (first) localStorage.setItem(key, '1');
-+      audio.boostSfx(true);
-+      buzz([20, 40, 20, 40, 60]);
-+      ui.banner(t(first ? 'secretFound' : 'routeSecret'), 'gold');
-+      return;
-+    }
-     ui.banner(t(onSide ? fk.sideKey : fk.mainKey), onSide ? 'gold' : undefined);
-   },
-   fell: () => {
-diff --git a/src/strings.ts b/src/strings.ts
-index 5417bec..2c4ce7d 100644
---- a/src/strings.ts
-+++ b/src/strings.ts
-@@ -269,6 +269,8 @@ const sv = {
-   routeValley: 'DALEN – längre, säkrare',
-   routeSky: 'SKYBRON – kort men smal',
-   routeTech: 'TECHKVARTERET – kort men smal',
-+  routeSecret: 'HEMLIG GRÄND',
-+  secretFound: 'HEMLIG VÄG HITTAD!',
-   routeShaft: 'SCHAKTET – längre, säkrare',
-   routeUnder: 'UNDERFARTEN – kort men smal',
-   routeOver: 'ÖVERFARTEN – längre, säkrare',
-@@ -553,6 +555,8 @@ const en: Dictionary = {
-   routeValley: 'THE VALLEY – longer, safer',
-   routeSky: 'THE SKYBRIDGE – short but narrow',
-   routeTech: 'THE TECH QUARTER – short but narrow',
-+  routeSecret: 'SECRET ALLEY',
-+  secretFound: 'SECRET ROUTE FOUND!',
-   routeShaft: 'THE SHAFT – longer, safer',
-   routeUnder: 'THE UNDERPASS – short but narrow',
-   routeOver: 'THE OVERPASS – longer, safer',
++      dequantize(gltf.scene);
+       baked.set(id, gltf.scene);
+       any = true;
+     } catch (e) {
