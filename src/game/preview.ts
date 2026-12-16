@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import type { Track } from './track';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { jsonToGlb } from './shipmodels';
+import { jsonToGlb, gltfLoader, dequantize } from './shipmodels';
 
 /** Ny grafik (Blender-skepp, nya miljöer). Påslagen i spelet sedan dec 2026; den gamla finns kvar på grenen `klassisk`. */
 export const PREVIEW = true;
@@ -32,10 +31,11 @@ async function loadKit(file: string, prep: (m: THREE.Mesh) => void): Promise<Map
     w.createImageBitmap = undefined;
     let gltf: { scene: THREE.Object3D };
     try {
-      gltf = await new Promise((ok, no) => new GLTFLoader().parse(jsonToGlb(text), base, ok as never, no));
+      gltf = await new Promise((ok, no) => gltfLoader().parse(jsonToGlb(text), base, ok as never, no));
     } finally {
       w.createImageBitmap = cib;
     }
+    dequantize(gltf.scene);
     gltf.scene.updateMatrixWorld(true);
     const res = new Map<string, THREE.Mesh[]>();
     for (const obj of gltf.scene.children) {

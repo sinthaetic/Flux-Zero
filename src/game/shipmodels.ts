@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 export type ShipId = 'vektor' | 'kestrel' | 'bastion' | 'shard' | 'corvid' | 'mammoth' | 'helix' | 'ember';
 
@@ -323,6 +324,31 @@ const glbScenes = new Map<string, THREE.Object3D>();
 /** FÖRHANDSVERSION: Blender-skepp med bakade texturer (färg+AO, råhet, metall) som visas som de är. */
 const BAKED: Partial<Record<ShipId, string>> = { vektor: 'lans2', mammoth: 'mammoth', kestrel: 'kestrel', bastion: 'bastion', shard: 'shard', corvid: 'corvid', helix: 'helix', ember: 'ember' };
 const baked = new Map<string, THREE.Object3D>();
+/** GLTF-läsare som klarar meshoptimizer-komprimerade modeller (gltfpack -cc). */
+export function gltfLoader(): GLTFLoader {
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+}
+
+/** Packade normaler (heltal) → vanliga flyttal, så att geometrin kan flyttas, slås ihop och ändras som förut. */
+export function dequantize(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!g) return;
+    for (const k of Object.keys(g.attributes)) {
+      const a = g.attributes[k] as THREE.BufferAttribute;
+      if (a.array instanceof Float32Array && !(a as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) continue;
+      const n = a.itemSize, f = new Float32Array(a.count * n);
+      for (let i = 0; i < a.count; i++) {
+        f[i * n] = a.getX(i);
+        if (n > 1) f[i * n + 1] = a.getY(i);
+        if (n > 2) f[i * n + 2] = a.getZ(i);
+        if (n > 3) f[i * n + 3] = a.getW(i);
+      }
+      g.setAttribute(k, new THREE.BufferAttribute(f, n));
+    }
+  });
+}
+
 /** glTF-JSON med inbäddad buffert → GLB i minnet (artefaktvärden serverar inte .glb, och data:-hämtningar kan vara spärrade). */
 export function jsonToGlb(text: string): ArrayBuffer {
   const j = JSON.parse(text);
@@ -343,7 +369,7 @@ export function jsonToGlb(text: string): ArrayBuffer {
   return out.buffer;
 }
 async function loadBaked(base: string): Promise<boolean> {
-  const loader = new GLTFLoader();
+  const loader = gltfLoader();
   let any = false;
   for (const [id, file] of Object.entries(BAKED)) {
     try {
@@ -358,6 +384,7 @@ async function loadBaked(base: string): Promise<boolean> {
       } finally {
         w.createImageBitmap = cib;
       }
+      dequantize(gltf.scene);
       baked.set(id, gltf.scene);
       any = true;
     } catch (e) {
