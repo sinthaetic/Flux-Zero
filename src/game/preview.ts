@@ -9,7 +9,9 @@ export const PREVIEW = true;
 export const SFX_PANEL = !!import.meta.env.VITE_SHIP_PREVIEW;
 
 export interface PreviewSky {
-  bg: THREE.DataTexture;
+  bg: THREE.Texture;
+  /** bakgrundens intensitetsfaktor (4k-bilden är lagrad som värde / CAP) */
+  bgK: number;
   env: THREE.Texture;
   sunDir: THREE.Vector3;
   horizon: THREE.Color;
@@ -57,8 +59,75 @@ async function loadKit(file: string, prep: (m: THREE.Mesh) => void): Promise<Map
   }
 }
 
+let cliffTex: { col: THREE.Texture; nr: THREE.Texture } | null = null;
+/** Fotograferad klippyta (Poly Haven "cliff_side", CC0) på kustklipporna: färg, relief och råhet,
+ *  projicerad från tre håll (klipporna saknar UV) och i två skalor så att mönstret inte upprepas. */
+function cliffPhoto(mat: THREE.MeshStandardMaterial): void {
+  if (!cliffTex) {
+    const ld = new THREE.TextureLoader();
+    const mk = (f: string, srgb: boolean) => {
+      const t = ld.load(`${import.meta.env.BASE_URL}models/${f}`);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = 4;
+      return t;
+    };
+    cliffTex = { col: mk('cliff_col.webp', true), nr: mk('cliff_nr.webp', false) };
+  }
+  const U = { tpCol: { value: cliffTex.col }, tpNr: { value: cliffTex.nr } };
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTpP;\nvarying vec3 vTpN;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        {
+          vec4 tpW = vec4(transformed, 1.0);
+          vec3 tpN = objectNormal;
+          #ifdef USE_INSTANCING
+            tpW = instanceMatrix * tpW;
+            tpN = mat3(instanceMatrix) * tpN;
+          #endif
+          vTpP = (modelMatrix * tpW).xyz;
+          vTpN = normalize(mat3(modelMatrix) * tpN);
+        }`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D tpCol, tpNr;
+        varying vec3 vTpP;
+        varying vec3 vTpN;
+        vec3 tpWeights(vec3 n) { vec3 w = pow(abs(n), vec3(4.0)); return w / (w.x + w.y + w.z); }
+        vec4 tpSample(sampler2D t, vec3 p, vec3 w, float k) {
+          return texture2D(t, p.zy * k) * w.x + texture2D(t, p.xz * k) * w.y + texture2D(t, p.xy * k) * w.z;
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 tpw = tpWeights(normalize(vTpN));
+        // nära: 9 m per bildruta, långt: 40 m (bryter upp upprepningen)
+        vec3 tpC = tpSample(tpCol, vTpP, tpw, 1.0 / 9.0).rgb * 0.65 + tpSample(tpCol, vTpP, tpw, 1.0 / 40.0).rgb * 0.35;
+        // texturens medelfärg (linjär) → behåll klippans egen färgton, lägg till fotots variation
+        diffuseColor.rgb *= min(mix(vec3(1.0), tpC / vec3(0.19, 0.082, 0.03), 0.8), vec3(2.6));`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        vec4 tpNR = tpSample(tpNr, vTpP, tpw, 1.0 / 9.0);
+        roughnessFactor = mix(roughnessFactor, tpNR.b, 0.6);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          // relief: tangentnormaler från de tre projektionerna, viktade och lagda på ytans normal
+          vec2 nX = texture2D(tpNr, vTpP.zy / 9.0).xy * 2.0 - 1.0;
+          vec2 nY = texture2D(tpNr, vTpP.xz / 9.0).xy * 2.0 - 1.0;
+          vec2 nZ = texture2D(tpNr, vTpP.xy / 9.0).xy * 2.0 - 1.0;
+          vec3 dW = vec3(0.0, nX.y, nX.x) * tpw.x + vec3(nY.x, 0.0, nY.y) * tpw.y + vec3(nZ.x, nZ.y, 0.0) * tpw.z;
+          normal = normalize(normal + mat3(viewMatrix) * dW * 0.9);
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'pvrock_tp';
+  mat.needsUpdate = true;
+}
+
 export function loadPreviewRocks(): Promise<PreviewRocks | null> {
-  if (!rocksP) rocksP = loadKit('rocks.gltf.json', (m) => { (m.material as THREE.MeshStandardMaterial).envMapIntensity = 0.5; });
+  if (!rocksP) rocksP = loadKit('rocks.gltf.json', (m) => {
+    const mat = m.material as THREE.MeshStandardMaterial;
+    mat.envMapIntensity = 0.5;
+    cliffPhoto(mat);
+  });
   return rocksP;
 }
 
@@ -269,7 +338,16 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
       const pm = new THREE.PMREMGenerator(renderer);
       const env = pm.fromEquirectangular(bg).texture;
       pm.dispose();
-      return { bg, env, sunDir, horizon };
+      // skarp bakgrund: samma himmel i 4k (8 bitar, värdena / CAP i sRGB) – 1k-HDR:en räcker för ljus och reflexer
+      try {
+        const hi = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}models/sky_bg_4k.webp`);
+        hi.colorSpace = THREE.SRGBColorSpace;
+        hi.mapping = THREE.EquirectangularReflectionMapping;
+        hi.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        return { bg: hi, env, sunDir, horizon, bgK: CAP };
+      } catch {
+        return { bg, env, sunDir, horizon, bgK: 1 };
+      }
     } catch (e) {
       console.warn('preview sky', e);
       return null;

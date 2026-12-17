@@ -337,7 +337,7 @@ export class Game {
         ice: [0x19e6ff, 0xff5ae0, 0x2c3848], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
       };
       const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
-      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length);
+      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'day');
       this.world.previewBarriers([rc[0], rc[1]]);
       this.world.previewGate(this.pvGate, rc[0]);
       this.world.previewArches(this.pvArch);
@@ -469,9 +469,9 @@ export class Game {
     if (!this.pvOn || !sky) return;
     // kväll: himlen lite mörkare så att neonet bär stämningen
     const K = 0.55;
-    this.base.bgI = K;
+    this.base.bgI = K * sky.bgK;
     this.scene.background = sky.bg;
-    this.scene.backgroundIntensity = K;
+    this.scene.backgroundIntensity = K * sky.bgK;
     this.base.fog.copy(sky.horizon).multiplyScalar(K * 0.8);
     this.base.near = 40;
     this.base.far = 1300;

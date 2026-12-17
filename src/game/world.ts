@@ -521,6 +521,18 @@ function skyTexture(cy = false, mc = false, wt = false, ic = false): THREE.Canva
 }
 
 /** Hela scenen utom skeppet. */
+let asphT: THREE.Texture | null = null;
+/** Fotograferad asfalt (Poly Haven "asphalt_02", CC0): R/B = ljushet kring 0,5, G = råhet. */
+function asphaltTex(): THREE.Texture {
+  if (!asphT) {
+    asphT = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}models/asphalt_dr.webp`);
+    asphT.wrapS = asphT.wrapT = THREE.RepeatWrapping;
+    asphT.colorSpace = THREE.NoColorSpace;
+    asphT.anisotropy = 8;
+  }
+  return asphT;
+}
+
 export class World {
   readonly group = new THREE.Group();
   readonly pads: Pad[] = [];
@@ -915,7 +927,7 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
   }
 
   /** Förhandsversion: futuristisk vägbana – kompositplattor med fogar, neonkanter, LED-stift och pilmarkering i mitten. */
-  previewRoad(cols: [number, number], base: number, hex = false, trackLen = 8000): void {
+  previewRoad(cols: [number, number], base: number, hex = false, trackLen = 8000, photo = false): void {
     if (hex) return this.previewHexRoad(cols, base, trackLen);
     for (const m of this.roadMats) {
       if (m.userData.pvRoad) continue;
@@ -929,6 +941,7 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
         pvRoadB: { value: new THREE.Color(cols[1]) },
         pvRoadBase: { value: new THREE.Color(base) },
         pvT: emberTime,
+        pvAsph: { value: photo ? asphaltTex() : null },
       };
       m.onBeforeCompile = (sh, r) => {
         prev.call(m, sh, r);
@@ -941,6 +954,8 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
 varying vec2 vRoadUv;
 uniform vec3 pvRoadA, pvRoadB, pvRoadBase;
 uniform float pvT;
+uniform sampler2D pvAsph;
+${photo ? '#define PV_ASPH' : ''}
 float rH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 // mjuk linje med kantutjämning: avstånd d, halv bredd w
 float rLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
@@ -967,10 +982,31 @@ diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.55 * seam);
 vec3 roadGlow = pvRoadA * (edgeL * 2.2 + innerL * 1.2) + pvRoadB * (edgeR * 2.2 + innerR * 1.2)
   + vec3(0.85, 0.95, 1.0) * (rails * 0.9 + stud * 2.6 * aaFar)
   + mix(pvRoadA, pvRoadB, 0.5) * chev * 1.6 * aaFar;
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR + rails + chev, 0.0, 1.0) * 0.6);`)
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;');
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR + rails + chev, 0.0, 1.0) * 0.6);
+#ifdef PV_ASPH
+// fotograferad asfalt (Poly Haven, CC0) i plattorna: korn, fläckar och råhet; två skalor mot upprepning
+vec2 aUv = vec2(rx, ry) / 3.5;
+vec4 asp = mix(texture2D(pvAsph, aUv), texture2D(pvAsph, aUv * 0.21 + 0.37), 0.35);
+diffuseColor.rgb *= mix(1.0, asp.r * 2.0, 0.6);
+#endif`)
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;')
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+#ifdef PV_ASPH
+roughnessFactor = clamp(roughnessFactor * (0.55 + 0.6 * asp.g), 0.04, 1.0);
+#endif`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+#ifdef PV_ASPH
+{
+  // relief ur asfaltens ljushet (som bumpmap), tonas bort på avstånd där den bara skulle flimra
+  vec2 dH = vec2(dFdx(asp.b), dFdy(asp.b)) * 0.5 * aaFar * aaFar;
+  vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);
+  vec3 r1 = cross(sY, normal), r2 = cross(normal, sX);
+  float det = dot(sX, r1) * faceDirection;
+  normal = normalize(abs(det) * normal - sign(det) * (dH.x * r1 + dH.y * r2));
+}
+#endif`);
       };
-      m.customProgramCacheKey = () => 'roadmirror_pvroad';
+      m.customProgramCacheKey = () => 'roadmirror_pvroad' + (photo ? '_asph' : '');
       m.needsUpdate = true;
     }
   }
