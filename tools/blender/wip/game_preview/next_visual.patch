@@ -150,11 +150,90 @@ index 1d3e3f1..5919aef 100644
      <canvas id="game"></canvas>
      <div id="ui"></div>
      <script type="module" src="/src/main.ts"></script>
+diff --git a/src/game/ember.ts b/src/game/ember.ts
+index 5f181f9..f875686 100644
+--- a/src/game/ember.ts
++++ b/src/game/ember.ts
+@@ -1,6 +1,6 @@
+ import * as THREE from 'three';
+ import type { Track } from './track';
+-import { emberTime } from './preview';
++import { emberTime, photoTex } from './preview';
+ 
+ /**
+  * Ember Canyon: basaltväg med glödande värmesprickor, svävande glöd i luften,
+@@ -65,7 +65,36 @@ export function addEmberRock(m: THREE.MeshStandardMaterial): void {
+   const prevKey = m.customProgramCacheKey.bind(m);
+   m.onBeforeCompile = (sh, r) => {
+     prev.call(m, sh, r);
++    // fotograferad mörk sten (Poly Haven "dark_rock", CC0), triplanar eftersom klipporna saknar UV
++    sh.uniforms.erCol = { value: photoTex('drock_col.webp', true) };
++    sh.uniforms.erNr = { value: photoTex('drock_nr.webp', false) };
++    sh.vertexShader = sh.vertexShader
++      .replace('varying vec3 vEmPos;', 'varying vec3 vEmPos;\nvarying vec3 vEmN;')
++      .replace('vEmPos = (modelMatrix * emW).xyz;', `vEmPos = (modelMatrix * emW).xyz;
++          {
++            vec3 eN = objectNormal;
++            #ifdef USE_INSTANCING
++              eN = mat3(instanceMatrix) * eN;
++            #endif
++            vEmN = normalize(mat3(modelMatrix) * eN);
++          }`);
+     sh.fragmentShader = sh.fragmentShader
++      .replace('varying vec3 vEmPos;', `varying vec3 vEmPos;
++varying vec3 vEmN;
++uniform sampler2D erCol, erNr;
++vec3 erW(vec3 n) { vec3 w = pow(abs(n), vec3(4.0)); return w / (w.x + w.y + w.z); }
++vec4 erTp(sampler2D t, vec3 p, vec3 w, float k) {
++  return texture2D(t, p.zy * k) * w.x + texture2D(t, p.xz * k) * w.y + texture2D(t, p.xy * k) * w.z;
++}`)
++      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
++{
++  vec3 w = erW(normalize(vEmN));
++  vec2 nX = texture2D(erNr, vEmPos.zy / 10.0).xy * 2.0 - 1.0;
++  vec2 nY = texture2D(erNr, vEmPos.xz / 10.0).xy * 2.0 - 1.0;
++  vec2 nZ = texture2D(erNr, vEmPos.xy / 10.0).xy * 2.0 - 1.0;
++  vec3 dW = vec3(0.0, nX.y, nX.x) * w.x + vec3(nY.x, 0.0, nY.y) * w.y + vec3(nZ.x, nZ.y, 0.0) * w.z;
++  normal = normalize(normal + mat3(viewMatrix) * dW * 1.4);
++}`)
+       .replace('uniform float pvT;', `uniform float pvT;
+ float erH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+ float erN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+@@ -82,6 +111,12 @@ float erN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
+   // varmare, rostiga skikt emellanåt
+   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 0.82, 0.62), smoothstep(0.92, 1.0, strata) * 0.6);
+   roughnessFactor = clamp(roughnessFactor * (0.85 + 0.3 * grain), 0.3, 1.0);
++  // fotots struktur: nära 10 m per bildruta, långt 36 m; delat med bildens medelfärg så att bergets ton blir kvar
++  vec3 w = erW(normalize(vEmN));
++  vec3 pc = erTp(erCol, p, w, 1.0 / 10.0).rgb * 0.6 + erTp(erCol, p, w, 1.0 / 36.0).rgb * 0.4;
++  // kontrasten förstärkt: annars drunknar stenens struktur i skymningsljuset
++  diffuseColor.rgb *= min(pow(pc / vec3(0.0137, 0.0104, 0.0078), vec3(1.7)), vec3(4.0));
++  roughnessFactor = mix(roughnessFactor, erTp(erNr, p, w, 1.0 / 10.0).b, 0.5);
+ }`);
+   };
+   m.customProgramCacheKey = () => prevKey() + '_emrock';
 diff --git a/src/game/game.ts b/src/game/game.ts
-index ef436a9..4caa5a1 100644
+index ef436a9..f35316e 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
-@@ -207,7 +207,7 @@ export class Game {
+@@ -29,7 +29,7 @@ import { load, save } from '../storage';
+ import { Streaks, Sparks } from './fx';
+ import { Post } from './post';
+ import { RoadMirror } from './mirror';
+-import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
++import { PREVIEW, loadPreviewSky, loadEmberSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
+ 
+ export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
+ export type Quality = 'auto' | 'high' | 'low' | 'ultra';
+@@ -122,6 +122,7 @@ export class Game {
+   /** Grundvärden för dimma/ljus (från temat, eller förhandsversionens himmel). */
+   private base = { fog: new THREE.Color(), near: 100, far: 1000, hemiI: 1, sunI: 1, bgI: 1 };
+   private pvSky: PreviewSky | null = null;
++  private pvEmberSky: PreviewSky | null = null;
+   private pvRocks: PreviewRocks | null = null;
+   private mirror = new RoadMirror();
+   private mirrorHide: THREE.Object3D[] = [];
+@@ -207,7 +208,7 @@ export class Game {
      this.post = new Post(this.renderer);
      this.pixelRatioCap = Math.min(dpr, 2);
      this.pixelRatio = this.pixelRatioCap;
@@ -163,16 +242,16 @@ index ef436a9..4caa5a1 100644
      this.track = new Track(def);
      this.ghost = loadGhost(def.id);
      this.ghostRec.reset();
-@@ -337,7 +337,7 @@ export class Game {
+@@ -337,7 +338,7 @@ export class Game {
          ice: [0x19e6ff, 0xff5ae0, 0x2c3848], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
        };
        const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
 -      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length);
-+      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'day');
++      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'day' || th === 'dusk');
        this.world.previewBarriers([rc[0], rc[1]]);
        this.world.previewGate(this.pvGate, rc[0]);
        this.world.previewArches(this.pvArch);
-@@ -383,6 +383,14 @@ export class Game {
+@@ -383,6 +384,14 @@ export class Game {
          this.scene.add(this.cryo.group);
        }
        for (const m of this.world.roadMaterials) addFrost(m);
@@ -187,7 +266,31 @@ index ef436a9..4caa5a1 100644
      }
      // Titan Works: robotdetaljer, smält metall, kranar, ugnar och gnistor
      if (this.mecha && this.mecha.track !== this.track) {
-@@ -461,9 +469,9 @@ export class Game {
+@@ -444,6 +453,23 @@ export class Game {
+     }
+     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
+       this.world.previewDusk(this.pvEmber);
++      const es = this.pvEmberSky;
++      if (es) {
++        // fotograferad solnedgång i stället för den målade himlen (taffelbergen och vulkanen står kvar)
++        this.world.previewSkyPhoto();
++        this.base.bgI = 0.85 * es.bgK;
++        this.scene.background = es.bg;
++        this.scene.backgroundIntensity = this.base.bgI;
++        // efterbehandlingens solskiva där fotots sol står, svagare (fotot har redan solglöd)
++        this.post.sunDir = es.sunDir.clone();
++        this.post.sunStrength = 0.7;
++      } else if (!location.search.includes('pvoff')) {
++        loadEmberSky(this.renderer).then((s2) => {
++          if (!s2 || this.pvEmberSky) return;
++          this.pvEmberSky = s2;
++          if (this.track.def.theme === 'dusk') this.applyPreview();
++        });
++      }
+       this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
+       // låg skymningssol (samma håll som den målade solen): långa skuggor från skeppen över vägen
+       this.pvShadow = this.quality !== 'low';
+@@ -461,9 +487,9 @@ export class Game {
      if (!this.pvOn || !sky) return;
      // kväll: himlen lite mörkare så att neonet bär stämningen
      const K = 0.55;
@@ -199,7 +302,7 @@ index ef436a9..4caa5a1 100644
      this.base.fog.copy(sky.horizon).multiplyScalar(K * 0.8);
      this.base.near = 40;
      this.base.far = 1300;
-@@ -601,7 +609,8 @@ export class Game {
+@@ -601,7 +627,8 @@ export class Game {
    setQuality(q: Quality): void {
      this.quality = q;
      // Max flyt: lättare värld (färre byggnader och sökljus) – byggs om direkt i menyn, annars vid nästa banbyte
@@ -209,7 +312,7 @@ index ef436a9..4caa5a1 100644
      if (wq !== this.worldQuality) {
        this.worldQuality = wq;
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
-@@ -609,7 +618,8 @@ export class Game {
+@@ -609,7 +636,8 @@ export class Game {
      this.post.enabled = q !== 'low';
      this.postAutoOff = false;
      this.post.lite = isTV;
@@ -219,7 +322,7 @@ index ef436a9..4caa5a1 100644
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
      if (isTV) this.pixelRatioCap = Math.min(this.pixelRatioCap, 720 / Math.max(360, window.innerHeight));
      this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
-@@ -637,7 +647,7 @@ export class Game {
+@@ -637,7 +665,7 @@ export class Game {
        sh.camera.left = sh.camera.bottom = -ext;
        sh.camera.right = sh.camera.top = ext;
        sh.camera.updateProjectionMatrix();
@@ -228,7 +331,7 @@ index ef436a9..4caa5a1 100644
        this.renderer.shadowMap.needsUpdate = true;
      }
      if (this.ambient && (ultra || this.ambientUltra)) {
-@@ -1330,7 +1340,7 @@ export class Game {
+@@ -1330,7 +1358,7 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -237,7 +340,7 @@ index ef436a9..4caa5a1 100644
      if (this.slowFor > 1.2 && this.pixelRatio > floor) {
        // först: lite lägre upplösning (effekterna – glöd, dropp, färg – är viktigare för känslan)
        this.pixelRatio = Math.max(floor, this.pixelRatio - 0.25);
-@@ -1340,6 +1350,8 @@ export class Game {
+@@ -1340,6 +1368,8 @@ export class Game {
      } else if (this.slowFor > 2 && this.post.enabled && this.post.supported) {
        this.post.enabled = false;
        this.postAutoOff = true;
@@ -247,7 +350,7 @@ index ef436a9..4caa5a1 100644
        this.ema = 16;
      } else if (this.postAutoOff && (this.okFor += this.ema < 18 ? dt : -this.okFor) > 4) {
 diff --git a/src/game/preview.ts b/src/game/preview.ts
-index 3db50f4..6345f25 100644
+index 3db50f4..1ab51bd 100644
 --- a/src/game/preview.ts
 +++ b/src/game/preview.ts
 @@ -9,7 +9,9 @@ export const PREVIEW = true;
@@ -356,6 +459,47 @@ index 3db50f4..6345f25 100644
      } catch (e) {
        console.warn('preview sky', e);
        return null;
+@@ -278,6 +356,40 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
+   return skyP;
+ }
+ 
++let emberSkyP: Promise<PreviewSky | null> | null = null;
++/** Glödklyftans himmel: Poly Haven "belfast_sunset_puresky" (CC0), färgad mot magenta och glöd, solen vriden
++ *  till samma håll som spelets låga sol. Bara en 4k-bild (värde / CAP i sRGB); reflexerna kommer från spelets egen miljö. */
++export function loadEmberSky(renderer: THREE.WebGLRenderer): Promise<PreviewSky | null> {
++  if (emberSkyP) return emberSkyP;
++  emberSkyP = (async () => {
++    try {
++      const bg = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}models/sky_ember_4k.webp`);
++      bg.colorSpace = THREE.SRGBColorSpace;
++      bg.mapping = THREE.EquirectangularReflectionMapping;
++      bg.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
++      return { bg, env: bg, bgK: 2.2, sunDir: new THREE.Vector3(-0.5, 0.03, 0.55).normalize(), horizon: new THREE.Color(0x5a2a48) };
++    } catch (e) {
++      console.warn('ember sky', e);
++      return null;
++    }
++  })();
++  return emberSkyP;
++}
++
++/** Fototextur (upprepad, för triplanar-projektion). */
++const photoCache = new Map<string, THREE.Texture>();
++export function photoTex(file: string, srgb: boolean): THREE.Texture {
++  let t = photoCache.get(file);
++  if (!t) {
++    t = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}models/${file}`);
++    t.wrapS = t.wrapT = THREE.RepeatWrapping;
++    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
++    t.anisotropy = 4;
++    photoCache.set(file, t);
++  }
++  return t;
++}
++
+ /** Neonlister längs vägkanterna (cyberpunkprägel även i dagsljus). */
+ export function neonEdges(track: Track, colors: [number, number]): THREE.Group {
+   const g = new THREE.Group();
 diff --git a/src/game/shipmodels.ts b/src/game/shipmodels.ts
 index b350ae1..f08ea13 100644
 --- a/src/game/shipmodels.ts
@@ -393,7 +537,7 @@ index b350ae1..f08ea13 100644
        // spelets ljussättning är starkare än Blender-studion: lite mörkare färg och svagare miljöreflex
        mat.userData.fzBaked = true;
 diff --git a/src/game/world.ts b/src/game/world.ts
-index b8c31fb..1c4a795 100644
+index b8c31fb..ca3ef5d 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -521,6 +521,56 @@ function skyTexture(cy = false, mc = false, wt = false, ic = false): THREE.Canva
@@ -514,7 +658,20 @@ index b8c31fb..1c4a795 100644
        m.needsUpdate = true;
      }
    }
-@@ -2305,8 +2379,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+@@ -1262,6 +1336,12 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
+     this.previewSea(0x03141e, 0.11);
+   }
+ 
++  /** Förhandsversion: fotohimmel bakom de målade bergen. Den målade himlen, solen och molnen döljs. */
++  previewSkyPhoto(): void {
++    if (this.sky) this.sky.visible = false;
++    for (const o of this.skyFollow) if ((o as THREE.Sprite).isSprite) o.visible = false;
++  }
++
+   /** Förhandsversion: riktigt hav – PBR-yta som speglar himlen, vågor i shadern, solglitter. */
+   previewSea(deep: number, rough: number, env: THREE.Texture | null | false = null, tint = 0x05171a): void {
+     const sea = this.sea;
+@@ -2305,8 +2385,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
          }
        }
        // skum vid vattenlinjen
@@ -527,7 +684,7 @@ index b8c31fb..1c4a795 100644
        const fp = foam.getAttribute('position');
        for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
        sink = foamParts;
-@@ -2323,7 +2400,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+@@ -2323,7 +2406,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
        this.coastRocks = rocks;
      }
      if (foamParts.length) {
