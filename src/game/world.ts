@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { isTV } from '../env';
 import { CityLife, type CitySpot } from './citylife';
-import { emberTime } from './preview';
+import { emberTime, photoSurface, METAL_PLATE } from './preview';
 import { cityClouds, cloudTime } from './clouds';
 import { Track, TRACK_WIDTH, SKIP_X, makeFrame, isNight, type Theme, type Fork } from './track';
 
@@ -1180,6 +1180,8 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
         ? new THREE.MeshBasicMaterial({ color: new THREE.Color(L.c).multiplyScalar(2.6) })
         : new THREE.MeshStandardMaterial({ color: L.c, metalness: L.metal, roughness: L.rough, envMap: env, envMapIntensity: 1.3, emissive: 0x262b36, emissiveIntensity: 1 });
       if (!L.glow) {
+        // slitna stålplåtar i fotoformat; roboten är jättelik, så plåtarna skalas upp
+        photoSurface(mat as THREE.MeshStandardMaterial, { ...METAL_PLATE, scale: 5, k: 1, con: 2.2, key: 'mech' });
         this.pbr.push(mat as THREE.MeshStandardMaterial);
         this.mechArmor.push({ mat: mat as THREE.MeshStandardMaterial, kind: name });
       }

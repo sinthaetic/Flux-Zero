@@ -412,6 +412,68 @@ export function photoTex(file: string, srgb: boolean): THREE.Texture {
   return t;
 }
 
+/** Fotograferad yta (Poly Haven, CC0) projicerad från tre håll på ett material som saknar UV:
+ *  färgvariation runt bildens medelfärg, råhet och relief. Läggs ovanpå materialets egen shader. */
+export function photoSurface(mat: THREE.MeshStandardMaterial, o: { col: string; nr: string; mean: [number, number, number]; scale: number; k?: number; con?: number; key: string }): void {
+  if (mat.userData.photoSurface) return;
+  mat.userData.photoSurface = true;
+  const k = o.k ?? 1;
+  // con > 1 förstärker fotots kontrast (för jämna ytor där variationen annars försvinner)
+  const con = o.con ?? 1;
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (sh, r) => {
+    prev.call(mat, sh, r);
+    sh.uniforms.psCol = { value: photoTex(o.col, true) };
+    sh.uniforms.psNr = { value: photoTex(o.nr, false) };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPsP;\nvarying vec3 vPsN;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        {
+          vec4 psW = vec4(transformed, 1.0);
+          vec3 psN = objectNormal;
+          #ifdef USE_INSTANCING
+            psW = instanceMatrix * psW;
+            psN = mat3(instanceMatrix) * psN;
+          #endif
+          vPsP = (modelMatrix * psW).xyz;
+          vPsN = normalize(mat3(modelMatrix) * psN);
+        }`);
+    const f = (n: number) => n.toFixed(5);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D psCol, psNr;
+        varying vec3 vPsP;
+        varying vec3 vPsN;
+        vec3 psW3(vec3 n) { vec3 w = pow(abs(n), vec3(4.0)); return w / (w.x + w.y + w.z); }
+        vec4 psTp(sampler2D t, vec3 p, vec3 w) { return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 psw = psW3(normalize(vPsN));
+        vec3 psP = vPsP / ${f(o.scale)};
+        vec3 psC = psTp(psCol, psP, psw).rgb;
+        vec3 psR = mix(vec3(1.0), min(pow(psC / vec3(${f(o.mean[0])}, ${f(o.mean[1])}, ${f(o.mean[2])}), vec3(${f(con)})), vec3(3.0)), ${f(k)});
+        diffuseColor.rgb *= psR;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // även fyllnadsljuset (emissive) får fotots smuts, annars syns den inte i mörkret
+        totalEmissiveRadiance *= psR;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.45 + psTp(psNr, psP, psw).b, ${f(k)}), 0.05, 1.0);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec2 nX = texture2D(psNr, psP.zy).xy * 2.0 - 1.0;
+          vec2 nY = texture2D(psNr, psP.xz).xy * 2.0 - 1.0;
+          vec2 nZ = texture2D(psNr, psP.xy).xy * 2.0 - 1.0;
+          vec3 dW = vec3(0.0, nX.y, nX.x) * psw.x + vec3(nY.x, 0.0, nY.y) * psw.y + vec3(nZ.x, nZ.y, 0.0) * psw.z;
+          normal = normalize(normal + mat3(viewMatrix) * dW * ${f(0.8 * k)});
+        }`);
+  };
+  mat.customProgramCacheKey = () => prevKey() + '_ps_' + o.key;
+  mat.needsUpdate = true;
+}
+
+/** Slitna målade stålplåtar (Poly Haven "metal_plate_02", 2 m per bild). */
+export const METAL_PLATE = { col: 'metal_col.webp', nr: 'metal_nr.webp', mean: [0.086, 0.064, 0.0464] as [number, number, number] };
+
 /** Neonlister längs vägkanterna (cyberpunkprägel även i dagsljus). */
 export function neonEdges(track: Track, colors: [number, number]): THREE.Group {
   const g = new THREE.Group();

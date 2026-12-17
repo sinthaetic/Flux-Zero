@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Track } from './track';
-import { emberTime } from './preview';
+import { emberTime, photoSurface, METAL_PLATE } from './preview';
 
 /**
  * Titan Works: robotfabriken. Paneldetaljer på robotarna, golv av järnplåt med kanaler av smält
@@ -216,6 +216,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.03, 0.02), clamp(rim, 0.0,
     const solid = new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.5, metalness: 0.6, envMap: env, envMapIntensity: 0.8 });
     const load = new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.4, metalness: 0.3, envMap: env, envMapIntensity: 1 });
     const lights = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.2, 0.15), toneMapped: false });
+    photoSurface(solid, { ...METAL_PLATE, scale: 2.5, k: 1, con: 1.8, key: 'msolid' });
+    photoSurface(load, { ...METAL_PLATE, scale: 3, k: 1, con: 1.8, key: 'mload' });
     const T: THREE.BufferGeometry[] = [], S: THREE.BufferGeometry[] = [], Ld: THREE.BufferGeometry[] = [], Lt: THREE.BufferGeometry[] = [];
     const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, yaw: number) => {
       geo.rotateY(yaw);
