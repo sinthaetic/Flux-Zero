@@ -1,5 +1,5 @@
 diff --git a/index.html b/index.html
-index 1d3e3f1..0c9eab2 100644
+index 1d3e3f1..56e8085 100644
 --- a/index.html
 +++ b/index.html
 @@ -31,8 +31,147 @@
@@ -40,9 +40,9 @@ index 1d3e3f1..0c9eab2 100644
 +          <img src="/promo/hero.webp" srcset="/promo/hero-960.webp 960w, /promo/hero.webp 1920w" sizes="100vw" alt="" fetchpriority="high" decoding="async" width="1920" height="1080" />
 +        </picture>
 +        <div class="ld-hero-in">
-+          <div class="ld-kicker ld-rv"><span lang="sv">Gratis · spelas i webbläsaren</span><span lang="en">Free · plays in your browser</span></div>
++          <div class="ld-kicker ld-rv"><span lang="sv">Gratis att spela i webbläsaren</span><span lang="en">Free · plays in your browser</span></div>
 +          <h1 class="ld-logo ld-rv"><span>FLUX</span><span>ZERO</span></h1>
-+          <p class="ld-tag ld-rv"><span lang="sv">Racing med svävande skepp. Vrid telefonen som en ratt, boosta på raksträckorna och försök slå banrekordet.</span><span lang="en">Racing with hovering ships. Turn your phone like a steering wheel, boost on the straights and try to beat the track record.</span></p>
++          <p class="ld-tag ld-rv"><span lang="sv">Ett racingspel med svävande skepp. Du styr genom att vrida telefonen som en ratt, boostar på raksträckorna och jagar banrekordet.</span><span lang="en">Racing with hovering ships. Turn your phone like a steering wheel, boost on the straights and try to beat the track record.</span></p>
 +          <div class="ld-row ld-rv">
 +            <button class="ld-cta" type="button" data-play><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span lang="sv">Spela nu</span><span lang="en">Play now</span></button>
 +            <a class="ld-ghost" href="#ldMore"><span lang="sv">Se mer</span><span lang="en">See more</span> ↓</a>
@@ -53,32 +53,32 @@ index 1d3e3f1..0c9eab2 100644
 +      </section>
 +
 +      <section class="ld-sec" id="ldMore">
-+        <div class="ld-kicker ld-rv"><span lang="sv">Mobil och dator</span><span lang="en">Phone and computer</span></div>
++        <div class="ld-kicker ld-rv"><span lang="sv">Fungerar på mobil och dator</span><span lang="en">Phone and computer</span></div>
 +        <h2 class="ld-h ld-rv"><span lang="sv">Om <em>spelet</em></span><span lang="en">About the <em>game</em></span></h2>
-+        <p class="ld-lead ld-rv"><span lang="sv">Du kör ett svävande skepp på banor med loopar, hopp och partier där du hänger upp och ner. Inget behöver installeras. Öppna länken på telefonen eller datorn och kör.</span><span lang="en">You fly a hovering ship on tracks with loops, jumps and stretches where you hang upside down. Nothing to install. Open the link on your phone or computer and go.</span></p>
++        <p class="ld-lead ld-rv"><span lang="sv">Du styr ett svävande skepp genom loopar, korkskruvar och långa hopp. Du behöver inte installera något. Öppna länken på telefonen eller datorn så är du igång.</span><span lang="en">You fly a hovering ship on tracks with loops, jumps and stretches where you hang upside down. Nothing to install. Open the link on your phone or computer and go.</span></p>
 +        <div class="ld-feats">
-+          <div class="ld-feat ld-rv" style="--k:#19e6ff"><b>8</b><strong><span lang="sv">Banor</span><span lang="en">Tracks</span></strong><p><span lang="sv">Neonstad, undervattenstunnlar, glaciärer och ett Tokyo där du kör upp och ner.</span><span lang="en">Neon city, underwater tunnels, glaciers and a Tokyo where you drive upside down.</span></p></div>
-+          <div class="ld-feat ld-rv" style="--k:#ff2bd6"><b>8</b><strong><span lang="sv">Skepp</span><span lang="en">Ships</span></strong><p><span lang="sv">De kör olika. Kestrel är byggd för fart, Mammoth tål mycket stryk.</span><span lang="en">They handle differently. Kestrel is built for speed, Mammoth takes a lot of hits.</span></p></div>
-+          <div class="ld-feat ld-rv" style="--k:#ff9a1f"><b>⚡</b><strong><span lang="sv">Väder och faror</span><span lang="en">Weather and hazards</span></strong><p><span lang="sv">Regnet gör vägen blank. På vissa banor blir det åska eller snö, och du får se upp för is, pressar och störfält.</span><span lang="en">Rain makes the road shine. Some tracks get thunder or snow, and you have to watch out for ice, crushers and glitch fields.</span></p></div>
-+          <div class="ld-feat ld-rv" style="--k:#b6ff2a"><b>🏆</b><strong><span lang="sv">Topplista</span><span lang="en">Leaderboard</span></strong><p><span lang="sv">En ny utmaning varje dag, spökskepp att jaga och några hemliga vägar. Var de ligger får du lista ut själv.</span><span lang="en">A new challenge every day, ghosts to chase and a few secret routes. Finding them is up to you.</span></p></div>
++          <div class="ld-feat ld-rv" style="--k:#19e6ff"><b>8</b><strong><span lang="sv">Banor</span><span lang="en">Tracks</span></strong><p><span lang="sv">En neonstad, tunnlar under havet, glaciärer och ett Tokyo där du kör upp och ner.</span><span lang="en">Neon city, underwater tunnels, glaciers and a Tokyo where you drive upside down.</span></p></div>
++          <div class="ld-feat ld-rv" style="--k:#ff2bd6"><b>8</b><strong><span lang="sv">Skepp</span><span lang="en">Ships</span></strong><p><span lang="sv">Alla har sina egenheter. Kestrel är byggd för fart och Mammoth tål mycket stryk.</span><span lang="en">They handle differently. Kestrel is built for speed, Mammoth takes a lot of hits.</span></p></div>
++          <div class="ld-feat ld-rv" style="--k:#ff9a1f"><b>⚡</b><strong><span lang="sv">Väder och faror</span><span lang="en">Weather and hazards</span></strong><p><span lang="sv">Regn gör vägen blank och på vissa banor blir det åska eller snö. Akta dig för is, pressar och störfält.</span><span lang="en">Rain makes the road shine. Some tracks get thunder or snow, and you have to watch out for ice, crushers and glitch fields.</span></p></div>
++          <div class="ld-feat ld-rv" style="--k:#b6ff2a"><b>🏆</b><strong><span lang="sv">Topplista</span><span lang="en">Leaderboard</span></strong><p><span lang="sv">Varje dag kommer en ny utmaning, och spöket visar ditt bästa varv att slå. Det finns också några hemliga genvägar, men dem får du hitta själv.</span><span lang="en">A new challenge every day, ghosts to chase and a few secret routes. Finding them is up to you.</span></p></div>
 +        </div>
 +      </section>
 +
 +    <figure class="ld-shot" style="--k:#ff9a1f">
 +      <img src="/promo/nose.webp" srcset="/promo/nose-960.webp 960w, /promo/nose.webp 1920w" sizes="100vw" alt="Kestrel" loading="lazy" decoding="async" width="1920" height="1080" />
-+      <figcaption class="ld-rv"><div class="ld-name">Kestrel</div><div class="ld-role"><span lang="sv">Byggd för toppfart. Kör rena linjer på raksträckorna så är den svår att komma ikapp.</span><span lang="en">Built for top speed. Hold clean lines on the straights and it is hard to catch.</span></div><span class="ld-stat"><span lang="sv">Topphastighet 9/10</span><span lang="en">Top speed 9/10</span></span></figcaption>
++      <figcaption class="ld-rv"><div class="ld-name">Kestrel</div><div class="ld-role"><span lang="sv">Byggd för toppfart. Håll en ren linje på raksträckorna så kommer ingen ikapp.</span><span lang="en">Built for top speed. Hold clean lines on the straights and it is hard to catch.</span></div><span class="ld-stat"><span lang="sv">Topphastighet 9/10</span><span lang="en">Top speed 9/10</span></span></figcaption>
 +    </figure>
 +    <figure class="ld-shot right" style="--k:#ff2bd6">
 +      <img src="/promo/chase.webp" srcset="/promo/chase-960.webp 960w, /promo/chase.webp 1920w" sizes="100vw" alt="Mammoth" loading="lazy" decoding="async" width="1920" height="1080" />
-+      <figcaption class="ld-rv"><div class="ld-name">Mammoth</div><div class="ld-role"><span lang="sv">Tung och stabil. Den låter sig inte knuffas undan.</span><span lang="en">Heavy and steady. It does not get pushed around.</span></div><span class="ld-stat"><span lang="sv">Sköld 9/10</span><span lang="en">Shield 9/10</span></span></figcaption>
++      <figcaption class="ld-rv"><div class="ld-name">Mammoth</div><div class="ld-role"><span lang="sv">Tung och stadig. Den går inte att knuffa undan.</span><span lang="en">Heavy and steady. It does not get pushed around.</span></div><span class="ld-stat"><span lang="sv">Sköld 9/10</span><span lang="en">Shield 9/10</span></span></figcaption>
 +    </figure>
 +    <figure class="ld-shot" style="--k:#b08cff">
 +      <img src="/promo/side.webp" srcset="/promo/side-960.webp 960w, /promo/side.webp 1920w" sizes="100vw" alt="Shard" loading="lazy" decoding="async" width="1920" height="1080" />
-+      <figcaption class="ld-rv"><div class="ld-name">Shard</div><div class="ld-role"><span lang="sv">Vass i chikaner och lätt att räta upp efter hopp.</span><span lang="en">Sharp through chicanes and easy to straighten out after jumps.</span></div><span class="ld-stat"><span lang="sv">Styrning 8/10</span><span lang="en">Handling 8/10</span></span></figcaption>
++      <figcaption class="ld-rv"><div class="ld-name">Shard</div><div class="ld-role"><span lang="sv">Snabb genom chikaner och lätt att få rak igen efter ett hopp.</span><span lang="en">Sharp through chicanes and easy to straighten out after jumps.</span></div><span class="ld-stat"><span lang="sv">Styrning 8/10</span><span lang="en">Handling 8/10</span></span></figcaption>
 +    </figure>
 +
 +      <section class="ld-sec">
-+        <div class="ld-kicker ld-rv"><span lang="sv">Ur spelet</span><span lang="en">In-game</span></div>
++        <div class="ld-kicker ld-rv"><span lang="sv">Bilder från spelet</span><span lang="en">In-game</span></div>
 +        <h2 class="ld-h ld-rv"><span lang="sv">Åtta <em>banor</em></span><span lang="en">Eight <em>tracks</em></span></h2>
 +        <div class="ld-gp ld-rv">
 +          <img class="big" src="/promo/gp_big.webp" alt="" loading="lazy" decoding="async" width="1280" height="720" />
@@ -87,27 +87,27 @@ index 1d3e3f1..0c9eab2 100644
 +        </div>
 +        <div style="height:18px"></div>
 +        <div class="ld-tracks">
-+        <article class="ld-track ld-rv"><img src="/promo/gp_kaiten-640.webp" alt="Kaiten Tokyo" loading="lazy" decoding="async" width="640" height="360" /><em class="ld-new"><span lang="sv">NY</span><span lang="en">NEW</span></em><div><strong>Kaiten Tokyo</strong><span lang="sv">Neo-Tokyo · staden som vänder sig upp och ner</span><span lang="en">Neo-Tokyo · the city that turns upside down</span></div></article>
-+        <article class="ld-track ld-rv"><img src="/promo/gp_neon-640.webp" alt="Neon City" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Neon City</strong><span lang="sv">Natt · hopp, hål & chikaner</span><span lang="en">Night · jumps, gaps & chicanes</span></div></article>
-+        <article class="ld-track ld-rv"><img src="/promo/gp_cyber-640.webp" alt="Chrome Spire" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Chrome Spire</strong><span lang="sv">Natt · regn, spiral & två vägval</span><span lang="en">Night · rain, spiral & two forks</span></div></article>
-+        <article class="ld-track ld-rv"><img src="/promo/gp_abyss-640.webp" alt="The Deep" loading="lazy" decoding="async" width="640" height="360" /><div><strong>The Deep</strong><span lang="sv">Under ytan · dyk, spiraler & två vägval</span><span lang="en">Underwater · dives, spirals & two routes</span></div></article>
-+        <article class="ld-track ld-rv"><img src="/promo/gp_cryo-640.webp" alt="Cryo Circuit" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Cryo Circuit</strong><span lang="sv">Snö & is · glaciärtunnel, korkskruv & vägval</span><span lang="en">Snow & ice · glacier tunnel, corkscrew & routes</span></div></article>
-+        <article class="ld-track ld-rv"><img src="/promo/gp_mecha-640.webp" alt="Titan Works" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Titan Works</strong><span lang="sv">Mecha · loopar, spiraler & korkskruvar</span><span lang="en">Mecha · loops, spirals & corkscrews</span></div></article>
-+        <article class="ld-track ld-rv"><img src="/promo/gp_dusk-640.webp" alt="Ember Canyon" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Ember Canyon</strong><span lang="sv">Skymning · ravin, genväg & tunnel</span><span lang="en">Dusk · canyon, shortcut & tunnel</span></div></article>
-+        <article class="ld-track ld-rv"><img src="/promo/gp_sun-640.webp" alt="Sun Coast" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Sun Coast</strong><span lang="sv">Dag · tunnel, hopp & hårnålar</span><span lang="en">Day · tunnel, jumps & hairpins</span></div></article>
++        <article class="ld-track ld-rv"><img src="/promo/gp_kaiten-640.webp" alt="Kaiten Tokyo" loading="lazy" decoding="async" width="640" height="360" /><em class="ld-new"><span lang="sv">NY</span><span lang="en">NEW</span></em><div><strong>Kaiten Tokyo</strong><span lang="sv">Neo-Tokyo · staden där du kör upp och ner</span><span lang="en">Neo-Tokyo · the city that turns upside down</span></div></article>
++        <article class="ld-track ld-rv"><img src="/promo/gp_neon-640.webp" alt="Neon City" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Neon City</strong><span lang="sv">Natt · hopp, hål och chikaner</span><span lang="en">Night · jumps, gaps & chicanes</span></div></article>
++        <article class="ld-track ld-rv"><img src="/promo/gp_cyber-640.webp" alt="Chrome Spire" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Chrome Spire</strong><span lang="sv">Natt · regn, spiral och två vägval</span><span lang="en">Night · rain, spiral & two forks</span></div></article>
++        <article class="ld-track ld-rv"><img src="/promo/gp_abyss-640.webp" alt="The Deep" loading="lazy" decoding="async" width="640" height="360" /><div><strong>The Deep</strong><span lang="sv">Under havet · dyk, spiraler och två vägval</span><span lang="en">Underwater · dives, spirals & two routes</span></div></article>
++        <article class="ld-track ld-rv"><img src="/promo/gp_cryo-640.webp" alt="Cryo Circuit" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Cryo Circuit</strong><span lang="sv">Snö och is · glaciärtunnel, korkskruv och vägval</span><span lang="en">Snow & ice · glacier tunnel, corkscrew & routes</span></div></article>
++        <article class="ld-track ld-rv"><img src="/promo/gp_mecha-640.webp" alt="Titan Works" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Titan Works</strong><span lang="sv">Robotfabrik · loopar, spiraler och korkskruvar</span><span lang="en">Mecha · loops, spirals & corkscrews</span></div></article>
++        <article class="ld-track ld-rv"><img src="/promo/gp_dusk-640.webp" alt="Ember Canyon" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Ember Canyon</strong><span lang="sv">Skymning · ravin, genväg och tunnel</span><span lang="en">Dusk · canyon, shortcut & tunnel</span></div></article>
++        <article class="ld-track ld-rv"><img src="/promo/gp_sun-640.webp" alt="Sun Coast" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Sun Coast</strong><span lang="sv">Dag · tunnel, hopp och hårnålskurvor</span><span lang="en">Day · tunnel, jumps & hairpins</span></div></article>
 +        </div>
 +      </section>
 +
 +    <figure class="ld-shot right" style="--k:#19e6ff">
 +      <img src="/promo/duo.webp" srcset="/promo/duo-960.webp 960w, /promo/duo.webp 1920w" sizes="100vw" alt="Lans & Mammoth" loading="lazy" decoding="async" width="1920" height="1080" />
-+      <figcaption class="ld-rv"><div class="ld-name">Lans & Mammoth</div><div class="ld-role"><span lang="sv">Alla åtta skepp går att välja direkt. Inget behöver låsas upp.</span><span lang="en">All eight ships are available right away. Nothing to unlock.</span></div><span class="ld-stat"><span lang="sv">Välj ditt skepp</span><span lang="en">Pick your ship</span></span></figcaption>
++      <figcaption class="ld-rv"><div class="ld-name">Lans & Mammoth</div><div class="ld-role"><span lang="sv">Alla åtta skepp går att välja från start.</span><span lang="en">All eight ships are available right away. Nothing to unlock.</span></div><span class="ld-stat"><span lang="sv">Välj skepp</span><span lang="en">Pick your ship</span></span></figcaption>
 +    </figure>
 +
 +      <section class="ld-final">
 +        <picture><img src="/promo/hero-alt-960.webp" alt="" loading="lazy" decoding="async" width="960" height="540" /></picture>
 +        <div class="ld-kicker ld-rv" style="justify-content:center"><span lang="sv">Gratis</span><span lang="en">Free</span></div>
 +        <h2 class="ld-h ld-rv"><span lang="sv">Kör ett <em>varv</em></span><span lang="en">Take a <em>lap</em></span></h2>
-+        <p class="ld-lead ld-rv"><span lang="sv">Inget konto och ingen nedladdning. Lägg spelet på hemskärmen så får du helskärm.</span><span lang="en">No account, no download. Add it to your home screen to play full screen.</span></p>
++        <p class="ld-lead ld-rv"><span lang="sv">Du behöver inget konto. Lägg spelet på hemskärmen så spelar du i helskärm.</span><span lang="en">No account, no download. Add it to your home screen to play full screen.</span></p>
 +        <button class="ld-cta ld-rv" type="button" data-play><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span lang="sv">Spela nu</span><span lang="en">Play now</span></button>
 +      </section>
 +      <footer class="ld-foot">FLUX ZERO · <span lang="sv">Ett indiespel</span><span lang="en">An indie game</span> · 2026</footer>
