@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PREVIEW, photoTex } from './preview';
 
 /**
  * Molntäcke över stadsbanorna: långsamt drivande moln som lyses upp underifrån av stadens neon
@@ -44,8 +45,13 @@ function noise(): THREE.DataTexture {
 export function cityClouds(theme: string): THREE.Mesh | null {
   const l = LOOKS[theme];
   if (!l) return null;
+  // förhandsversionen: fotograferat molntäcke (Poly Haven "overcast_soil_puresky", CC0), gråskala, övre halvklotet
+  const photo = PREVIEW ? photoTex('clouds_photo.webp', false) : null;
+  if (photo) photo.wrapT = THREE.ClampToEdgeWrapping;
   const mat = new THREE.ShaderMaterial({
+    defines: photo ? { PHOTO: '' } : {},
     uniforms: {
+      tP: { value: photo },
       tN: { value: noise() },
       time: cloudTime,
       glow: { value: new THREE.Color(l.glow) },
@@ -61,7 +67,7 @@ export function cityClouds(theme: string): THREE.Mesh | null {
         gl_Position = p.xyww; // längst bort
       }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D tN; uniform float time; uniform vec3 glow; uniform vec3 top; uniform float cover; uniform float alpha;
+      uniform sampler2D tN, tP; uniform float time; uniform vec3 glow; uniform vec3 top; uniform float cover; uniform float alpha;
       varying vec3 vDir;
       float fbm(vec2 p) {
         float a = texture2D(tN, p).r * 0.55;
@@ -75,14 +81,30 @@ export function cityClouds(theme: string): THREE.Mesh | null {
         // moln på ett plan högt över staden: mindre och tätare mot horisonten
         vec2 uv = d.xz / (d.y + 0.08) * 0.11;
         vec2 drift = vec2(time * 0.0016, time * 0.0007);
+      #ifdef PHOTO
+        // ekvirektangulärt: u = väderstreck (driver långsamt), v = höjd (bildens överkant = zenit)
+        float u = atan(d.z, d.x) / 6.2831853 + 0.5 + time * 0.0004;
+        float pv = 1.0 - acos(clamp(d.y, 0.0, 1.0)) / 1.5707963;
+        // sömmen där atan slår om: ta derivatan från en förskjuten kopia så mipnivån inte hoppar
+        float uB = fract(u + 0.5);
+        vec2 gx = vec2(dFdx(u), dFdx(pv)), gy = vec2(dFdy(u), dFdy(pv));
+        if (abs(gx.x) > 0.25 || abs(gy.x) > 0.25) { gx.x = dFdx(uB); gy.x = dFdy(uB); }
+        float n = textureGrad(tP, vec2(fract(u), pv), gx, gy).r;
+        float dens = smoothstep(cover - 0.15, cover + 0.15, n);
+      #else
         float n = fbm(uv + drift);
         float n2 = texture2D(tN, uv * 0.37 - drift * 0.6).g;
         float dens = smoothstep(cover - 0.12, cover + 0.22, n * 0.75 + n2 * 0.35);
+      #endif
         // undersidan lyses upp av staden (starkast nära horisonten), toppen är mörk
         float hz = 1.0 - smoothstep(0.0, 0.55, d.y);
         float under = smoothstep(0.35, 0.75, n) ;
         vec3 col = mix(top, glow * 0.55, hz * 0.8 + (1.0 - under) * 0.25);
         col += glow * 0.25 * pow(hz, 3.0) * dens;
+      #ifdef PHOTO
+        // fotots ljusa molnkanter fångar stadens sken
+        col += glow * 0.4 * smoothstep(0.45, 0.95, n) * dens;
+      #endif
         // tona ut precis vid horisonten (dis tar över) och rakt upp
         float a = dens * alpha * smoothstep(0.0, 0.06, d.y) * (1.0 - smoothstep(0.75, 1.0, d.y) * 0.5);
         gl_FragColor = vec4(col, a);

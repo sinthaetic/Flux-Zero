@@ -965,7 +965,7 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
   }
 
   /** Förhandsversion: futuristisk vägbana – kompositplattor med fogar, neonkanter, LED-stift och pilmarkering i mitten. */
-  previewRoad(cols: [number, number], base: number, hex = false, trackLen = 8000, photo = false): void {
+  previewRoad(cols: [number, number], base: number, hex = false, trackLen = 8000, photo = 0): void {
     if (hex) return this.previewHexRoad(cols, base, trackLen);
     for (const m of this.roadMats) {
       if (m.userData.pvRoad) continue;
@@ -980,6 +980,7 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
         pvRoadBase: { value: new THREE.Color(base) },
         pvT: emberTime,
         pvAsph: { value: photo ? asphaltTex() : null },
+        pvAsphK: { value: photo },
       };
       m.onBeforeCompile = (sh, r) => {
         prev.call(m, sh, r);
@@ -993,6 +994,7 @@ varying vec2 vRoadUv;
 uniform vec3 pvRoadA, pvRoadB, pvRoadBase;
 uniform float pvT;
 uniform sampler2D pvAsph;
+uniform float pvAsphK;
 ${photo ? '#define PV_ASPH' : ''}
 float rH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 // mjuk linje med kantutjämning: avstånd d, halv bredd w
@@ -1030,13 +1032,13 @@ diffuseColor.rgb *= mix(1.0, asp.r * 2.0, 0.6);
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;')
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 #ifdef PV_ASPH
-roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar), 0.04, 1.0);
+roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar * pvAsphK), 0.04, 1.0);
 #endif`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 #ifdef PV_ASPH
 {
   // relief ur asfaltens ljushet (som bumpmap), tonas bort på avstånd där den bara skulle flimra
-  vec2 dH = vec2(dFdx(asp.b), dFdy(asp.b)) * 0.5 * aaFar * aaFar;
+  vec2 dH = vec2(dFdx(asp.b), dFdy(asp.b)) * 0.5 * aaFar * aaFar * max(pvAsphK * 2.0 - 1.0, 0.0);
   vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);
   vec3 r1 = cross(sY, normal), r2 = cross(normal, sX);
   float det = dot(sX, r1) * faceDirection;

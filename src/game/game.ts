@@ -338,7 +338,7 @@ export class Game {
         ice: [0x19e6ff, 0xff5ae0, 0x2c3848], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
       };
       const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
-      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'day' || th === 'dusk');
+      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'tokyo' ? 0 : th === 'day' || th === 'dusk' ? 1 : 0.3);
       this.world.previewBarriers([rc[0], rc[1]]);
       this.world.previewGate(this.pvGate, rc[0]);
       this.world.previewArches(this.pvArch);

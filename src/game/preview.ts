@@ -214,6 +214,9 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0x151a26, metalness: 0.6, roughness: 0.34, envMapIntensity: 0.9 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.pvSnow = facadeSnow;
+    // fotograferade fasadplattor (Poly Haven "concrete_tile_facade", CC0, 2,09 m per bild) mellan fönstren
+    sh.uniforms.fcCol = { value: photoTex('facade_col.webp', true) };
+    sh.uniforms.fcNr = { value: photoTex('facade_nr.webp', false) };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;\nvarying float vPvH;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -236,16 +239,29 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
         varying float vPvId;
         varying float vPvH;
         uniform float pvSnow;
+        uniform sampler2D fcCol, fcNr;
         float pvHash(vec2 p) {
           vec3 p3 = fract(vec3(mod(p.xyx, 4096.0)) * 0.1031);
           p3 += dot(p3, p3.yzx + 33.33);
           return fract((p3.x + p3.y) * p3.z);
         }`)
       .replace('#include <color_fragment>', `
+        vec3 fcN = normalize(vPvN);
+        vec3 fcT = abs(fcN.y) < 0.6 ? normalize(cross(vec3(0.0, 1.0, 0.0), fcN)) : vec3(1.0, 0.0, 0.0);
+        vec2 fcUv = (abs(fcN.y) < 0.6 ? vec2(dot(vPvPos, fcT), vPvPos.y) : vPvPos.xz) / 2.09;
+        vec4 fcNR = texture2D(fcNr, fcUv);
+        // fotots variation runt dess medelfärg, så att byggnadens egen ton blir kvar
+        diffuseColor.rgb *= min(texture2D(fcCol, fcUv).rgb / vec3(0.031, 0.0325, 0.0377), vec3(2.5));
         float pvSnowK = pvSnow * smoothstep(0.5, 0.75, normalize(vPvN).y);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.88, 0.96), pvSnowK);`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n        metalnessFactor = mix(metalnessFactor, 0.0, pvSnowK);')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.75, pvSnowK);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(clamp(roughnessFactor * (0.5 + fcNR.b), 0.08, 1.0), 0.75, pvSnowK);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec2 fn = (fcNR.xy * 2.0 - 1.0) * (1.0 - pvSnowK);
+          vec3 fcB = abs(fcN.y) < 0.6 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+          normal = normalize(normal + mat3(viewMatrix) * (fcT * fn.x + fcB * fn.y) * 0.8);
+        }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           vec3 pn = normalize(vPvN);
@@ -266,8 +282,14 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
             float kind = fract(h * 13.7);
             vec3 wc = kind < 0.62 ? vec3(1.0, 0.76, 0.48) : kind < 0.88 ? vec3(0.62, 0.84, 1.0) : tint * 1.1 + 0.1;
             wc *= 0.6 + 0.4 * fract(h * 31.3);
+            // rummet bakom glaset: ljusare upptill (taklampor), persienner neddragna en bit i vissa, en mittpost
+            float iy = clamp((fq.y - 0.26) / 0.5, 0.0, 1.0);
+            float blind = step(0.45, fract(h * 7.13)) * fract(h * 5.31) * 0.8;
+            float room = (0.8 + 0.5 * iy) * (1.0 - 0.72 * step(1.0 - blind, iy)) * (0.85 + 0.15 * step(0.5, fract(fq.x * 6.0 + h)));
+            room *= 1.0 - 0.8 * (1.0 - smoothstep(0.008, 0.022, abs(fq.x - 0.5)));
             float aa = clamp(max(fwidth(q.x), fwidth(q.y)), 0.0, 1.0);
-            float pat = mix(win * lit, 0.085, smoothstep(0.14, 0.45, aa));
+            room = mix(room, 0.8, smoothstep(0.03, 0.12, aa));
+            float pat = mix(win * lit * room, 0.085, smoothstep(0.14, 0.45, aa));
             totalEmissiveRadiance += wc * pat * 1.1;
           }
         }`)
@@ -280,7 +302,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
         }
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'pvfacade';
+  m.customProgramCacheKey = () => 'pvfacade_ph';
   return m;
 }
 
