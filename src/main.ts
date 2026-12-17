@@ -25,6 +25,7 @@ import { createStore, logPlay, sendFeedback, setLeaderboardTrack } from './data/
 import { specialOf } from './game/specials';
 import { fmtTime } from './data/format';
 import { bestKeyFor, lapMedal, nextMedal, rank } from './game/medals';
+import { award, raceParts, colorPick } from './game/progress';
 import { shareTime, copyLink } from './data/share';
 import { wakeLock } from './wakelock';
 import { SHIPS, loadShipGlbs, type ShipId } from './game/shipmodels';
@@ -38,6 +39,7 @@ const root = document.getElementById('ui') as HTMLElement;
 
 let trackId = load<string>('track', 'neon');
 const game = new Game(canvas, trackDef(trackId));
+game.ship.setGlow(colorPick().hex);
 void loadShipGlbs(import.meta.env.BASE_URL, load<string>('ship', 'vektor'), () => game.refreshShipModels()).then((ok) => ok && game.refreshShipModels());
 trackId = game.track.def.id;
 setLeaderboardTrack(trackId);
@@ -242,6 +244,10 @@ const actions: Actions = {
         bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
         game.bestLapMs = bestLapMs;
         showMenu();
+        break;
+      case 'engineColor':
+        save('engineColor', v);
+        game.ship.setGlow(colorPick().hex);
         break;
       case 'diff':
         diff = v as Difficulty;
@@ -569,6 +575,8 @@ async function onChallengeFinish(c: Challenge, total: number): Promise<void> {
   if (rec.newBest) setTimeout(() => audio.recordSfx(), 900);
   ui.showHud(false);
   ui.showChallengeResult({ totalMs: total, name, bestMs: rec.best, newBest: rec.newBest, streak: rec.streak, info });
+  const xp = award([{ key: 'xpDaily', xp: 120 }, ...(rec.newBest ? [{ key: 'xpPb' as const, xp: 40 }] : [])]);
+  ui.toast(`+${xp.gain} XP${xp.after.level > xp.before.level ? ` · ${t('levelUp', { n: xp.after.level })}` : ''}`);
   if (name) void submitDaily(c, name);
 }
 
@@ -618,9 +626,10 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
   } else music.play('menu');
   ui.showHud(false);
   const medal = lapMedal(trackId, best);
+  const xp = award(raceParts({ place, laps: laps.length, pb, medalSteps: Math.max(0, rank(medal) - rank(lapMedal(trackId, prevBest))) }));
   ui.showResults({
     totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, standing: beatsOwn ? undefined : onList, place, nextTrackName: t(nextTrackDef().nameKey),
-    medal, newMedal: rank(medal) > rank(lapMedal(trackId, prevBest)), next: nextMedal(trackId, Math.min(best, prevBest)),
+    medal, newMedal: rank(medal) > rank(lapMedal(trackId, prevBest)), next: nextMedal(trackId, Math.min(best, prevBest)), xp,
   });
 }
 music.onEnded = (n) => {

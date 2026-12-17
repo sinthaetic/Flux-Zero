@@ -5,6 +5,7 @@ import { TRACKS } from '../game/tracks';
 import { Track, type TrackDef } from '../game/track';
 import type { ItemId } from '../game/items';
 import { fmtTime } from '../data/format';
+import { currentLevel, titleFor, ENGINE_COLORS, colorPick, type XpAward } from '../game/progress';
 import { bestFor, lapMedal, nextMedal, MEDAL_ICONS, MEDAL_NAMES, type LapMedal } from '../game/medals';
 import type { ScoreEntry } from '../data/leaderboard';
 import { Minimap } from './minimap';
@@ -40,7 +41,7 @@ export interface Actions {
   openShips(): void;
   shipStep(dir: number): void;
   saveScore(name: string): void;
-  setting(key: 'haptics' | 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
+  setting(key: 'haptics' | 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff' | 'track' | 'engineColor', value: string | number | boolean): void;
   copyLink(): void;
   dismissInApp(): void;
 }
@@ -98,6 +99,32 @@ export interface ResultData {
   medal: LapMedal;
   newMedal: boolean;
   next: { medal: LapMedal; ms: number } | null;
+  xp: XpAward;
+}
+
+function levelChip(): string {
+  const l = currentLevel();
+  return `<div class="lvl"><b>${t('levelShort', { n: l.level })}</b><span>${t(titleFor(l.level))}</span><i class="xpbar"><i style="width:${Math.round((l.into / l.need) * 100)}%"></i></i></div>`;
+}
+
+const hexCss = (h: number | 'rainbow' | null, fallback: number): string =>
+  h === 'rainbow' ? 'conic-gradient(#ff2bd6,#ffc21f,#b6ff2a,#19e6ff,#9a5cff,#ff2bd6)' : `#${(h ?? fallback).toString(16).padStart(6, '0')}`;
+
+function xpStrip(x: XpAward): string {
+  const a = x.after;
+  const up = a.level > x.before.level;
+  const from = up ? 0 : Math.round((x.before.into / x.before.need) * 100);
+  const to = Math.round((a.into / a.need) * 100);
+  const parts = x.parts.map((p) => `${t(p.key)} +${p.xp}`).join(' · ');
+  const unl = x.unlocked
+    .map((u) => (u.kind === 'color' ? t('unlockColor', { name: t(u.c.key) }) : t('unlockTitle', { name: t(u.key) })))
+    .map((txt) => `<li>${txt}</li>`)
+    .join('');
+  return `<div class="xp-strip">
+      <div class="xp-top"><b>${up ? `<em class="chip">${t('levelUp', { n: a.level })}</em>` : t('levelShort', { n: a.level })}</b><span>${parts}</span><b class="xp-gain">+${x.gain} XP</b></div>
+      <i class="xpbar big"><i style="--from:${from}%;--to:${to}%"></i></i>
+      ${unl ? `<ul class="unl">${unl}</ul>` : ''}
+    </div>`;
 }
 
 function medalBadge(m: LapMedal): string {
@@ -418,6 +445,7 @@ export class UI {
       `<div class="menu-main">
          <h1 class="logo">${wordmark()}</h1>
          <p class="tag">${t('tagline')}</p>
+         ${levelChip()}
          <div class="track-pick" role="group" aria-label="${t('track')}">
            ${TRACKS.map((k) => `<button class="tp ${k.id === trackId ? 'on' : ''}" data-track="${k.id}" aria-pressed="${k.id === trackId}">${trackOutline(k)}<em><b>${t(k.nameKey)}</b><span>${t(k.subKey)}</span></em>${medalBadge(lapMedal(k.id, bestFor(k.id)))}</button>`).join('')}
          </div>
@@ -756,6 +784,11 @@ export class UI {
          <p class="ss-role">${t(def.roleKey)}</p>
          <ul class="ss-stats">${bars}</ul>
          <p class="ss-special"><b>${t('special')}: ${t(('sp_' + SHIP_SPECIAL[def.id]) as StringKey)}</b> ${t(('spd_' + SHIP_SPECIAL[def.id]) as StringKey)}</p>
+         <div class="ss-colors" role="group" aria-label="${t('engineColor')}"><span>${t('engineColor')}</span>${ENGINE_COLORS.map((c) => {
+           const lock = c.level > currentLevel().level;
+           const on = colorPick().id === c.id;
+           return `<button class="sw ${on ? 'on' : ''} ${lock ? 'lock' : ''}" data-color="${c.id}" style="--c:${hexCss(c.hex, def.glow)}" title="${lock ? t('lockedAt', { n: c.level }) : t(c.key)}" aria-label="${t(c.key)}${lock ? ` (${t('lockedAt', { n: c.level })})` : ''}" ${lock ? 'aria-disabled="true"' : ''}>${lock ? c.level : ''}</button>`;
+         }).join('')}</div>
          <ul class="ss-traits"><li class="pro">${t(('pro' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li><li class="con">${t(('con' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li></ul>
          <div class="ss-nav">
            <button class="btn icon" data-act="prev" aria-label="${t('prev')}"><svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7-1.6 1.8L4 12l9.4-8.8z"/></svg></button>
@@ -766,6 +799,13 @@ export class UI {
        </div>`,
     );
     this.wire(s);
+    s.querySelectorAll<HTMLButtonElement>('.sw').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (b.classList.contains('lock')) return this.toast(b.title);
+        s.querySelectorAll('.sw').forEach((o) => o.classList.toggle('on', o === b));
+        this.a.setting('engineColor', b.dataset.color!);
+      }),
+    );
     let x0 = 0;
     s.addEventListener('touchstart', (e) => (x0 = e.touches[0].clientX), { passive: true });
     s.addEventListener(
@@ -809,6 +849,7 @@ export class UI {
              <p class="saved hidden" data-f="saved">${t('saved')}</p>
            </div>
          </div>
+         ${xpStrip(d.xp)}
          <footer>
            <button class="btn" data-act="share">${t('share')}</button>
            <button class="btn" data-act="menu">${t('toMenu')}</button>

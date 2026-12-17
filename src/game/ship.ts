@@ -175,6 +175,8 @@ export class Ship {
   }
   private flameGlow: THREE.Sprite[] = [];
   private baseGlow = 0x19e6ff;
+  /** Upplåst motorfärg (spelarens skepp): ett hex-värde, 'rainbow' eller null för skeppets egen. */
+  private glowPick: number | 'rainbow' | null = null;
   private flameCol = new THREE.Color(0x19e6ff);
   private flameMat = makeFlameMat(this.flameCol);
 
@@ -346,6 +348,12 @@ void main() {
   def: ShipDef = SHIPS[0];
   /** färg på specialens skimmer (sätts av spelet) */
   spColor = 0xffffff;
+  setGlow(g: number | 'rainbow' | null): void {
+    this.glowPick = g;
+    this.baseGlow = typeof g === 'number' ? g : this.def.glow;
+    for (const sp of this.flameGlow) (sp.material as THREE.SpriteMaterial).color.setHex(this.baseGlow);
+  }
+
   setModel(def: ShipDef): void {
     this.def = def;
     for (const c of [...this.body.children]) {
@@ -357,7 +365,7 @@ void main() {
     }
     this.flames = [];
     this.flameGlow = [];
-    this.baseGlow = def.glow;
+    this.baseGlow = typeof this.glowPick === 'number' ? this.glowPick : def.glow;
     this.stats = def.stats;
     this.traits = { ...DEFAULT_TRAITS, ...def.traits };
     const st = def.stats;
@@ -880,7 +888,9 @@ void main() {
     fu.boost.value = this.boostK;
     fu.power.value = pw;
     fu.scroll.value = this.flameScroll;
-    col.setHex(this.baseGlow).lerp(BOOST_COL, this.boostK);
+    if (this.glowPick === 'rainbow') col.setHSL((this.t * 0.12) % 1, 1, 0.55);
+    else col.setHex(this.baseGlow);
+    col.lerp(BOOST_COL, this.boostK);
     if (this.braking) col.setHex(0xff2b4a);
     this.flames.forEach((f2, i) => {
       const own = 1 + Math.sin(this.t * 29 + i * 2.1 + this.flameSeed) * 0.05 * pw;
