@@ -24,7 +24,7 @@ const PALS: Record<Theme, EnvPal> = {
 
 /** Förhandsversionen: fotograferad nattstad (Poly Haven "shanghai_bund", CC0) som reflektion på stadsbanorna.
  *  Lagrad som värde / 8 i sRGB (1024×512). Färgas mot banans egen ton; ljuspanelerna ligger kvar, svagare. */
-const PHOTO_THEMES: Theme[] = ['night', 'tokyo', 'cyber', 'mecha', 'ice'];
+const PHOTO_THEMES: Theme[] = ['night', 'cyber', 'mecha', 'ice'];
 // ljusa teman (is, fabrikens glöd) bländade vägen i motljus: svagare foto där
 const PHOTO_GAIN: Partial<Record<Theme, number>> = { ice: 0.45, mecha: 0.75 };
 let cityPhoto: THREE.Texture | null = null;

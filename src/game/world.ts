@@ -1076,6 +1076,7 @@ roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar * p
         pvSecN: { value: nSec },
         pvLen: { value: trackLen },
         pvT: emberTime,
+        pvAsph: { value: asphaltTex() },
       };
       m.onBeforeCompile = (sh, r) => {
         prev.call(m, sh, r);
@@ -1089,6 +1090,7 @@ varying vec2 vRoadUv;
 uniform vec3 pvRoadA, pvRoadB, pvRoadBase;
 uniform vec3 pvSec[6];
 uniform float pvSecN, pvLen, pvT;
+uniform sampler2D pvAsph;
 float hH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float hLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }
 vec3 secCol(float s) {
@@ -1148,11 +1150,15 @@ lit = (lit + seamW * (0.03 + 0.07 * edgeFade + 0.6 * wave * (0.3 + 0.7 * rnd))) 
 float edgeL = hLine(abs(rx + 12.25), 0.22), edgeR = hLine(abs(rx - 12.25), 0.22);
 float tint = 0.85 + 0.3 * rnd;
 diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.6 * seamW);
+// fotograferad asfalt i plattorna (korn och fläckar), utan relief så att neonet inte glittrar
+vec2 aUv = vec2(rx, ry) / 3.5;
+vec4 asp = mix(texture2D(pvAsph, aUv), texture2D(pvAsph, aUv * 0.21 + 0.37), 0.35);
+diffuseColor.rgb *= mix(1.0, asp.r * 2.0, 0.6);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR, 0.0, 1.0) * 0.6);
 vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;');
       };
-      m.customProgramCacheKey = () => 'roadmirror_pvhex2';
+      m.customProgramCacheKey = () => 'roadmirror_pvhex2_asph';
       m.needsUpdate = true;
     }
   }
