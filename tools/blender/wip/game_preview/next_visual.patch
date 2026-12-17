@@ -1,5 +1,5 @@
 diff --git a/index.html b/index.html
-index 1d3e3f1..e989a65 100644
+index 1d3e3f1..0c9eab2 100644
 --- a/index.html
 +++ b/index.html
 @@ -31,8 +31,147 @@
@@ -40,9 +40,9 @@ index 1d3e3f1..e989a65 100644
 +          <img src="/promo/hero.webp" srcset="/promo/hero-960.webp 960w, /promo/hero.webp 1920w" sizes="100vw" alt="" fetchpriority="high" decoding="async" width="1920" height="1080" />
 +        </picture>
 +        <div class="ld-hero-in">
-+          <div class="ld-kicker ld-rv"><span lang="sv">Gratis · direkt i webbläsaren</span><span lang="en">Free · right in your browser</span></div>
++          <div class="ld-kicker ld-rv"><span lang="sv">Gratis · spelas i webbläsaren</span><span lang="en">Free · plays in your browser</span></div>
 +          <h1 class="ld-logo ld-rv"><span>FLUX</span><span>ZERO</span></h1>
-+          <p class="ld-tag ld-rv"><span lang="sv">Antigravitationsracing genom neonnatten. Luta, boosta och slå banrekordet.</span><span lang="en">Anti-gravity racing through the neon night. Tilt, boost and beat the track record.</span></p>
++          <p class="ld-tag ld-rv"><span lang="sv">Racing med svävande skepp. Vrid telefonen som en ratt, boosta på raksträckorna och försök slå banrekordet.</span><span lang="en">Racing with hovering ships. Turn your phone like a steering wheel, boost on the straights and try to beat the track record.</span></p>
 +          <div class="ld-row ld-rv">
 +            <button class="ld-cta" type="button" data-play><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span lang="sv">Spela nu</span><span lang="en">Play now</span></button>
 +            <a class="ld-ghost" href="#ldMore"><span lang="sv">Se mer</span><span lang="en">See more</span> ↓</a>
@@ -53,33 +53,33 @@ index 1d3e3f1..e989a65 100644
 +      </section>
 +
 +      <section class="ld-sec" id="ldMore">
-+        <div class="ld-kicker ld-rv"><span lang="sv">Ingen nedladdning</span><span lang="en">No download</span></div>
-+        <h2 class="ld-h ld-rv"><span lang="sv">Känn <em>farten</em></span><span lang="en">Feel the <em>speed</em></span></h2>
-+        <p class="ld-lead ld-rv"><span lang="sv">Svävande racerskepp, banor som vrider sig upp och ner och väder som slår om mitt i loppet. Öppna länken och kör – på telefonen, surfplattan eller datorn.</span><span lang="en">Hovering race ships, tracks that twist upside down and weather that turns mid-race. Open the link and race – on your phone, tablet or computer.</span></p>
++        <div class="ld-kicker ld-rv"><span lang="sv">Mobil och dator</span><span lang="en">Phone and computer</span></div>
++        <h2 class="ld-h ld-rv"><span lang="sv">Om <em>spelet</em></span><span lang="en">About the <em>game</em></span></h2>
++        <p class="ld-lead ld-rv"><span lang="sv">Du kör ett svävande skepp på banor med loopar, hopp och partier där du hänger upp och ner. Inget behöver installeras. Öppna länken på telefonen eller datorn och kör.</span><span lang="en">You fly a hovering ship on tracks with loops, jumps and stretches where you hang upside down. Nothing to install. Open the link on your phone or computer and go.</span></p>
 +        <div class="ld-feats">
-+          <div class="ld-feat ld-rv" style="--k:#19e6ff"><b>8</b><strong><span lang="sv">Banor</span><span lang="en">Tracks</span></strong><p><span lang="sv">Från neonstad och undervattenstunnlar till isglaciärer och ett Tokyo som vänder sig upp och ner.</span><span lang="en">From neon city and underwater tunnels to ice glaciers and a Tokyo that flips upside down.</span></p></div>
-+          <div class="ld-feat ld-rv" style="--k:#ff2bd6"><b>8</b><strong><span lang="sv">Skepp</span><span lang="en">Ships</span></strong><p><span lang="sv">Var och en med egen karaktär – nålen, tanken, glidaren, eldsjälen …</span><span lang="en">Each with its own character – the needle, the tank, the glider, the firebrand …</span></p></div>
-+          <div class="ld-feat ld-rv" style="--k:#ff9a1f"><b>⚡</b><strong><span lang="sv">Levande väder</span><span lang="en">Live weather</span></strong><p><span lang="sv">Regn som gör vägen blank, åska, snö – och faror som is, pressar och störfält.</span><span lang="en">Rain that turns the road glossy, thunder, snow – and hazards like ice, presses and glitch fields.</span></p></div>
-+          <div class="ld-feat ld-rv" style="--k:#b6ff2a"><b>🏆</b><strong><span lang="sv">Topplista</span><span lang="en">Leaderboard</span></strong><p><span lang="sv">Daglig utmaning, spökskepp och hemliga vägar att hitta. Hur snabb är du egentligen?</span><span lang="en">Daily challenge, ghost runs and secret routes to find. How fast are you, really?</span></p></div>
++          <div class="ld-feat ld-rv" style="--k:#19e6ff"><b>8</b><strong><span lang="sv">Banor</span><span lang="en">Tracks</span></strong><p><span lang="sv">Neonstad, undervattenstunnlar, glaciärer och ett Tokyo där du kör upp och ner.</span><span lang="en">Neon city, underwater tunnels, glaciers and a Tokyo where you drive upside down.</span></p></div>
++          <div class="ld-feat ld-rv" style="--k:#ff2bd6"><b>8</b><strong><span lang="sv">Skepp</span><span lang="en">Ships</span></strong><p><span lang="sv">De kör olika. Kestrel är byggd för fart, Mammoth tål mycket stryk.</span><span lang="en">They handle differently. Kestrel is built for speed, Mammoth takes a lot of hits.</span></p></div>
++          <div class="ld-feat ld-rv" style="--k:#ff9a1f"><b>⚡</b><strong><span lang="sv">Väder och faror</span><span lang="en">Weather and hazards</span></strong><p><span lang="sv">Regnet gör vägen blank. På vissa banor blir det åska eller snö, och du får se upp för is, pressar och störfält.</span><span lang="en">Rain makes the road shine. Some tracks get thunder or snow, and you have to watch out for ice, crushers and glitch fields.</span></p></div>
++          <div class="ld-feat ld-rv" style="--k:#b6ff2a"><b>🏆</b><strong><span lang="sv">Topplista</span><span lang="en">Leaderboard</span></strong><p><span lang="sv">En ny utmaning varje dag, spökskepp att jaga och några hemliga vägar. Var de ligger får du lista ut själv.</span><span lang="en">A new challenge every day, ghosts to chase and a few secret routes. Finding them is up to you.</span></p></div>
 +        </div>
 +      </section>
 +
 +    <figure class="ld-shot" style="--k:#ff9a1f">
 +      <img src="/promo/nose.webp" srcset="/promo/nose-960.webp 960w, /promo/nose.webp 1920w" sizes="100vw" alt="Kestrel" loading="lazy" decoding="async" width="1920" height="1080" />
-+      <figcaption class="ld-rv"><div class="ld-name">Kestrel</div><div class="ld-role"><span lang="sv">Nålen – för dig som kör rent och snabbt på raksträckorna.</span><span lang="en">The needle – for clean, fast driving on the straights.</span></div><span class="ld-stat"><span lang="sv">Topphastighet 9/10</span><span lang="en">Top speed 9/10</span></span></figcaption>
++      <figcaption class="ld-rv"><div class="ld-name">Kestrel</div><div class="ld-role"><span lang="sv">Byggd för toppfart. Kör rena linjer på raksträckorna så är den svår att komma ikapp.</span><span lang="en">Built for top speed. Hold clean lines on the straights and it is hard to catch.</span></div><span class="ld-stat"><span lang="sv">Topphastighet 9/10</span><span lang="en">Top speed 9/10</span></span></figcaption>
 +    </figure>
 +    <figure class="ld-shot right" style="--k:#ff2bd6">
 +      <img src="/promo/chase.webp" srcset="/promo/chase-960.webp 960w, /promo/chase.webp 1920w" sizes="100vw" alt="Mammoth" loading="lazy" decoding="async" width="1920" height="1080" />
-+      <figcaption class="ld-rv"><div class="ld-name">Mammoth</div><div class="ld-role"><span lang="sv">Tanken – lugn och orubblig, ingen knuff stoppar den.</span><span lang="en">The tank – calm and unshakable, no shove can stop it.</span></div><span class="ld-stat"><span lang="sv">Sköld 9/10</span><span lang="en">Shield 9/10</span></span></figcaption>
++      <figcaption class="ld-rv"><div class="ld-name">Mammoth</div><div class="ld-role"><span lang="sv">Tung och stabil. Den låter sig inte knuffas undan.</span><span lang="en">Heavy and steady. It does not get pushed around.</span></div><span class="ld-stat"><span lang="sv">Sköld 9/10</span><span lang="en">Shield 9/10</span></span></figcaption>
 +    </figure>
 +    <figure class="ld-shot" style="--k:#b08cff">
 +      <img src="/promo/side.webp" srcset="/promo/side-960.webp 960w, /promo/side.webp 1920w" sizes="100vw" alt="Shard" loading="lazy" decoding="async" width="1920" height="1080" />
-+      <figcaption class="ld-rv"><div class="ld-name">Shard</div><div class="ld-role"><span lang="sv">Dragstern – teknisk och skarp, bäst i chikaner och efter hopp.</span><span lang="en">The dragster – technical and sharp, best in chicanes and after jumps.</span></div><span class="ld-stat"><span lang="sv">Styrning 8/10</span><span lang="en">Handling 8/10</span></span></figcaption>
++      <figcaption class="ld-rv"><div class="ld-name">Shard</div><div class="ld-role"><span lang="sv">Vass i chikaner och lätt att räta upp efter hopp.</span><span lang="en">Sharp through chicanes and easy to straighten out after jumps.</span></div><span class="ld-stat"><span lang="sv">Styrning 8/10</span><span lang="en">Handling 8/10</span></span></figcaption>
 +    </figure>
 +
 +      <section class="ld-sec">
 +        <div class="ld-kicker ld-rv"><span lang="sv">Ur spelet</span><span lang="en">In-game</span></div>
-+        <h2 class="ld-h ld-rv"><span lang="sv">Åtta banor. <em>Ingen är den andra lik.</em></span><span lang="en">Eight tracks. <em>No two alike.</em></span></h2>
++        <h2 class="ld-h ld-rv"><span lang="sv">Åtta <em>banor</em></span><span lang="en">Eight <em>tracks</em></span></h2>
 +        <div class="ld-gp ld-rv">
 +          <img class="big" src="/promo/gp_big.webp" alt="" loading="lazy" decoding="async" width="1280" height="720" />
 +          <img src="/promo/gp_s1.webp" alt="" loading="lazy" decoding="async" width="640" height="360" />
@@ -100,17 +100,17 @@ index 1d3e3f1..e989a65 100644
 +
 +    <figure class="ld-shot right" style="--k:#19e6ff">
 +      <img src="/promo/duo.webp" srcset="/promo/duo-960.webp 960w, /promo/duo.webp 1920w" sizes="100vw" alt="Lans & Mammoth" loading="lazy" decoding="async" width="1920" height="1080" />
-+      <figcaption class="ld-rv"><div class="ld-name">Lans & Mammoth</div><div class="ld-role"><span lang="sv">Två skepp är upplåsta från start. Resten väntar på dig ute på banorna.</span><span lang="en">Two ships are unlocked from the start. The rest are waiting out on the tracks.</span></div><span class="ld-stat"><span lang="sv">Välj ditt skepp</span><span lang="en">Pick your ship</span></span></figcaption>
++      <figcaption class="ld-rv"><div class="ld-name">Lans & Mammoth</div><div class="ld-role"><span lang="sv">Alla åtta skepp går att välja direkt. Inget behöver låsas upp.</span><span lang="en">All eight ships are available right away. Nothing to unlock.</span></div><span class="ld-stat"><span lang="sv">Välj ditt skepp</span><span lang="en">Pick your ship</span></span></figcaption>
 +    </figure>
 +
 +      <section class="ld-final">
 +        <picture><img src="/promo/hero-alt-960.webp" alt="" loading="lazy" decoding="async" width="960" height="540" /></picture>
-+        <div class="ld-kicker ld-rv" style="justify-content:center"><span lang="sv">Redo?</span><span lang="en">Ready?</span></div>
-+        <h2 class="ld-h ld-rv"><span lang="sv">Startlinjen <em>väntar</em></span><span lang="en">The grid <em>is waiting</em></span></h2>
-+        <p class="ld-lead ld-rv"><span lang="sv">Gratis, inga konton, ingen nedladdning. Tips: lägg till spelet på hemskärmen för helskärm.</span><span lang="en">Free, no accounts, no download. Tip: add the game to your home screen for full screen.</span></p>
++        <div class="ld-kicker ld-rv" style="justify-content:center"><span lang="sv">Gratis</span><span lang="en">Free</span></div>
++        <h2 class="ld-h ld-rv"><span lang="sv">Kör ett <em>varv</em></span><span lang="en">Take a <em>lap</em></span></h2>
++        <p class="ld-lead ld-rv"><span lang="sv">Inget konto och ingen nedladdning. Lägg spelet på hemskärmen så får du helskärm.</span><span lang="en">No account, no download. Add it to your home screen to play full screen.</span></p>
 +        <button class="ld-cta ld-rv" type="button" data-play><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span lang="sv">Spela nu</span><span lang="en">Play now</span></button>
 +      </section>
-+      <footer class="ld-foot">FLUX ZERO · <span lang="sv">Ett indiespel byggt för webben</span><span lang="en">An indie game built for the web</span> · 2026</footer>
++      <footer class="ld-foot">FLUX ZERO · <span lang="sv">Ett indiespel</span><span lang="en">An indie game</span> · 2026</footer>
 +      <script>
 +        (function () {
 +          var root = document.getElementById('landing'), html = document.documentElement, w = window;
