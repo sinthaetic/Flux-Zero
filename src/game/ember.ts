@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Track } from './track';
-import { emberTime } from './preview';
+import { emberTime, photoTex } from './preview';
 
 /**
  * Ember Canyon: basaltväg med glödande värmesprickor, svävande glöd i luften,
@@ -65,7 +65,36 @@ export function addEmberRock(m: THREE.MeshStandardMaterial): void {
   const prevKey = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = (sh, r) => {
     prev.call(m, sh, r);
+    // fotograferad mörk sten (Poly Haven "dark_rock", CC0), triplanar eftersom klipporna saknar UV
+    sh.uniforms.erCol = { value: photoTex('drock_col.webp', true) };
+    sh.uniforms.erNr = { value: photoTex('drock_nr.webp', false) };
+    sh.vertexShader = sh.vertexShader
+      .replace('varying vec3 vEmPos;', 'varying vec3 vEmPos;\nvarying vec3 vEmN;')
+      .replace('vEmPos = (modelMatrix * emW).xyz;', `vEmPos = (modelMatrix * emW).xyz;
+          {
+            vec3 eN = objectNormal;
+            #ifdef USE_INSTANCING
+              eN = mat3(instanceMatrix) * eN;
+            #endif
+            vEmN = normalize(mat3(modelMatrix) * eN);
+          }`);
     sh.fragmentShader = sh.fragmentShader
+      .replace('varying vec3 vEmPos;', `varying vec3 vEmPos;
+varying vec3 vEmN;
+uniform sampler2D erCol, erNr;
+vec3 erW(vec3 n) { vec3 w = pow(abs(n), vec3(4.0)); return w / (w.x + w.y + w.z); }
+vec4 erTp(sampler2D t, vec3 p, vec3 w, float k) {
+  return texture2D(t, p.zy * k) * w.x + texture2D(t, p.xz * k) * w.y + texture2D(t, p.xy * k) * w.z;
+}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  vec3 w = erW(normalize(vEmN));
+  vec2 nX = texture2D(erNr, vEmPos.zy / 10.0).xy * 2.0 - 1.0;
+  vec2 nY = texture2D(erNr, vEmPos.xz / 10.0).xy * 2.0 - 1.0;
+  vec2 nZ = texture2D(erNr, vEmPos.xy / 10.0).xy * 2.0 - 1.0;
+  vec3 dW = vec3(0.0, nX.y, nX.x) * w.x + vec3(nY.x, 0.0, nY.y) * w.y + vec3(nZ.x, nZ.y, 0.0) * w.z;
+  normal = normalize(normal + mat3(viewMatrix) * dW * 1.4);
+}`)
       .replace('uniform float pvT;', `uniform float pvT;
 float erH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float erN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -82,6 +111,12 @@ float erN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   // varmare, rostiga skikt emellanåt
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 0.82, 0.62), smoothstep(0.92, 1.0, strata) * 0.6);
   roughnessFactor = clamp(roughnessFactor * (0.85 + 0.3 * grain), 0.3, 1.0);
+  // fotots struktur: nära 10 m per bildruta, långt 36 m; delat med bildens medelfärg så att bergets ton blir kvar
+  vec3 w = erW(normalize(vEmN));
+  vec3 pc = erTp(erCol, p, w, 1.0 / 10.0).rgb * 0.6 + erTp(erCol, p, w, 1.0 / 36.0).rgb * 0.4;
+  // kontrasten förstärkt: annars drunknar stenens struktur i skymningsljuset
+  diffuseColor.rgb *= min(pow(pc / vec3(0.0137, 0.0104, 0.0078), vec3(1.7)), vec3(4.0));
+  roughnessFactor = mix(roughnessFactor, erTp(erNr, p, w, 1.0 / 10.0).b, 0.5);
 }`);
   };
   m.customProgramCacheKey = () => prevKey() + '_emrock';

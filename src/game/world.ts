@@ -1336,6 +1336,12 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
     this.previewSea(0x03141e, 0.11);
   }
 
+  /** Förhandsversion: fotohimmel bakom de målade bergen. Den målade himlen, solen och molnen döljs. */
+  previewSkyPhoto(): void {
+    if (this.sky) this.sky.visible = false;
+    for (const o of this.skyFollow) if ((o as THREE.Sprite).isSprite) o.visible = false;
+  }
+
   /** Förhandsversion: riktigt hav – PBR-yta som speglar himlen, vågor i shadern, solglitter. */
   previewSea(deep: number, rough: number, env: THREE.Texture | null | false = null, tint = 0x05171a): void {
     const sea = this.sea;

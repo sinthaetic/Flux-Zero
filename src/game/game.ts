@@ -29,7 +29,7 @@ import { load, save } from '../storage';
 import { Streaks, Sparks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
+import { PREVIEW, loadPreviewSky, loadEmberSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low' | 'ultra';
@@ -122,6 +122,7 @@ export class Game {
   /** Grundvärden för dimma/ljus (från temat, eller förhandsversionens himmel). */
   private base = { fog: new THREE.Color(), near: 100, far: 1000, hemiI: 1, sunI: 1, bgI: 1 };
   private pvSky: PreviewSky | null = null;
+  private pvEmberSky: PreviewSky | null = null;
   private pvRocks: PreviewRocks | null = null;
   private mirror = new RoadMirror();
   private mirrorHide: THREE.Object3D[] = [];
@@ -337,7 +338,7 @@ export class Game {
         ice: [0x19e6ff, 0xff5ae0, 0x2c3848], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
       };
       const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
-      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'day');
+      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'day' || th === 'dusk');
       this.world.previewBarriers([rc[0], rc[1]]);
       this.world.previewGate(this.pvGate, rc[0]);
       this.world.previewArches(this.pvArch);
@@ -452,6 +453,23 @@ export class Game {
     }
     if (PREVIEW && sky && this.track.def.theme === 'dusk') {
       this.world.previewDusk(this.pvEmber);
+      const es = this.pvEmberSky;
+      if (es) {
+        // fotograferad solnedgång i stället för den målade himlen (taffelbergen och vulkanen står kvar)
+        this.world.previewSkyPhoto();
+        this.base.bgI = 0.85 * es.bgK;
+        this.scene.background = es.bg;
+        this.scene.backgroundIntensity = this.base.bgI;
+        // efterbehandlingens solskiva där fotots sol står, svagare (fotot har redan solglöd)
+        this.post.sunDir = es.sunDir.clone();
+        this.post.sunStrength = 0.7;
+      } else if (!location.search.includes('pvoff')) {
+        loadEmberSky(this.renderer).then((s2) => {
+          if (!s2 || this.pvEmberSky) return;
+          this.pvEmberSky = s2;
+          if (this.track.def.theme === 'dusk') this.applyPreview();
+        });
+      }
       this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
       // låg skymningssol (samma håll som den målade solen): långa skuggor från skeppen över vägen
       this.pvShadow = this.quality !== 'low';

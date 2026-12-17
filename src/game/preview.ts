@@ -356,6 +356,40 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
   return skyP;
 }
 
+let emberSkyP: Promise<PreviewSky | null> | null = null;
+/** Glödklyftans himmel: Poly Haven "belfast_sunset_puresky" (CC0), färgad mot magenta och glöd, solen vriden
+ *  till samma håll som spelets låga sol. Bara en 4k-bild (värde / CAP i sRGB); reflexerna kommer från spelets egen miljö. */
+export function loadEmberSky(renderer: THREE.WebGLRenderer): Promise<PreviewSky | null> {
+  if (emberSkyP) return emberSkyP;
+  emberSkyP = (async () => {
+    try {
+      const bg = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}models/sky_ember_4k.webp`);
+      bg.colorSpace = THREE.SRGBColorSpace;
+      bg.mapping = THREE.EquirectangularReflectionMapping;
+      bg.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      return { bg, env: bg, bgK: 2.2, sunDir: new THREE.Vector3(-0.5, 0.03, 0.55).normalize(), horizon: new THREE.Color(0x5a2a48) };
+    } catch (e) {
+      console.warn('ember sky', e);
+      return null;
+    }
+  })();
+  return emberSkyP;
+}
+
+/** Fototextur (upprepad, för triplanar-projektion). */
+const photoCache = new Map<string, THREE.Texture>();
+export function photoTex(file: string, srgb: boolean): THREE.Texture {
+  let t = photoCache.get(file);
+  if (!t) {
+    t = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}models/${file}`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = 4;
+    photoCache.set(file, t);
+  }
+  return t;
+}
+
 /** Neonlister längs vägkanterna (cyberpunkprägel även i dagsljus). */
 export function neonEdges(track: Track, colors: [number, number]): THREE.Group {
   const g = new THREE.Group();
