@@ -420,7 +420,7 @@ index 675197e..d83a513 100644
 +
 +// (laddas från game.ts i förhandsversionen)
 diff --git a/src/game/game.ts b/src/game/game.ts
-index ef436a9..ad9a4da 100644
+index ef436a9..60cd6eb 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -10,7 +10,7 @@ import { isTV } from '../env';
@@ -459,10 +459,21 @@ index ef436a9..ad9a4da 100644
      this.track = new Track(def);
      this.ghost = loadGhost(def.id);
      this.ghostRec.reset();
-@@ -233,6 +235,26 @@ export class Game {
+@@ -233,18 +235,55 @@ export class Game {
        sc.normalBias = 0.06;
        this.scene.add(this.sunLight.target);
        (window as unknown as { __g: unknown }).__g = this;
+-      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch(), loadPreviewCell()]).then(([s, r, c, e, mk, pl, gt, ar, ce]) => {
+-        this.pvArch = ar;
+-        this.pvCell = ce;
+-        this.pvGate = gt;
+-        this.pvMech = mk;
+-        this.pvPillars = pl;
+-        this.pvEmber = e;
+-        this.pvSky = s;
+-        this.pvRocks = r;
+-        this.pvCity = c;
+-        this.applyPreview();
 +      // fotograferad nattstad i reflexerna: byts in i den befintliga miljötexturen när den laddats
 +      if (!location.search.includes('pvoff')) void loadCityEnvPhoto().then(() => {
 +        const old = this.env;
@@ -482,11 +493,40 @@ index ef436a9..ad9a4da 100644
 +        for (const sh of this.allShips()) sh.group.traverse(swap);
 +        if (this.pvFacade?.envMap === old) this.pvFacade.envMap = this.env;
 +        old.dispose();
-+      });
-       if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch(), loadPreviewCell()]).then(([s, r, c, e, mk, pl, gt, ar, ce]) => {
-         this.pvArch = ar;
-         this.pvCell = ce;
-@@ -337,7 +359,7 @@ export class Game {
+       });
++      if (!location.search.includes('pvoff')) {
++        // först det som alla banor delar och det den här banan behöver; resten (t.ex. Sun Coasts himmel, 0,9 MB) efteråt
++        const th0 = this.track.def.theme;
++        const kits = {
++          sky: { need: th0 === 'day', load: () => loadPreviewSky(this.renderer), set: (v: unknown) => (this.pvSky = v as PreviewSky | null), has: () => !!this.pvSky },
++          rocks: { need: th0 === 'day', load: loadPreviewRocks, set: (v: unknown) => (this.pvRocks = v as PreviewRocks | null), has: () => !!this.pvRocks },
++          ember: { need: th0 === 'dusk', load: loadPreviewEmberRocks, set: (v: unknown) => (this.pvEmber = v as PreviewRocks | null), has: () => !!this.pvEmber },
++          mech: { need: th0 === 'mecha', load: loadPreviewMech, set: (v: unknown) => (this.pvMech = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvMech },
++          city: { need: true, load: loadPreviewCity, set: (v: unknown) => (this.pvCity = v as PreviewCity | null), has: () => !!this.pvCity },
++          pillars: { need: true, load: loadPreviewPillars, set: (v: unknown) => (this.pvPillars = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvPillars },
++          gate: { need: true, load: loadPreviewGate, set: (v: unknown) => (this.pvGate = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvGate },
++          arch: { need: true, load: loadPreviewArch, set: (v: unknown) => (this.pvArch = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvArch },
++          cell: { need: true, load: loadPreviewCell, set: (v: unknown) => (this.pvCell = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvCell },
++        };
++        const stage = (list: (typeof kits)[keyof typeof kits][]) => Promise.all(list.map((k) => k.load().then((v) => k.set(v))));
++        const all = Object.values(kits);
++        void stage(all.filter((k) => k.need)).then(() => {
++          this.applyPreview();
++          // byter man bana innan resten laddats får den banan sitt utseende när dess delar kommit
++          const want = () => {
++            const th = this.track.def.theme;
++            return th === 'day' ? [kits.sky, kits.rocks] : th === 'dusk' ? [kits.ember] : th === 'mecha' ? [kits.mech] : [];
++          };
++          return stage(all.filter((k) => !k.need)).then(() => {
++            const w = want();
++            if (w.some((k) => !k.need) && w.every((k) => k.has())) this.applyPreview();
++          });
++        });
++      }
+     }
+ 
+     this.scene.add(this.ship.group);
+@@ -337,7 +376,7 @@ export class Game {
          ice: [0x19e6ff, 0xff5ae0, 0x2c3848], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
        };
        const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
@@ -495,7 +535,7 @@ index ef436a9..ad9a4da 100644
        this.world.previewBarriers([rc[0], rc[1]]);
        this.world.previewGate(this.pvGate, rc[0]);
        this.world.previewArches(this.pvArch);
-@@ -383,6 +405,28 @@ export class Game {
+@@ -383,6 +422,28 @@ export class Game {
          this.scene.add(this.cryo.group);
        }
        for (const m of this.world.roadMaterials) addFrost(m);
@@ -524,7 +564,7 @@ index ef436a9..ad9a4da 100644
      }
      // Titan Works: robotdetaljer, smält metall, kranar, ugnar och gnistor
      if (this.mecha && this.mecha.track !== this.track) {
-@@ -444,6 +488,23 @@ export class Game {
+@@ -444,6 +505,23 @@ export class Game {
      }
      if (PREVIEW && sky && this.track.def.theme === 'dusk') {
        this.world.previewDusk(this.pvEmber);
@@ -548,7 +588,7 @@ index ef436a9..ad9a4da 100644
        this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
        // låg skymningssol (samma håll som den målade solen): långa skuggor från skeppen över vägen
        this.pvShadow = this.quality !== 'low';
-@@ -461,9 +522,9 @@ export class Game {
+@@ -461,9 +539,9 @@ export class Game {
      if (!this.pvOn || !sky) return;
      // kväll: himlen lite mörkare så att neonet bär stämningen
      const K = 0.55;
@@ -560,7 +600,7 @@ index ef436a9..ad9a4da 100644
      this.base.fog.copy(sky.horizon).multiplyScalar(K * 0.8);
      this.base.near = 40;
      this.base.far = 1300;
-@@ -601,7 +662,8 @@ export class Game {
+@@ -601,7 +679,8 @@ export class Game {
    setQuality(q: Quality): void {
      this.quality = q;
      // Max flyt: lättare värld (färre byggnader och sökljus) – byggs om direkt i menyn, annars vid nästa banbyte
@@ -570,7 +610,7 @@ index ef436a9..ad9a4da 100644
      if (wq !== this.worldQuality) {
        this.worldQuality = wq;
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
-@@ -609,7 +671,8 @@ export class Game {
+@@ -609,7 +688,8 @@ export class Game {
      this.post.enabled = q !== 'low';
      this.postAutoOff = false;
      this.post.lite = isTV;
@@ -580,7 +620,7 @@ index ef436a9..ad9a4da 100644
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
      if (isTV) this.pixelRatioCap = Math.min(this.pixelRatioCap, 720 / Math.max(360, window.innerHeight));
      this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
-@@ -637,7 +700,7 @@ export class Game {
+@@ -637,7 +717,7 @@ export class Game {
        sh.camera.left = sh.camera.bottom = -ext;
        sh.camera.right = sh.camera.top = ext;
        sh.camera.updateProjectionMatrix();
@@ -589,7 +629,7 @@ index ef436a9..ad9a4da 100644
        this.renderer.shadowMap.needsUpdate = true;
      }
      if (this.ambient && (ultra || this.ambientUltra)) {
-@@ -1330,7 +1393,7 @@ export class Game {
+@@ -1330,7 +1410,7 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -598,7 +638,7 @@ index ef436a9..ad9a4da 100644
      if (this.slowFor > 1.2 && this.pixelRatio > floor) {
        // först: lite lägre upplösning (effekterna – glöd, dropp, färg – är viktigare för känslan)
        this.pixelRatio = Math.max(floor, this.pixelRatio - 0.25);
-@@ -1340,6 +1403,8 @@ export class Game {
+@@ -1340,6 +1420,8 @@ export class Game {
      } else if (this.slowFor > 2 && this.post.enabled && this.post.supported) {
        this.post.enabled = false;
        this.postAutoOff = true;
@@ -956,10 +996,44 @@ index 3db50f4..3051067 100644
  export function neonEdges(track: Track, colors: [number, number]): THREE.Group {
    const g = new THREE.Group();
 diff --git a/src/game/shipmodels.ts b/src/game/shipmodels.ts
-index b350ae1..f08ea13 100644
+index b350ae1..74411ab 100644
 --- a/src/game/shipmodels.ts
 +++ b/src/game/shipmodels.ts
-@@ -445,6 +445,7 @@ function fromGlb(d: ShipDef, mats: Record<string, THREE.Material>): ShipModel {
+@@ -368,10 +368,12 @@ export function jsonToGlb(text: string): ArrayBuffer {
+   dv.setUint32(o, bin.length + bp, true); dv.setUint32(o + 4, 0x004e4942, true); out.set(bin, o + 8);
+   return out.buffer;
+ }
+-async function loadBaked(base: string): Promise<boolean> {
++async function loadBaked(base: string, first?: string, onFirst?: () => void): Promise<boolean> {
+   const loader = gltfLoader();
+   let any = false;
+-  for (const [id, file] of Object.entries(BAKED)) {
++  // en fil i taget (samtidiga hämtningar delar på bandbredden), spelarens eget skepp först så att det byts in direkt
++  const order = Object.entries(BAKED).sort(([a], [b]) => (a === first ? -1 : b === first ? 1 : 0));
++  for (const [id, file] of order) {
+     try {
+       const text = await (await fetch(`${base}models/${file}.gltf.json`)).text();
+       // texturer via <img> (ImageBitmap från blob: kan vara spärrat i inbäddade sidor)
+@@ -387,6 +389,7 @@ async function loadBaked(base: string): Promise<boolean> {
+       dequantize(gltf.scene);
+       baked.set(id, gltf.scene);
+       any = true;
++      if (id === first) onFirst?.();
+     } catch (e) {
+       console.warn('förhandsskepp kunde inte laddas', id, e);
+     }
+@@ -394,8 +397,8 @@ async function loadBaked(base: string): Promise<boolean> {
+   return any;
+ }
+ 
+-export async function loadShipGlbs(base: string): Promise<boolean> {
+-  if (Object.keys(BAKED).length) return loadBaked(base);
++export async function loadShipGlbs(base: string, first?: string, onFirst?: () => void): Promise<boolean> {
++  if (Object.keys(BAKED).length) return loadBaked(base, first, onFirst);
+   const loader = new GLTFLoader();
+   let any = false;
+   await Promise.all(
+@@ -445,6 +448,7 @@ function fromGlb(d: ShipDef, mats: Record<string, THREE.Material>): ShipModel {
  }
  
  const stdMats = new Set<THREE.MeshStandardMaterial>();
@@ -967,7 +1041,7 @@ index b350ae1..f08ea13 100644
  /** Kantljus på skeppen i banans neonfärg (fresnel), så de lyfts mot omgivningen. Delas av alla skepp. */
  export const shipRim = { c: { value: new THREE.Color(0x29e8ff) }, k: { value: 0 } };
  export function setShipRim(hex: number, k: number): void {
-@@ -601,9 +602,22 @@ function fromBaked(d: ShipDef): ShipModel {
+@@ -601,9 +605,22 @@ function fromBaked(d: ShipDef): ShipModel {
    s.traverse((o) => {
      const m = o as THREE.Mesh;
      if (!m.isMesh) return;
@@ -1384,9 +1458,18 @@ index 0000000..c002a10
 +.ld-cta.wait::after { content: ''; width: 1em; height: 1em; margin-left: 0.4em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: ld-spin 0.7s linear infinite; }
 +@keyframes ld-spin { to { transform: rotate(360deg); } }
 diff --git a/src/main.ts b/src/main.ts
-index 3927f70..d3ce3a6 100644
+index 3927f70..d5bd3ad 100644
 --- a/src/main.ts
 +++ b/src/main.ts
+@@ -37,7 +37,7 @@ const root = document.getElementById('ui') as HTMLElement;
+ 
+ let trackId = load<string>('track', 'neon');
+ const game = new Game(canvas, trackDef(trackId));
+-void loadShipGlbs(import.meta.env.BASE_URL).then((ok) => ok && game.refreshShipModels());
++void loadShipGlbs(import.meta.env.BASE_URL, load<string>('ship', 'vektor'), () => game.refreshShipModels()).then((ok) => ok && game.refreshShipModels());
+ trackId = game.track.def.id;
+ setLeaderboardTrack(trackId);
+ const bestKey = () => (trackId === 'neon' ? 'best' : `best.${trackId}`);
 @@ -695,7 +695,7 @@ canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false
  document.addEventListener(
    'touchmove',
