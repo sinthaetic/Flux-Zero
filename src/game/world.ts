@@ -1032,13 +1032,17 @@ diffuseColor.rgb *= mix(1.0, asp.r * 2.0, 0.6);
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;')
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 #ifdef PV_ASPH
-roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar * pvAsphK), 0.04, 1.0);
+float pvMirRough = roughnessFactor; // spegeln får vägens jämna råhet, inte asfaltens korn (kornet gav glitter av himlen i motljus)
+roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar * pvAsphK), 0.1, 1.0);
 #endif`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 #ifdef PV_ASPH
 {
   // relief ur asfaltens ljushet (som bumpmap), tonas bort på avstånd där den bara skulle flimra
-  vec2 dH = vec2(dFdx(asp.b), dFdy(asp.b)) * 0.5 * aaFar * aaFar * max(pvAsphK * 2.0 - 1.0, 0.0);
+  // i flackt motljus blir reliefen pixelbrus som glittrar: tona bort den när blicken stryker längs vägen,
+  // och längre bort blir den pixelbrus som glittrar i motljus: bara nära skeppet
+  float graze = smoothstep(0.08, 0.4, abs(dot(normal, normalize(vViewPosition)))) * (1.0 - smoothstep(5.0, 16.0, length(vViewPosition)));
+  vec2 dH = vec2(dFdx(asp.b), dFdy(asp.b)) * 0.35 * graze * aaFar * aaFar * max(pvAsphK * 2.0 - 1.0, 0.0);
   vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);
   vec3 r1 = cross(sY, normal), r2 = cross(normal, sX);
   float det = dot(sX, r1) * faceDirection;
@@ -1046,7 +1050,7 @@ roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar * p
 }
 #endif`);
       };
-      m.customProgramCacheKey = () => 'roadmirror_pvroad' + (photo ? '_asph' : '');
+      m.customProgramCacheKey = () => 'roadmirror_pvroad' + (photo ? '_asph2' : '');
       m.needsUpdate = true;
     }
   }
