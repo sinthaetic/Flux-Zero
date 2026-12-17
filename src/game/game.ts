@@ -256,32 +256,18 @@ export class Game {
         old.dispose();
       });
       if (!location.search.includes('pvoff')) {
-        // först det som alla banor delar och det den här banan behöver; resten (t.ex. Sun Coasts himmel, 0,9 MB) efteråt
-        const th0 = this.track.def.theme;
-        const kits = {
-          sky: { need: th0 === 'day', load: () => loadPreviewSky(this.renderer), set: (v: unknown) => (this.pvSky = v as PreviewSky | null), has: () => !!this.pvSky },
-          rocks: { need: th0 === 'day', load: loadPreviewRocks, set: (v: unknown) => (this.pvRocks = v as PreviewRocks | null), has: () => !!this.pvRocks },
-          ember: { need: th0 === 'dusk', load: loadPreviewEmberRocks, set: (v: unknown) => (this.pvEmber = v as PreviewRocks | null), has: () => !!this.pvEmber },
-          mech: { need: th0 === 'mecha', load: loadPreviewMech, set: (v: unknown) => (this.pvMech = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvMech },
-          city: { need: true, load: loadPreviewCity, set: (v: unknown) => (this.pvCity = v as PreviewCity | null), has: () => !!this.pvCity },
-          pillars: { need: true, load: loadPreviewPillars, set: (v: unknown) => (this.pvPillars = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvPillars },
-          gate: { need: true, load: loadPreviewGate, set: (v: unknown) => (this.pvGate = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvGate },
-          arch: { need: true, load: loadPreviewArch, set: (v: unknown) => (this.pvArch = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvArch },
-          cell: { need: true, load: loadPreviewCell, set: (v: unknown) => (this.pvCell = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvCell },
-        };
-        const stage = (list: (typeof kits)[keyof typeof kits][]) => Promise.all(list.map((k) => k.load().then((v) => k.set(v))));
-        const all = Object.values(kits);
-        void stage(all.filter((k) => k.need)).then(() => {
+        // först det som alla banor delar och det den här banan behöver. Andra banors delar (t.ex. Sun Coasts
+        // himmel) hämtas först när man byter till dem: allt på en gång tog så mycket minne att iOS stängde sidan
+        const common = [loadPreviewCity(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch(), loadPreviewCell()] as const;
+        void Promise.all([...common, this.themeKits()]).then(([c, pl, gt, ar, ce]) => {
+          this.pvCity = c;
+          this.pvPillars = pl;
+          this.pvGate = gt;
+          this.pvArch = ar;
+          this.pvCell = ce;
+          this.pvKitsOn = true;
+          this.pvKitTried.add(this.track.def.theme);
           this.applyPreview();
-          // byter man bana innan resten laddats får den banan sitt utseende när dess delar kommit
-          const want = () => {
-            const th = this.track.def.theme;
-            return th === 'day' ? [kits.sky, kits.rocks] : th === 'dusk' ? [kits.ember] : th === 'mecha' ? [kits.mech] : [];
-          };
-          return stage(all.filter((k) => !k.need)).then(() => {
-            const w = want();
-            if (w.some((k) => !k.need) && w.every((k) => k.has())) this.applyPreview();
-          });
         });
       }
     }
@@ -360,11 +346,37 @@ export class Game {
   private pvReady = !PREVIEW;
   private pvHoldT = 0;
   private warmTok = 0;
+  private pvKitsOn = false;
+  private pvKitLoad: Promise<void> | null = null;
+  private pvKitTried = new Set<string>();
+  /** Laddar de förhandsdelar som banans tema behöver och som saknas (en hämtning i taget). */
+  private themeKits(): Promise<void> {
+    const th = this.track.def.theme;
+    const jobs: Promise<void>[] = [];
+    if (th === 'day') {
+      if (!this.pvSky) jobs.push(loadPreviewSky(this.renderer).then((v) => void (this.pvSky = v)));
+      if (!this.pvRocks) jobs.push(loadPreviewRocks().then((v) => void (this.pvRocks = v)));
+    } else if (th === 'dusk' && !this.pvEmber) jobs.push(loadPreviewEmberRocks().then((v) => void (this.pvEmber = v)));
+    else if (th === 'mecha' && !this.pvMech) jobs.push(loadPreviewMech().then((v) => void (this.pvMech = v)));
+    return Promise.all(jobs).then(() => undefined);
+  }
+  private kitsMissing(): boolean {
+    const th = this.track.def.theme;
+    return th === 'day' ? !this.pvSky || !this.pvRocks : th === 'dusk' ? !this.pvEmber : th === 'mecha' ? !this.pvMech : false;
+  }
+
   private applyPreview(): void {
     this.applyPreviewInner();
     if (!PREVIEW) return;
+    if (this.pvKitsOn && this.kitsMissing() && !this.pvKitLoad && !this.pvKitTried.has(this.track.def.theme)) {
+      this.pvKitTried.add(this.track.def.theme); // misslyckas en hämtning försöker vi inte om och om igen
+      this.pvKitLoad = this.themeKits().then(() => {
+        this.pvKitLoad = null;
+        this.applyPreview(); // också om man hunnit byta bana: då startas den banans hämtning
+      });
+    }
     const th = this.track.def.theme;
-    const done = th === 'day' ? !!this.pvSky : th === 'dusk' ? !!this.pvEmberSky : th === 'ice' ? !!this.pvCryoSky : !!this.pvCity;
+    const done = th === 'day' ? !!this.pvSky : th === 'dusk' ? !!this.pvEmberSky : th === 'ice' ? !!this.pvCryoSky : th === 'mecha' ? !!this.pvMech : !!this.pvCity;
     if (done) this.warm();
   }
 

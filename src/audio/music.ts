@@ -47,7 +47,6 @@ export class Music {
   /** Laddar bara fanfaren i förväg – låtarna hämtas när de behövs (de avkodade ljudbuffertarna är stora). */
   preload(): void {
     void this.load('record');
-    void this.load(this.peek());
   }
 
   private refill(): void {
@@ -101,14 +100,10 @@ export class Music {
     const buf = await this.load(song);
     if (this.wanted !== name) return; // under tiden bytte någon låt
     this.fadeOutCurrent(fade);
-    // släpp avkodade buffertar för låtar som varken spelas nu eller kommer härnäst
-    const keep = new Set<Song>([song, 'record', this.peek()]);
+    // släpp avkodade buffertar för låtar som inte spelas nu. Nästa låt hämtas först när den behövs: varje
+    // avkodad låt tar ca 60 MB, och flera samtidigt (t.ex. vid målgång) kan få iOS att stänga sidan
+    const keep = new Set<Song>([song, 'record']);
     for (const k of [...this.buffers.keys()]) if (!keep.has(k)) this.buffers.delete(k);
-    // hämta nästa låt först när den förra tonats ut: annars ligger tre avkodade låtar (ca 60 MB var) i minnet
-    // samtidigt, t.ex. vid målgång, och iOS kan stänga sidan
-    window.setTimeout(() => {
-      if (this.wanted === name) void this.load(this.peek());
-    }, (fade + 0.5) * 1000);
     if (!buf) return;
 
     const master = ctx.createGain();
