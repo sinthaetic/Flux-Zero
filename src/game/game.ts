@@ -356,8 +356,47 @@ export class Game {
     this.applyPreview();
   }
 
-  /** Förhandsversion: riktig himmel, sol med skuggor, dis och neon på Sun Coast. */
+  /** Allt banan behöver är på plats och förberett (shaders kompilerade, stora texturer uppladdade). */
+  private pvReady = !PREVIEW;
+  private pvHoldT = 0;
+  private warmTok = 0;
   private applyPreview(): void {
+    this.applyPreviewInner();
+    if (!PREVIEW) return;
+    const th = this.track.def.theme;
+    const done = th === 'day' ? !!this.pvSky : th === 'dusk' ? !!this.pvEmberSky : th === 'ice' ? !!this.pvCryoSky : !!this.pvCity;
+    if (done) this.warm();
+  }
+
+  /**
+   * Förbered det som annars görs mitt i första ruta det syns: ladda upp stora texturer (himlar i 4k)
+   * och kompilera shaders i bakgrunden. Annars fryser spelet en stund i början av banan.
+   */
+  private warm(): void {
+    const tok = ++this.warmTok;
+    const r = this.renderer;
+    const seen = new Set<THREE.Texture>();
+    const add = (t: unknown) => {
+      const tx = t as THREE.Texture | null;
+      if (!tx || !tx.isTexture || seen.has(tx) || (tx as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) return;
+      seen.add(tx);
+      try { r.initTexture(tx); } catch { /* ignoreras */ }
+    };
+    add(this.scene.background);
+    this.scene.traverse((o) => {
+      const mat = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+        for (const v of Object.values(m)) add(v);
+        const u = (m as THREE.ShaderMaterial).uniforms;
+        if (u) for (const k in u) add(u[k].value);
+      }
+    });
+    const ok = () => { if (tok === this.warmTok) this.pvReady = true; };
+    r.compileAsync(this.scene, this.cam.camera).then(ok, ok);
+  }
+
+  /** Förhandsversion: riktig himmel, sol med skuggor, dis och neon på Sun Coast. */
+  private applyPreviewInner(): void {
     const sky = this.pvSky;
     this.pvOn = !!(PREVIEW && sky && this.track.def.theme === 'day');
     this.pvShadow = false;
@@ -666,6 +705,7 @@ export class Game {
       else mat?.dispose?.();
     });
     this.track = new Track(def);
+    this.pvReady = !PREVIEW;
     this.world = new World(this.track, this.worldQuality);
     this.applyBarriers();
     this.scene.add(this.world.group);
@@ -962,6 +1002,7 @@ export class Game {
     this.resetShip();
     this.state = 'countdown';
     this.countdownT = 3.2;
+    this.pvHoldT = 0;
     this.introT = INTRO_S;
     this.lastCount = 4;
   }
@@ -995,6 +1036,11 @@ export class Game {
     if (this.state === 'countdown' && this.introT > 0) {
       // intro: kameran svepar över startfältet innan nedräkningen
       this.introT -= dt;
+      this.stepShip(ship, dt, 0, false, { drive: false });
+      this.updateRivals(dt, false);
+    } else if (this.state === 'countdown' && !this.pvReady && this.pvHoldT < 6) {
+      // nedräkningen väntar tills banans grafik är förberedd (högst 6 s), så att loppet inte startar med ett frysryck
+      this.pvHoldT += dt;
       this.stepShip(ship, dt, 0, false, { drive: false });
       this.updateRivals(dt, false);
     } else if (this.state === 'countdown') {
