@@ -24,6 +24,7 @@ import { UI, Actions, SettingsState } from './ui/ui';
 import { createStore, logPlay, sendFeedback, setLeaderboardTrack } from './data/leaderboard';
 import { specialOf } from './game/specials';
 import { fmtTime } from './data/format';
+import { bestKeyFor, lapMedal, nextMedal, rank } from './game/medals';
 import { shareTime, copyLink } from './data/share';
 import { wakeLock } from './wakelock';
 import { SHIPS, loadShipGlbs, type ShipId } from './game/shipmodels';
@@ -40,7 +41,7 @@ const game = new Game(canvas, trackDef(trackId));
 void loadShipGlbs(import.meta.env.BASE_URL, load<string>('ship', 'vektor'), () => game.refreshShipModels()).then((ok) => ok && game.refreshShipModels());
 trackId = game.track.def.id;
 setLeaderboardTrack(trackId);
-const bestKey = () => (trackId === 'neon' ? 'best' : `best.${trackId}`);
+const bestKey = () => bestKeyFor(trackId);
 /** Tiden enheten har på topplistan för banan (servern sparar bara den bästa per enhet). */
 const sentKey = () => `lbSent.${trackId}`;
 const input = new Input();
@@ -616,7 +617,11 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
     music.play('record', 0.4);
   } else music.play('menu');
   ui.showHud(false);
-  ui.showResults({ totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, standing: beatsOwn ? undefined : onList, place, nextTrackName: t(nextTrackDef().nameKey) });
+  const medal = lapMedal(trackId, best);
+  ui.showResults({
+    totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, standing: beatsOwn ? undefined : onList, place, nextTrackName: t(nextTrackDef().nameKey),
+    medal, newMedal: rank(medal) > rank(lapMedal(trackId, prevBest)), next: nextMedal(trackId, Math.min(best, prevBest)),
+  });
 }
 music.onEnded = (n) => {
   if (n === 'record') music.play('menu');

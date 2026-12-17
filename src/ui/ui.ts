@@ -5,6 +5,7 @@ import { TRACKS } from '../game/tracks';
 import { Track, type TrackDef } from '../game/track';
 import type { ItemId } from '../game/items';
 import { fmtTime } from '../data/format';
+import { bestFor, lapMedal, nextMedal, MEDAL_ICONS, MEDAL_NAMES, type LapMedal } from '../game/medals';
 import type { ScoreEntry } from '../data/leaderboard';
 import { Minimap } from './minimap';
 import { SHIP_SPECIAL } from '../game/specials';
@@ -93,6 +94,19 @@ export interface ResultData {
   standing?: number;
   place: number;
   nextTrackName: string;
+  /** Medalj för loppets bästa varv, och om den är bättre än den man hade på banan. */
+  medal: LapMedal;
+  newMedal: boolean;
+  next: { medal: LapMedal; ms: number } | null;
+}
+
+function medalBadge(m: LapMedal): string {
+  return m === 'none' ? '' : `<i class="tp-medal" title="${t(MEDAL_NAMES[m])}">${MEDAL_ICONS[m]}</i>`;
+}
+
+function nextLine(n: { medal: LapMedal; ms: number } | null, hasTime: boolean): string {
+  if (!n) return hasTime ? ` · <span class="nm">${t('allMedals')}</span>` : '';
+  return ` · <span class="nm">${t('nextMedal', { medal: MEDAL_ICONS[n.medal], time: fmtTime(n.ms) })}</span>`;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = ''): HTMLElementTagNameMap[K] {
@@ -396,7 +410,7 @@ export class UI {
          <h1 class="logo">${wordmark()}</h1>
          <p class="tag">${t('tagline')}</p>
          <div class="track-pick" role="group" aria-label="${t('track')}">
-           ${TRACKS.map((k) => `<button class="tp ${k.id === trackId ? 'on' : ''}" data-track="${k.id}" aria-pressed="${k.id === trackId}">${trackOutline(k)}<em><b>${t(k.nameKey)}</b><span>${t(k.subKey)}</span></em></button>`).join('')}
+           ${TRACKS.map((k) => `<button class="tp ${k.id === trackId ? 'on' : ''}" data-track="${k.id}" aria-pressed="${k.id === trackId}">${trackOutline(k)}<em><b>${t(k.nameKey)}</b><span>${t(k.subKey)}</span></em>${medalBadge(lapMedal(k.id, bestFor(k.id)))}</button>`).join('')}
          </div>
          ${daily ? dailyCard(daily) : ''}
          <button class="btn primary big" data-act="start">${t('start')}</button>
@@ -408,7 +422,7 @@ export class UI {
            <button class="btn" data-act="feedback">${t('feedback')}</button>
            <button class="btn settings-btn" data-act="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6c-.6.2-1.2.6-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.8 1.7 1l.4 2.6c0 .2.2.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.6c.6-.2 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>${t('settings')}</span></button>
          </div>
-         <div class="best">${t('bestLapLabel')}: <b>${isFinite(bestMs) ? fmtTime(bestMs) : t('noTime')}</b></div>
+         <div class="best">${t('bestLapLabel')}: <b>${isFinite(bestMs) ? fmtTime(bestMs) : t('noTime')}</b> ${MEDAL_ICONS[lapMedal(trackId, bestMs)]}${nextLine(nextMedal(trackId, bestMs), isFinite(bestMs))}</div>
        </div>`,
     );
     this.wire(s);
@@ -769,6 +783,8 @@ export class UI {
              <div class="kv big accent"><span>${t('position')}</span><b>${d.place}/8</b></div>
              <div class="kv big"><span>${t('totalTime')}</span><b>${fmtTime(d.totalMs)}</b></div>
              <div class="kv big accent"><span>${t('bestLap')}</span><b>${fmtTime(d.bestMs)}</b></div>
+             <div class="kv big medal-row"><span>${t('lapMedal')}</span><b>${d.medal === 'none' ? t('medalNone') : `${MEDAL_ICONS[d.medal]} ${t(MEDAL_NAMES[d.medal])}`}${d.newMedal ? ` <em class="chip">${t('newMedal')}</em>` : ''}</b></div>
+             ${d.next ? `<p class="next-medal">${t('nextMedal', { medal: `${MEDAL_ICONS[d.next.medal]} ${t(MEDAL_NAMES[d.next.medal])}`, time: fmtTime(d.next.ms) })}</p>` : ''}
              <ul class="laps">${laps}</ul>
            </div>
            <div class="name-box">

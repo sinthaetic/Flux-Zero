@@ -287,6 +287,12 @@ button:focus:not(:focus-visible) { outline: none; }
 .tp span { font-size: 0.75em; letter-spacing: 0.06em; }
 .tp.on { box-shadow: inset 0 0 0 2px var(--cyan); background: rgba(25, 230, 255, 0.14); }
 .tp.on b { color: var(--cyan); }
+.tp { position: relative; }
+.tp-medal { position: absolute; top: 3px; right: 12px; font-style: normal; font-size: 0.95em; line-height: 1; filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.8)); }
+.best .nm { color: var(--cyan); }
+.results .medal-row b { display: flex; align-items: center; gap: 0.4em; font-size: 1.2em; }
+.results .medal-row .chip { font-family: var(--body); font-size: 0.55em; font-style: normal; }
+.next-medal { margin: 0.4em 0 0; color: var(--cyan); letter-spacing: 0.08em; font-size: 0.85em; text-transform: uppercase; }
 
 /* ---- föremål ---- */
 .item-btn { position: absolute; right: calc(var(--pad) + var(--sar)); bottom: calc(var(--pad) + var(--sab) + var(--bs) + 14px); width: calc(var(--bs) * 0.8); height: calc(var(--bs) * 0.8); border: 0; border-radius: 50%; color: var(--text); pointer-events: auto; touch-action: none;
