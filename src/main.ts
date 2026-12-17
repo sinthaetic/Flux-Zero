@@ -37,7 +37,7 @@ const root = document.getElementById('ui') as HTMLElement;
 
 let trackId = load<string>('track', 'neon');
 const game = new Game(canvas, trackDef(trackId));
-void loadShipGlbs(import.meta.env.BASE_URL).then((ok) => ok && game.refreshShipModels());
+void loadShipGlbs(import.meta.env.BASE_URL, load<string>('ship', 'vektor'), () => game.refreshShipModels()).then((ok) => ok && game.refreshShipModels());
 trackId = game.track.def.id;
 setLeaderboardTrack(trackId);
 const bestKey = () => (trackId === 'neon' ? 'best' : `best.${trackId}`);

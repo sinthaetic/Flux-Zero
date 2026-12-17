@@ -255,18 +255,35 @@ export class Game {
         if (this.pvFacade?.envMap === old) this.pvFacade.envMap = this.env;
         old.dispose();
       });
-      if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch(), loadPreviewCell()]).then(([s, r, c, e, mk, pl, gt, ar, ce]) => {
-        this.pvArch = ar;
-        this.pvCell = ce;
-        this.pvGate = gt;
-        this.pvMech = mk;
-        this.pvPillars = pl;
-        this.pvEmber = e;
-        this.pvSky = s;
-        this.pvRocks = r;
-        this.pvCity = c;
-        this.applyPreview();
-      });
+      if (!location.search.includes('pvoff')) {
+        // först det som alla banor delar och det den här banan behöver; resten (t.ex. Sun Coasts himmel, 0,9 MB) efteråt
+        const th0 = this.track.def.theme;
+        const kits = {
+          sky: { need: th0 === 'day', load: () => loadPreviewSky(this.renderer), set: (v: unknown) => (this.pvSky = v as PreviewSky | null), has: () => !!this.pvSky },
+          rocks: { need: th0 === 'day', load: loadPreviewRocks, set: (v: unknown) => (this.pvRocks = v as PreviewRocks | null), has: () => !!this.pvRocks },
+          ember: { need: th0 === 'dusk', load: loadPreviewEmberRocks, set: (v: unknown) => (this.pvEmber = v as PreviewRocks | null), has: () => !!this.pvEmber },
+          mech: { need: th0 === 'mecha', load: loadPreviewMech, set: (v: unknown) => (this.pvMech = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvMech },
+          city: { need: true, load: loadPreviewCity, set: (v: unknown) => (this.pvCity = v as PreviewCity | null), has: () => !!this.pvCity },
+          pillars: { need: true, load: loadPreviewPillars, set: (v: unknown) => (this.pvPillars = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvPillars },
+          gate: { need: true, load: loadPreviewGate, set: (v: unknown) => (this.pvGate = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvGate },
+          arch: { need: true, load: loadPreviewArch, set: (v: unknown) => (this.pvArch = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvArch },
+          cell: { need: true, load: loadPreviewCell, set: (v: unknown) => (this.pvCell = v as Map<string, THREE.Mesh[]> | null), has: () => !!this.pvCell },
+        };
+        const stage = (list: (typeof kits)[keyof typeof kits][]) => Promise.all(list.map((k) => k.load().then((v) => k.set(v))));
+        const all = Object.values(kits);
+        void stage(all.filter((k) => k.need)).then(() => {
+          this.applyPreview();
+          // byter man bana innan resten laddats får den banan sitt utseende när dess delar kommit
+          const want = () => {
+            const th = this.track.def.theme;
+            return th === 'day' ? [kits.sky, kits.rocks] : th === 'dusk' ? [kits.ember] : th === 'mecha' ? [kits.mech] : [];
+          };
+          return stage(all.filter((k) => !k.need)).then(() => {
+            const w = want();
+            if (w.some((k) => !k.need) && w.every((k) => k.has())) this.applyPreview();
+          });
+        });
+      }
     }
 
     this.scene.add(this.ship.group);

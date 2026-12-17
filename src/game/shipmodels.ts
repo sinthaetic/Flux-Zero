@@ -368,10 +368,12 @@ export function jsonToGlb(text: string): ArrayBuffer {
   dv.setUint32(o, bin.length + bp, true); dv.setUint32(o + 4, 0x004e4942, true); out.set(bin, o + 8);
   return out.buffer;
 }
-async function loadBaked(base: string): Promise<boolean> {
+async function loadBaked(base: string, first?: string, onFirst?: () => void): Promise<boolean> {
   const loader = gltfLoader();
   let any = false;
-  for (const [id, file] of Object.entries(BAKED)) {
+  // en fil i taget (samtidiga hämtningar delar på bandbredden), spelarens eget skepp först så att det byts in direkt
+  const order = Object.entries(BAKED).sort(([a], [b]) => (a === first ? -1 : b === first ? 1 : 0));
+  for (const [id, file] of order) {
     try {
       const text = await (await fetch(`${base}models/${file}.gltf.json`)).text();
       // texturer via <img> (ImageBitmap från blob: kan vara spärrat i inbäddade sidor)
@@ -387,6 +389,7 @@ async function loadBaked(base: string): Promise<boolean> {
       dequantize(gltf.scene);
       baked.set(id, gltf.scene);
       any = true;
+      if (id === first) onFirst?.();
     } catch (e) {
       console.warn('förhandsskepp kunde inte laddas', id, e);
     }
@@ -394,8 +397,8 @@ async function loadBaked(base: string): Promise<boolean> {
   return any;
 }
 
-export async function loadShipGlbs(base: string): Promise<boolean> {
-  if (Object.keys(BAKED).length) return loadBaked(base);
+export async function loadShipGlbs(base: string, first?: string, onFirst?: () => void): Promise<boolean> {
+  if (Object.keys(BAKED).length) return loadBaked(base, first, onFirst);
   const loader = new GLTFLoader();
   let any = false;
   await Promise.all(
