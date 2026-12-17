@@ -25,6 +25,8 @@ const PALS: Record<Theme, EnvPal> = {
 /** Förhandsversionen: fotograferad nattstad (Poly Haven "shanghai_bund", CC0) som reflektion på stadsbanorna.
  *  Lagrad som värde / 8 i sRGB (1024×512). Färgas mot banans egen ton; ljuspanelerna ligger kvar, svagare. */
 const PHOTO_THEMES: Theme[] = ['night', 'tokyo', 'cyber', 'mecha', 'ice'];
+// ljusa teman (is, fabrikens glöd) bländade vägen i motljus: svagare foto där
+const PHOTO_GAIN: Partial<Record<Theme, number>> = { ice: 0.45, mecha: 0.75 };
 let cityPhoto: THREE.Texture | null = null;
 let cityPhotoP: Promise<THREE.Texture | null> | null = null;
 // hämtas direkt när modulen laddas, så att bilden normalt finns innan första banan byggs
@@ -60,19 +62,19 @@ export function buildEnv(renderer: THREE.WebGLRenderer, theme: Theme): THREE.Tex
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   if (photo) {
     sc.add(new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      uniforms: { tP: { value: photo }, tint: { value: new THREE.Color(p.hor) } },
+      uniforms: { tP: { value: photo }, tint: { value: new THREE.Color(p.hor) }, gain: { value: PHOTO_GAIN[theme] ?? 1 } },
       vertexShader: /* glsl */ `
         attribute vec3 color; varying vec3 vC; varying vec3 vD;
         void main() { vC = color; vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform sampler2D tP; uniform vec3 tint; varying vec3 vC; varying vec3 vD;
+        uniform sampler2D tP; uniform vec3 tint; uniform float gain; varying vec3 vC; varying vec3 vD;
         void main() {
           vec3 d = normalize(vD);
           vec2 uv = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5);
           vec3 c = min(texture2D(tP, uv).rgb * 8.0 * 1.2, vec3(2.5));
           float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
           // stadens ljus i fotot, dragna mot banans färg; himlens gradient svagt under
-          c = mix(c, l * tint * 1.6, 0.45) + vC * 0.3;
+          c = (mix(c, l * tint * 1.6, 0.45) + vC * 0.3) * gain;
           gl_FragColor = vec4(c, 1.0);
         }`,
       side: THREE.BackSide,

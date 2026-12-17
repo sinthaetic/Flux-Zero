@@ -14,7 +14,7 @@ const LOOKS: Record<string, CloudLook> = {
   cyber: { glow: 0xff8a3a, top: 0x0a2a30, cover: 0.48, alpha: 0.7 },
   tokyo: { glow: 0xff4fd8, top: 0x1c0c3a, cover: 0.52, alpha: 0.75 },
   mecha: { glow: 0xff7a2a, top: 0x1c1410, cover: 0.58, alpha: 0.8 },
-  ice: { glow: 0x7ab8ff, top: 0x1c2c48, cover: 0.5, alpha: 0.6 },
+  ice: { glow: 0x7ab8ff, top: 0x1c2c48, cover: PREVIEW ? 0.66 : 0.5, alpha: 0.6 },
 };
 
 let noiseTex: THREE.DataTexture | null = null;

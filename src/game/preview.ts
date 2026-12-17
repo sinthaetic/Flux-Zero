@@ -378,25 +378,31 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
   return skyP;
 }
 
-let emberSkyP: Promise<PreviewSky | null> | null = null;
-/** Glödklyftans himmel: Poly Haven "belfast_sunset_puresky" (CC0), färgad mot magenta och glöd, solen vriden
- *  till samma håll som spelets låga sol. Bara en 4k-bild (värde / CAP i sRGB); reflexerna kommer från spelets egen miljö. */
-export function loadEmberSky(renderer: THREE.WebGLRenderer): Promise<PreviewSky | null> {
-  if (emberSkyP) return emberSkyP;
-  emberSkyP = (async () => {
-    try {
-      const bg = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}models/sky_ember_4k.webp`);
-      bg.colorSpace = THREE.SRGBColorSpace;
-      bg.mapping = THREE.EquirectangularReflectionMapping;
-      bg.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      return { bg, env: bg, bgK: 2.2, sunDir: new THREE.Vector3(-0.5, 0.03, 0.55).normalize(), horizon: new THREE.Color(0x5a2a48) };
-    } catch (e) {
-      console.warn('ember sky', e);
-      return null;
-    }
-  })();
-  return emberSkyP;
+const photoSkyP = new Map<string, Promise<PreviewSky | null>>();
+/** Fotohimmel (4k-bild lagrad som värde / 2,2 i sRGB) som bakgrund. Reflexerna kommer från spelets egen miljö.
+ *  Glödklyftan: Poly Haven "belfast_sunset_puresky", färgad mot magenta och glöd.
+ *  Cryo Circuit: Poly Haven "qwantani_night_puresky", stjärnhimmel och Vintergatan, färgad blå. */
+export function loadPhotoSky(renderer: THREE.WebGLRenderer, file: string, sunDir: THREE.Vector3, horizon: number): Promise<PreviewSky | null> {
+  let p = photoSkyP.get(file);
+  if (!p) {
+    p = (async () => {
+      try {
+        const bg = await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}models/${file}`);
+        bg.colorSpace = THREE.SRGBColorSpace;
+        bg.mapping = THREE.EquirectangularReflectionMapping;
+        bg.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        return { bg, env: bg, bgK: 2.2, sunDir: sunDir.clone().normalize(), horizon: new THREE.Color(horizon) };
+      } catch (e) {
+        console.warn('photo sky', file, e);
+        return null;
+      }
+    })();
+    photoSkyP.set(file, p);
+  }
+  return p;
 }
+export const loadEmberSky = (r: THREE.WebGLRenderer) => loadPhotoSky(r, 'sky_ember_4k.webp', new THREE.Vector3(-0.5, 0.03, 0.55), 0x5a2a48);
+export const loadCryoSky = (r: THREE.WebGLRenderer) => loadPhotoSky(r, 'sky_cryo_4k.webp', new THREE.Vector3(-0.4, 0.62, 0.5), 0x1c2c48);
 
 /** Fototextur (upprepad, för triplanar-projektion). */
 const photoCache = new Map<string, THREE.Texture>();

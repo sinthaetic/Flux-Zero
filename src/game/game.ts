@@ -29,7 +29,7 @@ import { load, save } from '../storage';
 import { Streaks, Sparks } from './fx';
 import { Post } from './post';
 import { RoadMirror } from './mirror';
-import { PREVIEW, loadPreviewSky, loadEmberSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
+import { PREVIEW, loadPreviewSky, loadEmberSky, loadCryoSky, loadPreviewRocks, loadPreviewCity, loadPreviewEmberRocks, loadPreviewMech, loadPreviewPillars, loadPreviewGate, loadPreviewArch, facadeMaterial, facadeSnow, neonEdges, type PreviewSky, type PreviewRocks, type PreviewCity, loadPreviewCell } from './preview';
 
 export type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
 export type Quality = 'auto' | 'high' | 'low' | 'ultra';
@@ -123,6 +123,7 @@ export class Game {
   private base = { fog: new THREE.Color(), near: 100, far: 1000, hemiI: 1, sunI: 1, bgI: 1 };
   private pvSky: PreviewSky | null = null;
   private pvEmberSky: PreviewSky | null = null;
+  private pvCryoSky: PreviewSky | null = null;
   private pvRocks: PreviewRocks | null = null;
   private mirror = new RoadMirror();
   private mirrorHide: THREE.Object3D[] = [];
@@ -404,6 +405,20 @@ export class Game {
         this.scene.add(this.cryo.group);
       }
       for (const m of this.world.roadMaterials) addFrost(m);
+      // fotograferad stjärnhimmel med Vintergatan bakom norrskenet; månens sken står där månljuset kommer ifrån
+      const cs = this.pvCryoSky;
+      if (cs) {
+        this.world.previewSkyPhoto();
+        this.base.bgI = 0.8 * cs.bgK;
+        this.scene.background = cs.bg;
+        this.scene.backgroundIntensity = this.base.bgI;
+      } else if (!location.search.includes('pvoff')) {
+        void loadCryoSky(this.renderer).then((s2) => {
+          if (!s2 || this.pvCryoSky) return;
+          this.pvCryoSky = s2;
+          if (this.track.def.theme === 'ice') this.applyPreview();
+        });
+      }
       // kallt månljus: skeppens skuggor över den frostiga vägen
       this.pvShadow = this.quality !== 'low';
       this.sunLight.castShadow = this.pvShadow;
