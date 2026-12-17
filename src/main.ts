@@ -695,7 +695,7 @@ canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false
 document.addEventListener(
   'touchmove',
   (e) => {
-    if ((e.target as HTMLElement).closest?.('input[type=range], .screen.menu, .card')) return; // låt reglage gå att dra
+    if ((e.target as HTMLElement).closest?.('input[type=range], .screen.menu, .card, #landing')) return; // låt reglage gå att dra
     e.preventDefault();
   },
   { passive: false },
@@ -707,13 +707,22 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 // ---------- Start ----------
-const inApp = detectInAppBrowser();
-if (inApp) ui.showInApp(inApp);
 applyControlMode();
 game.toMenu();
-game.start();
-if (!load<boolean>('guideSeen', false)) ui.showGuide({ first: true, canInstall: false });
-else showMenu();
+const boot = () => {
+  const inApp = detectInAppBrowser();
+  if (inApp) ui.showInApp(inApp);
+  game.start();
+  if (!load<boolean>('guideSeen', false)) ui.showGuide({ first: true, canInstall: false });
+  else showMenu();
+};
+// Landningssidan (index.html) visas för nya besökare – spelet startar först när de trycker på Spela.
+const fzw = window as unknown as { __fzPlay?: boolean; __fzReady?: boolean };
+if (document.documentElement.classList.contains('fz-landing')) {
+  window.addEventListener('fz-play', boot, { once: true });
+  fzw.__fzReady = true;
+  window.dispatchEvent(new Event('fz-ready'));
+} else boot();
 
 // Felsökning/test (påverkar inte spelet)
 (window as unknown as { __fz: unknown }).__fz = { game, input, music, audio, SHIPS, trackDef };

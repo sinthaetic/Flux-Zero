@@ -31,8 +31,147 @@
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="__SITE_URL__og-image.png" />
+    <link rel="stylesheet" href="/src/landing.css" />
+    <script>
+      (function () {
+        try {
+          var d = document.documentElement, q = location.search + location.hash, ls = localStorage;
+          var seen = ls.getItem('fluxzero.guideSeen') === 'true';
+          var sa = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+          var force = '%VITE_SHIP_PREVIEW%' === '1';
+          if (/[?&#](om|about)\b/.test(q) || force || (!seen && !sa && !/[?&]tv\b/.test(q))) d.classList.add('fz-landing');
+          var l = null;
+          try { l = JSON.parse(ls.getItem('fluxzero.lang')); } catch (e) {}
+          if (l !== 'sv' && l !== 'en') {
+            l = 'en';
+            var p = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+            for (var i = 0; i < p.length; i++) { var c = String(p[i] || '').slice(0, 2).toLowerCase(); if (c === 'sv' || c === 'en') { l = c; break; } }
+          }
+          d.lang = l;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
+
+    <div id="landing" aria-label="FLUX ZERO">
+      <header class="ld-bar" id="ldBar">
+        <a class="ld-mark" href="#ldTop"><b>FLUX</b> <i>ZERO</i></a>
+        <button class="ld-cta" type="button" data-play><span lang="sv">Spela</span><span lang="en">Play</span></button>
+      </header>
+      <section class="ld-hero" id="ldTop">
+        <picture>
+          <source media="(max-width: 720px)" srcset="/promo/hero-m.webp" />
+          <img src="/promo/hero.webp" srcset="/promo/hero-960.webp 960w, /promo/hero.webp 1920w" sizes="100vw" alt="" fetchpriority="high" decoding="async" width="1920" height="1080" />
+        </picture>
+        <div class="ld-hero-in">
+          <div class="ld-kicker ld-rv"><span lang="sv">Gratis · direkt i webbläsaren</span><span lang="en">Free · right in your browser</span></div>
+          <h1 class="ld-logo ld-rv"><span>FLUX</span><span>ZERO</span></h1>
+          <p class="ld-tag ld-rv"><span lang="sv">Antigravitationsracing genom neonnatten. Luta, boosta och slå banrekordet.</span><span lang="en">Anti-gravity racing through the neon night. Tilt, boost and beat the track record.</span></p>
+          <div class="ld-row ld-rv">
+            <button class="ld-cta" type="button" data-play><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span lang="sv">Spela nu</span><span lang="en">Play now</span></button>
+            <a class="ld-ghost" href="#ldMore"><span lang="sv">Se mer</span><span lang="en">See more</span> ↓</a>
+          </div>
+          <div class="ld-plat ld-rv"><span><span lang="sv">Mobil</span><span lang="en">Phone</span></span><span><span lang="sv">Surfplatta</span><span lang="en">Tablet</span></span><span><span lang="sv">Dator</span><span lang="en">Desktop</span></span><span><span lang="sv">Handkontroll</span><span lang="en">Gamepad</span></span></div>
+        </div>
+        <div class="ld-scroll" aria-hidden="true"></div>
+      </section>
+
+      <section class="ld-sec" id="ldMore">
+        <div class="ld-kicker ld-rv"><span lang="sv">Ingen nedladdning</span><span lang="en">No download</span></div>
+        <h2 class="ld-h ld-rv"><span lang="sv">Känn <em>farten</em></span><span lang="en">Feel the <em>speed</em></span></h2>
+        <p class="ld-lead ld-rv"><span lang="sv">Svävande racerskepp, banor som vrider sig upp och ner och väder som slår om mitt i loppet. Öppna länken och kör – på telefonen, surfplattan eller datorn.</span><span lang="en">Hovering race ships, tracks that twist upside down and weather that turns mid-race. Open the link and race – on your phone, tablet or computer.</span></p>
+        <div class="ld-feats">
+          <div class="ld-feat ld-rv" style="--k:#19e6ff"><b>8</b><strong><span lang="sv">Banor</span><span lang="en">Tracks</span></strong><p><span lang="sv">Från neonstad och undervattenstunnlar till isglaciärer och ett Tokyo som vänder sig upp och ner.</span><span lang="en">From neon city and underwater tunnels to ice glaciers and a Tokyo that flips upside down.</span></p></div>
+          <div class="ld-feat ld-rv" style="--k:#ff2bd6"><b>8</b><strong><span lang="sv">Skepp</span><span lang="en">Ships</span></strong><p><span lang="sv">Var och en med egen karaktär – nålen, tanken, glidaren, eldsjälen …</span><span lang="en">Each with its own character – the needle, the tank, the glider, the firebrand …</span></p></div>
+          <div class="ld-feat ld-rv" style="--k:#ff9a1f"><b>⚡</b><strong><span lang="sv">Levande väder</span><span lang="en">Live weather</span></strong><p><span lang="sv">Regn som gör vägen blank, åska, snö – och faror som is, pressar och störfält.</span><span lang="en">Rain that turns the road glossy, thunder, snow – and hazards like ice, presses and glitch fields.</span></p></div>
+          <div class="ld-feat ld-rv" style="--k:#b6ff2a"><b>🏆</b><strong><span lang="sv">Topplista</span><span lang="en">Leaderboard</span></strong><p><span lang="sv">Daglig utmaning, spökskepp och hemliga vägar att hitta. Hur snabb är du egentligen?</span><span lang="en">Daily challenge, ghost runs and secret routes to find. How fast are you, really?</span></p></div>
+        </div>
+      </section>
+
+    <figure class="ld-shot" style="--k:#ff9a1f">
+      <img src="/promo/nose.webp" srcset="/promo/nose-960.webp 960w, /promo/nose.webp 1920w" sizes="100vw" alt="Kestrel" loading="lazy" decoding="async" width="1920" height="1080" />
+      <figcaption class="ld-rv"><div class="ld-name">Kestrel</div><div class="ld-role"><span lang="sv">Nålen – för dig som kör rent och snabbt på raksträckorna.</span><span lang="en">The needle – for clean, fast driving on the straights.</span></div><span class="ld-stat"><span lang="sv">Topphastighet 9/10</span><span lang="en">Top speed 9/10</span></span></figcaption>
+    </figure>
+    <figure class="ld-shot right" style="--k:#ff2bd6">
+      <img src="/promo/chase.webp" srcset="/promo/chase-960.webp 960w, /promo/chase.webp 1920w" sizes="100vw" alt="Mammoth" loading="lazy" decoding="async" width="1920" height="1080" />
+      <figcaption class="ld-rv"><div class="ld-name">Mammoth</div><div class="ld-role"><span lang="sv">Tanken – lugn och orubblig, ingen knuff stoppar den.</span><span lang="en">The tank – calm and unshakable, no shove can stop it.</span></div><span class="ld-stat"><span lang="sv">Sköld 9/10</span><span lang="en">Shield 9/10</span></span></figcaption>
+    </figure>
+    <figure class="ld-shot" style="--k:#b08cff">
+      <img src="/promo/side.webp" srcset="/promo/side-960.webp 960w, /promo/side.webp 1920w" sizes="100vw" alt="Shard" loading="lazy" decoding="async" width="1920" height="1080" />
+      <figcaption class="ld-rv"><div class="ld-name">Shard</div><div class="ld-role"><span lang="sv">Dragstern – teknisk och skarp, bäst i chikaner och efter hopp.</span><span lang="en">The dragster – technical and sharp, best in chicanes and after jumps.</span></div><span class="ld-stat"><span lang="sv">Styrning 8/10</span><span lang="en">Handling 8/10</span></span></figcaption>
+    </figure>
+
+      <section class="ld-sec">
+        <div class="ld-kicker ld-rv"><span lang="sv">Ur spelet</span><span lang="en">In-game</span></div>
+        <h2 class="ld-h ld-rv"><span lang="sv">Åtta banor. <em>Ingen är den andra lik.</em></span><span lang="en">Eight tracks. <em>No two alike.</em></span></h2>
+        <div class="ld-gp ld-rv">
+          <img class="big" src="/promo/gp_big.webp" alt="" loading="lazy" decoding="async" width="1280" height="720" />
+          <img src="/promo/gp_s1.webp" alt="" loading="lazy" decoding="async" width="640" height="360" />
+          <img src="/promo/gp_s2.webp" alt="" loading="lazy" decoding="async" width="640" height="360" />
+        </div>
+        <div style="height:18px"></div>
+        <div class="ld-tracks">
+        <article class="ld-track ld-rv"><img src="/promo/gp_kaiten-640.webp" alt="Kaiten Tokyo" loading="lazy" decoding="async" width="640" height="360" /><em class="ld-new"><span lang="sv">NY</span><span lang="en">NEW</span></em><div><strong>Kaiten Tokyo</strong><span lang="sv">Neo-Tokyo · staden som vänder sig upp och ner</span><span lang="en">Neo-Tokyo · the city that turns upside down</span></div></article>
+        <article class="ld-track ld-rv"><img src="/promo/gp_neon-640.webp" alt="Neon City" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Neon City</strong><span lang="sv">Natt · hopp, hål & chikaner</span><span lang="en">Night · jumps, gaps & chicanes</span></div></article>
+        <article class="ld-track ld-rv"><img src="/promo/gp_cyber-640.webp" alt="Chrome Spire" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Chrome Spire</strong><span lang="sv">Natt · regn, spiral & två vägval</span><span lang="en">Night · rain, spiral & two forks</span></div></article>
+        <article class="ld-track ld-rv"><img src="/promo/gp_abyss-640.webp" alt="The Deep" loading="lazy" decoding="async" width="640" height="360" /><div><strong>The Deep</strong><span lang="sv">Under ytan · dyk, spiraler & två vägval</span><span lang="en">Underwater · dives, spirals & two routes</span></div></article>
+        <article class="ld-track ld-rv"><img src="/promo/gp_cryo-640.webp" alt="Cryo Circuit" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Cryo Circuit</strong><span lang="sv">Snö & is · glaciärtunnel, korkskruv & vägval</span><span lang="en">Snow & ice · glacier tunnel, corkscrew & routes</span></div></article>
+        <article class="ld-track ld-rv"><img src="/promo/gp_mecha-640.webp" alt="Titan Works" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Titan Works</strong><span lang="sv">Mecha · loopar, spiraler & korkskruvar</span><span lang="en">Mecha · loops, spirals & corkscrews</span></div></article>
+        <article class="ld-track ld-rv"><img src="/promo/gp_dusk-640.webp" alt="Ember Canyon" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Ember Canyon</strong><span lang="sv">Skymning · ravin, genväg & tunnel</span><span lang="en">Dusk · canyon, shortcut & tunnel</span></div></article>
+        <article class="ld-track ld-rv"><img src="/promo/gp_sun-640.webp" alt="Sun Coast" loading="lazy" decoding="async" width="640" height="360" /><div><strong>Sun Coast</strong><span lang="sv">Dag · tunnel, hopp & hårnålar</span><span lang="en">Day · tunnel, jumps & hairpins</span></div></article>
+        </div>
+      </section>
+
+    <figure class="ld-shot right" style="--k:#19e6ff">
+      <img src="/promo/duo.webp" srcset="/promo/duo-960.webp 960w, /promo/duo.webp 1920w" sizes="100vw" alt="Lans & Mammoth" loading="lazy" decoding="async" width="1920" height="1080" />
+      <figcaption class="ld-rv"><div class="ld-name">Lans & Mammoth</div><div class="ld-role"><span lang="sv">Två skepp är upplåsta från start. Resten väntar på dig ute på banorna.</span><span lang="en">Two ships are unlocked from the start. The rest are waiting out on the tracks.</span></div><span class="ld-stat"><span lang="sv">Välj ditt skepp</span><span lang="en">Pick your ship</span></span></figcaption>
+    </figure>
+
+      <section class="ld-final">
+        <picture><img src="/promo/hero-alt-960.webp" alt="" loading="lazy" decoding="async" width="960" height="540" /></picture>
+        <div class="ld-kicker ld-rv" style="justify-content:center"><span lang="sv">Redo?</span><span lang="en">Ready?</span></div>
+        <h2 class="ld-h ld-rv"><span lang="sv">Startlinjen <em>väntar</em></span><span lang="en">The grid <em>is waiting</em></span></h2>
+        <p class="ld-lead ld-rv"><span lang="sv">Gratis, inga konton, ingen nedladdning. Tips: lägg till spelet på hemskärmen för helskärm.</span><span lang="en">Free, no accounts, no download. Tip: add the game to your home screen for full screen.</span></p>
+        <button class="ld-cta ld-rv" type="button" data-play><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg><span lang="sv">Spela nu</span><span lang="en">Play now</span></button>
+      </section>
+      <footer class="ld-foot">FLUX ZERO · <span lang="sv">Ett indiespel byggt för webben</span><span lang="en">An indie game built for the web</span> · 2026</footer>
+      <script>
+        (function () {
+          var root = document.getElementById('landing'), html = document.documentElement, w = window;
+          if (!root) return;
+          if (!html.classList.contains('fz-landing')) { root.parentNode.removeChild(root); return; }
+          var bar = document.getElementById('ldBar');
+          root.addEventListener('scroll', function () { bar.classList.toggle('solid', root.scrollTop > innerHeight * 0.6); }, { passive: true });
+          var els = root.querySelectorAll('.ld-rv');
+          if ('IntersectionObserver' in w) {
+            var io = new IntersectionObserver(function (es) {
+              es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } });
+            }, { root: root, threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+            els.forEach(function (el) { io.observe(el); });
+          } else els.forEach(function (el) { el.classList.add('on'); });
+          root.querySelectorAll('a[href^="#"]').forEach(function (a) {
+            a.addEventListener('click', function (e) {
+              var t = root.querySelector(a.getAttribute('href'));
+              if (t) { e.preventDefault(); t.scrollIntoView({ behavior: 'smooth' }); }
+            });
+          });
+          var go = function () {
+            root.classList.add('out');
+            w.dispatchEvent(new Event('fz-play'));
+            setTimeout(function () { html.classList.remove('fz-landing'); if (root.parentNode) root.parentNode.removeChild(root); }, 650);
+          };
+          var play = function (e) {
+            if (w.__fzPlay) return;
+            w.__fzPlay = true;
+            if (w.__fzReady) return go();
+            var b = e.currentTarget; b.classList.add('wait');
+            w.addEventListener('fz-ready', go, { once: true });
+          };
+          root.querySelectorAll('[data-play]').forEach(function (b) { b.addEventListener('click', play); });
+        })();
+      </script>
+    </div>
     <canvas id="game"></canvas>
     <div id="ui"></div>
     <script type="module" src="/src/main.ts"></script>
