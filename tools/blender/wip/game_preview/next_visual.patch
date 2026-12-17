@@ -420,7 +420,7 @@ index 675197e..d83a513 100644
 +
 +// (laddas från game.ts i förhandsversionen)
 diff --git a/src/game/game.ts b/src/game/game.ts
-index ef436a9..d1d4c11 100644
+index ef436a9..ad9a4da 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -10,7 +10,7 @@ import { isTV } from '../env';
@@ -491,7 +491,7 @@ index ef436a9..d1d4c11 100644
        };
        const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
 -      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length);
-+      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'tokyo' ? 0 : th === 'day' || th === 'dusk' ? 1 : 0.3);
++      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'tokyo' ? 0 : th === 'dusk' ? 1 : th === 'day' ? 0.5 : 0.3);
        this.world.previewBarriers([rc[0], rc[1]]);
        this.world.previewGate(this.pvGate, rc[0]);
        this.world.previewArches(this.pvArch);
@@ -629,6 +629,34 @@ index d8c766c..c20bfdf 100644
      const T: THREE.BufferGeometry[] = [], S: THREE.BufferGeometry[] = [], Ld: THREE.BufferGeometry[] = [], Lt: THREE.BufferGeometry[] = [];
      const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, yaw: number) => {
        geo.rotateY(yaw);
+diff --git a/src/game/mirror.ts b/src/game/mirror.ts
+index 6859fbd..cc39f0f 100644
+--- a/src/game/mirror.ts
++++ b/src/game/mirror.ts
+@@ -56,9 +56,14 @@ export class RoadMirror {
+             if (mk > 0.001) {
+               // ytans struktur (bump) bryter upp spegelbilden lite
+               // vägytans struktur får bara rubba spegelbilden lite (annars sprids starka ljus, t.ex. motorlågor, ut till färgade prickar)
++              #ifdef PV_ASPH
++              vec2 muv = vMirror.xy / vMirror.w + normal.xy * 0.003;
++              float rgh = clamp(pvMirRough, 0.0, 1.0);
++              #else
+               vec2 muv = vMirror.xy / vMirror.w + normal.xy * 0.008;
+               // blank asfalt: ljuskällor dras ut på höjden till mjuka strimmor; strävare yta = längre och suddigare
+               float rgh = clamp(roughnessFactor, 0.0, 1.0);
++              #endif
+               float spr = 0.004 + 0.034 * rgh;
+               vec3 mc = texture2D(tMirror, muv).rgb * 0.3;
+               mc += (texture2D(tMirror, muv + vec2(0.0, spr)).rgb + texture2D(tMirror, muv - vec2(0.0, spr)).rgb) * 0.21;
+@@ -68,7 +73,7 @@ export class RoadMirror {
+               float fade = 1.0 - smoothstep(1.5, 6.0, off);
+               vec3 vd = normalize(vViewPosition);
+               float fres = 0.35 + 0.65 * pow(1.0 - clamp(abs(dot(normal, vd)), 0.0, 1.0), 3.0);
+-              float gloss = 1.0 - smoothstep(0.35, 0.95, roughnessFactor);
++              float gloss = 1.0 - smoothstep(0.35, 0.95, rgh);
+               float k = mk * fade * fres * (0.35 + 0.65 * gloss);
+               outgoingLight = mix(outgoingLight, outgoingLight * 0.55 + mc, k);
+             }
 diff --git a/src/game/preview.ts b/src/game/preview.ts
 index 3db50f4..3051067 100644
 --- a/src/game/preview.ts
@@ -964,7 +992,7 @@ index b350ae1..f08ea13 100644
        // spelets ljussättning är starkare än Blender-studion: lite mörkare färg och svagare miljöreflex
        mat.userData.fzBaked = true;
 diff --git a/src/game/world.ts b/src/game/world.ts
-index b8c31fb..2802bea 100644
+index b8c31fb..f2db1bb 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -2,7 +2,7 @@ import * as THREE from 'three';
@@ -1061,7 +1089,7 @@ index b8c31fb..2802bea 100644
  float rH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
  // mjuk linje med kantutjämning: avstånd d, halv bredd w
  float rLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
-@@ -967,10 +1022,31 @@ diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.55 * seam);
+@@ -967,10 +1022,35 @@ diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.55 * seam);
  vec3 roadGlow = pvRoadA * (edgeL * 2.2 + innerL * 1.2) + pvRoadB * (edgeR * 2.2 + innerR * 1.2)
    + vec3(0.85, 0.95, 1.0) * (rails * 0.9 + stud * 2.6 * aaFar)
    + mix(pvRoadA, pvRoadB, 0.5) * chev * 1.6 * aaFar;
@@ -1077,13 +1105,17 @@ index b8c31fb..2802bea 100644
 +          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;')
 +          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 +#ifdef PV_ASPH
-+roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar * pvAsphK), 0.04, 1.0);
++float pvMirRough = roughnessFactor; // spegeln får vägens jämna råhet, inte asfaltens korn (kornet gav glitter av himlen i motljus)
++roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar * pvAsphK), 0.1, 1.0);
 +#endif`)
 +          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 +#ifdef PV_ASPH
 +{
 +  // relief ur asfaltens ljushet (som bumpmap), tonas bort på avstånd där den bara skulle flimra
-+  vec2 dH = vec2(dFdx(asp.b), dFdy(asp.b)) * 0.5 * aaFar * aaFar * max(pvAsphK * 2.0 - 1.0, 0.0);
++  // i flackt motljus blir reliefen pixelbrus som glittrar: tona bort den när blicken stryker längs vägen,
++  // och längre bort blir den pixelbrus som glittrar i motljus: bara nära skeppet
++  float graze = smoothstep(0.08, 0.4, abs(dot(normal, normalize(vViewPosition)))) * (1.0 - smoothstep(5.0, 16.0, length(vViewPosition)));
++  vec2 dH = vec2(dFdx(asp.b), dFdy(asp.b)) * 0.35 * graze * aaFar * aaFar * max(pvAsphK * 2.0 - 1.0, 0.0);
 +  vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);
 +  vec3 r1 = cross(sY, normal), r2 = cross(normal, sX);
 +  float det = dot(sX, r1) * faceDirection;
@@ -1092,11 +1124,11 @@ index b8c31fb..2802bea 100644
 +#endif`);
        };
 -      m.customProgramCacheKey = () => 'roadmirror_pvroad';
-+      m.customProgramCacheKey = () => 'roadmirror_pvroad' + (photo ? '_asph' : '');
++      m.customProgramCacheKey = () => 'roadmirror_pvroad' + (photo ? '_asph2' : '');
        m.needsUpdate = true;
      }
    }
-@@ -1000,6 +1076,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR + rails
+@@ -1000,6 +1080,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), clamp(edgeL + edgeR + rails
          pvSecN: { value: nSec },
          pvLen: { value: trackLen },
          pvT: emberTime,
@@ -1104,7 +1136,7 @@ index b8c31fb..2802bea 100644
        };
        m.onBeforeCompile = (sh, r) => {
          prev.call(m, sh, r);
-@@ -1013,6 +1090,7 @@ varying vec2 vRoadUv;
+@@ -1013,6 +1094,7 @@ varying vec2 vRoadUv;
  uniform vec3 pvRoadA, pvRoadB, pvRoadBase;
  uniform vec3 pvSec[6];
  uniform float pvSecN, pvLen, pvT;
@@ -1112,7 +1144,7 @@ index b8c31fb..2802bea 100644
  float hH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
  float hLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }
  vec3 secCol(float s) {
-@@ -1072,11 +1150,15 @@ lit = (lit + seamW * (0.03 + 0.07 * edgeFade + 0.6 * wave * (0.3 + 0.7 * rnd)))
+@@ -1072,11 +1154,15 @@ lit = (lit + seamW * (0.03 + 0.07 * edgeFade + 0.6 * wave * (0.3 + 0.7 * rnd)))
  float edgeL = hLine(abs(rx + 12.25), 0.22), edgeR = hLine(abs(rx - 12.25), 0.22);
  float tint = 0.85 + 0.3 * rnd;
  diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.6 * seamW);
@@ -1129,7 +1161,7 @@ index b8c31fb..2802bea 100644
        m.needsUpdate = true;
      }
    }
-@@ -1104,6 +1186,8 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
+@@ -1104,6 +1190,8 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
          ? new THREE.MeshBasicMaterial({ color: new THREE.Color(L.c).multiplyScalar(2.6) })
          : new THREE.MeshStandardMaterial({ color: L.c, metalness: L.metal, roughness: L.rough, envMap: env, envMapIntensity: 1.3, emissive: 0x262b36, emissiveIntensity: 1 });
        if (!L.glow) {
@@ -1138,7 +1170,7 @@ index b8c31fb..2802bea 100644
          this.pbr.push(mat as THREE.MeshStandardMaterial);
          this.mechArmor.push({ mat: mat as THREE.MeshStandardMaterial, kind: name });
        }
-@@ -1262,6 +1346,12 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
+@@ -1262,6 +1350,12 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
      this.previewSea(0x03141e, 0.11);
    }
  
@@ -1151,7 +1183,7 @@ index b8c31fb..2802bea 100644
    /** Förhandsversion: riktigt hav – PBR-yta som speglar himlen, vågor i shadern, solglitter. */
    previewSea(deep: number, rough: number, env: THREE.Texture | null | false = null, tint = 0x05171a): void {
      const sea = this.sea;
-@@ -2305,8 +2395,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+@@ -2305,8 +2399,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
          }
        }
        // skum vid vattenlinjen
@@ -1164,7 +1196,7 @@ index b8c31fb..2802bea 100644
        const fp = foam.getAttribute('position');
        for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
        sink = foamParts;
-@@ -2323,7 +2416,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+@@ -2323,7 +2420,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
        this.coastRocks = rocks;
      }
      if (foamParts.length) {
