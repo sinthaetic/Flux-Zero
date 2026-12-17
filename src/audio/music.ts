@@ -104,7 +104,11 @@ export class Music {
     // släpp avkodade buffertar för låtar som varken spelas nu eller kommer härnäst
     const keep = new Set<Song>([song, 'record', this.peek()]);
     for (const k of [...this.buffers.keys()]) if (!keep.has(k)) this.buffers.delete(k);
-    void this.load(this.peek()); // hämta nästa låt medan den här spelar
+    // hämta nästa låt först när den förra tonats ut: annars ligger tre avkodade låtar (ca 60 MB var) i minnet
+    // samtidigt, t.ex. vid målgång, och iOS kan stänga sidan
+    window.setTimeout(() => {
+      if (this.wanted === name) void this.load(this.peek());
+    }, (fade + 0.5) * 1000);
     if (!buf) return;
 
     const master = ctx.createGain();

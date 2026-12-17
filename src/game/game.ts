@@ -6,7 +6,7 @@ import { World, THEMES } from './world';
 import { Ship, BASE_SPEED } from './ship';
 const BARRIERS_ON = false;
 const INTRO_S = 3.6;
-import { isTV } from '../env';
+import { isTV, isTouch } from '../env';
 import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostLap } from './ghost';
 import { SHIPS, setShipEnv, currentShipEnv, setShipRim, shipRim, type ShipDef } from './shipmodels';
 import { ShipStudio } from './studio';
@@ -748,7 +748,8 @@ export class Game {
     }
     if (PREVIEW) {
       const sh = this.sunLight.shadow;
-      const ms = ultra ? 4096 : 2048, ext = ultra ? 60 : 38;
+      // 4096² på telefon tar 64 MB grafikminne för nästan ingen synlig skillnad
+      const ms = ultra && !isTouch ? 4096 : 2048, ext = ultra ? 60 : 38;
       if (sh.mapSize.x !== ms) {
         sh.mapSize.set(ms, ms);
         sh.map?.dispose();

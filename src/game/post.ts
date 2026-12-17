@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isTouch } from '../env';
 
 const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -382,7 +383,8 @@ export class Post {
     this.a?.dispose();
     this.b?.dispose();
     const opts = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    this.rt = new THREE.WebGLRenderTarget(w, h, { ...opts, depthBuffer: true, samples: window.devicePixelRatio < 2 || this.lite || this.ultra ? 4 : 0 });
+    // telefon med full skärpa (t.ex. 3×): kantutjämning syns knappt men kostar ca 150 MB grafikminne, vilket kan få iOS att stänga sidan
+    this.rt = new THREE.WebGLRenderTarget(w, h, { ...opts, depthBuffer: true, samples: (window.devicePixelRatio < 2 || this.lite || this.ultra) && !(isTouch && w * h > 2e6) ? 4 : 0 });
     const bd = this.ultra ? 2 : 4;
     const bw = Math.max(2, Math.floor(w / bd));
     const bh = Math.max(2, Math.floor(h / bd));
