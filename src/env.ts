@@ -24,6 +24,10 @@ export function detectInAppBrowser(): string | null {
   return null;
 }
 
+/** Webbläsare där guidens vanliga hemskärmsinstruktion (Safari på iPhone, Chrome på Android) inte stämmer. */
+export const isOtherIosBrowser = isIOS && /CriOS|FxiOS|EdgiOS|OPiOS|YaBrowser|DuckDuckGo/i.test(ua);
+export const isOtherAndroidBrowser = isAndroid && /SamsungBrowser|Firefox|OPR|EdgA|YaBrowser|DuckDuckGo|MiuiBrowser|UCBrowser/i.test(ua);
+
 /** Skärmvinkel 0/90/180/270 (hanterar äldre iOS). */
 export function screenAngle(): number {
   const a = screen.orientation?.angle;

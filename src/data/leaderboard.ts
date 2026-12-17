@@ -1,3 +1,4 @@
+import { detectInAppBrowser } from '../env';
 import { load, save } from '../storage';
 
 export interface ScoreEntry {
@@ -136,7 +137,8 @@ const firstRef: string = (() => {
   try {
     const u = new URL(location.href);
     const r = (u.searchParams.get('ref') ?? '').toLowerCase();
-    if (u.searchParams.has('ref')) {
+    // i Facebooks och andras inbyggda webbläsare får den ligga kvar, så att den följer med vid ”Öppna i Safari”
+    if (u.searchParams.has('ref') && !detectInAppBrowser()) {
       u.searchParams.delete('ref');
       history.replaceState(history.state, '', u.pathname + u.search + u.hash);
     }

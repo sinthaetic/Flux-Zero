@@ -15,7 +15,7 @@ const shipLabel = (id?: string | null): string => {
   return d ? t(d.nameKey) : '';
 };
 const diffLabel = (d: string): string => (d === 'easy' ? t('diffEasy') : d === 'hard' ? t('diffHard') : d === 'normal' ? t('diffNormal') : '');
-import { isAndroid, isIOS } from '../env';
+import { detectInAppBrowser, isAndroid, isIOS, isOtherAndroidBrowser, isOtherIosBrowser } from '../env';
 
 export interface Actions {
   start(): void;
@@ -528,8 +528,9 @@ export class UI {
     const render = () => {
       const body = [
         `<h2>${t('step1Title')}</h2>
-         <p class="${isIOS ? 'you' : ''}">${t('step1Ios')}</p>
-         <p class="${isAndroid ? 'you' : ''}">${t('step1Android')}</p>
+         ${detectInAppBrowser() ? `<p class="you">${t('step1InApp')}</p>` : ''}
+         <p class="${isIOS ? 'you' : ''}">${t(isOtherIosBrowser ? 'step1IosOther' : 'step1Ios')}</p>
+         <p class="${isAndroid ? 'you' : ''}">${t(isOtherAndroidBrowser ? 'step1AndroidOther' : 'step1Android')}</p>
          <p class="muted">${t('step1Note')}</p>
          ${opts.canInstall ? `<button class="btn" data-act="install">${t('installApp')}</button>` : ''}`,
         `<h2>${t('step2Title')}</h2><p>${t('step2Body')}</p><div class="rot-ico inline"></div>`,
