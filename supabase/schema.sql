@@ -132,18 +132,23 @@ create table if not exists public.plays (
 alter table public.plays enable row level security;
 revoke all on public.plays from anon, authenticated;
 
-create or replace function public.log_play(p_event text, p_track text, p_kind text, p_device uuid)
+-- Var enheten först kom ifrån (länkens ?ref=, t.ex. fb), annars 'direct'.
+alter table public.plays add column if not exists ref text not null default 'direct' check (ref ~ '^[a-z0-9]{1,16}$');
+
+drop function if exists public.log_play(text, text, text, uuid);
+create or replace function public.log_play(p_event text, p_track text, p_kind text, p_device uuid, p_ref text default 'direct')
 returns void
 language sql
 security definer
 set search_path = public
 as $$
-  insert into public.plays (day, event, track, kind, device)
-  values ((now() at time zone 'utc')::date, p_event, p_track, p_kind, p_device)
+  insert into public.plays (day, event, track, kind, device, ref)
+  values ((now() at time zone 'utc')::date, p_event, p_track, p_kind, p_device,
+          case when p_ref ~ '^[a-z0-9]{1,16}$' then p_ref else 'other' end)
   on conflict do nothing;
 $$;
-revoke all on function public.log_play(text, text, text, uuid) from public;
-grant execute on function public.log_play(text, text, text, uuid) to anon, authenticated;
+revoke all on function public.log_play(text, text, text, uuid, text) from public;
+grant execute on function public.log_play(text, text, text, uuid, text) to anon, authenticated;
 
 -- Sammanställning (bara antal, inga id): unika enheter per dag och händelse.
 create or replace function public.play_stats(p_days integer default 30)

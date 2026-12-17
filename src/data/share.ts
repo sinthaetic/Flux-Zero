@@ -5,7 +5,8 @@ export type ShareResult = 'shared' | 'copied' | 'failed' | 'cancelled';
 
 export async function shareTime(timeText: string | null, custom?: string): Promise<ShareResult> {
   const text = custom ?? (timeText ? t('shareText', { time: timeText }) : t('tagline'));
-  const data = { title: t('shareTitle'), text, url: SITE_URL };
+  const url = `${SITE_URL}?ref=share`; // delningar från spelet räknas för sig
+  const data = { title: t('shareTitle'), text, url };
   try {
     if (navigator.share) {
       await navigator.share(data);
@@ -15,7 +16,7 @@ export async function shareTime(timeText: string | null, custom?: string): Promi
     if ((e as DOMException).name === 'AbortError') return 'cancelled';
   }
   try {
-    await navigator.clipboard.writeText(`${text} ${SITE_URL}`);
+    await navigator.clipboard.writeText(`${text} ${url}`);
     return 'copied';
   } catch {
     return 'failed';
