@@ -276,10 +276,104 @@ index 5f181f9..f875686 100644
  }`);
    };
    m.customProgramCacheKey = () => prevKey() + '_emrock';
+diff --git a/src/game/envmap.ts b/src/game/envmap.ts
+index 675197e..b6a3b4b 100644
+--- a/src/game/envmap.ts
++++ b/src/game/envmap.ts
+@@ -22,10 +22,29 @@ const PALS: Record<Theme, EnvPal> = {
+   dusk: { top: 0x1c0d42, mid: 0xb33468, hor: 0xffa24a, bot: 0x160a14, panels: [0xffb060, 0xffe0b0, 0xff4a8a], sun: 0xffc070, k: 5 },
+ };
+ 
++/** Förhandsversionen: fotograferad nattstad (Poly Haven "shanghai_bund", CC0) som reflektion på stadsbanorna.
++ *  Lagrad som värde / 8 i sRGB (1024×512). Färgas mot banans egen ton; ljuspanelerna ligger kvar, svagare. */
++const PHOTO_THEMES: Theme[] = ['night', 'tokyo', 'cyber', 'mecha', 'ice'];
++let cityPhoto: THREE.Texture | null = null;
++let cityPhotoP: Promise<THREE.Texture | null> | null = null;
++// hämtas direkt när modulen laddas, så att bilden normalt finns innan första banan byggs
++export function loadCityEnvPhoto(): Promise<THREE.Texture | null> {
++  if (!cityPhotoP) cityPhotoP = new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}models/city_env.webp`).then((t) => {
++    t.colorSpace = THREE.SRGBColorSpace;
++    t.generateMipmaps = false;
++    t.minFilter = THREE.LinearFilter;
++    cityPhoto = t;
++    return t;
++  }).catch(() => null);
++  return cityPhotoP;
++}
++export const envUsesPhoto = (theme: Theme): boolean => !!cityPhoto && PHOTO_THEMES.includes(theme);
++
+ /** Liten procedurell studiomiljö (himmelsgradient + ljuspaneler) → PMREM för reflektioner i skeppens lack och metall. */
+ export function buildEnv(renderer: THREE.WebGLRenderer, theme: Theme): THREE.Texture {
+   const p = PALS[theme];
+   const sc = new THREE.Scene();
++  const photo = envUsesPhoto(theme) ? cityPhoto : null;
+   const geo = new THREE.SphereGeometry(50, 32, 20);
+   const pos = geo.getAttribute('position');
+   const col = new Float32Array(pos.count * 3);
+@@ -39,7 +58,26 @@ export function buildEnv(renderer: THREE.WebGLRenderer, theme: Theme): THREE.Tex
+     col.set([c.r, c.g, c.b], i * 3);
+   }
+   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+-  sc.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
++  if (photo) {
++    sc.add(new THREE.Mesh(geo, new THREE.ShaderMaterial({
++      uniforms: { tP: { value: photo }, tint: { value: new THREE.Color(p.hor) } },
++      vertexShader: /* glsl */ `
++        attribute vec3 color; varying vec3 vC; varying vec3 vD;
++        void main() { vC = color; vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
++      fragmentShader: /* glsl */ `
++        uniform sampler2D tP; uniform vec3 tint; varying vec3 vC; varying vec3 vD;
++        void main() {
++          vec3 d = normalize(vD);
++          vec2 uv = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5);
++          vec3 c = min(texture2D(tP, uv).rgb * 8.0 * 1.2, vec3(2.5));
++          float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
++          // stadens ljus i fotot, dragna mot banans färg; himlens gradient svagt under
++          c = mix(c, l * tint * 1.6, 0.45) + vC * 0.3;
++          gl_FragColor = vec4(c, 1.0);
++        }`,
++      side: THREE.BackSide,
++    })));
++  } else sc.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+   // långa ljuspaneler (softboxar) som ger de karaktäristiska ljusa reflexerna längs skrovet
+   const lamp = (w: number, h: number, color: number, k: number, x: number, y: number, z: number) => {
+     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
+@@ -47,12 +85,13 @@ export function buildEnv(renderer: THREE.WebGLRenderer, theme: Theme): THREE.Tex
+     m.lookAt(0, 0, 0);
+     sc.add(m);
+   };
++  const pk = photo ? 0.7 : 1;
+   p.panels.forEach((pc, i) => {
+     const a = (i / p.panels.length) * Math.PI * 2 + 0.6;
+-    lamp(34, 5, pc, p.k, Math.cos(a) * 30, 22, Math.sin(a) * 30);
+-    lamp(5, 26, pc, p.k * 0.8, Math.cos(a + 2.2) * 36, 8, Math.sin(a + 2.2) * 36);
++    lamp(34, 5, pc, p.k * pk, Math.cos(a) * 30, 22, Math.sin(a) * 30);
++    lamp(5, 26, pc, p.k * 0.8 * pk, Math.cos(a + 2.2) * 36, 8, Math.sin(a + 2.2) * 36);
+   });
+-  lamp(40, 40, 0xffffff, p.k * 0.5, 0, 46, 0);
++  lamp(40, 40, 0xffffff, p.k * 0.5 * pk, 0, 46, 0);
+   if (p.sun) lamp(7, 7, p.sun, p.k * 6, 28, 18, -30);
+   const pm = new THREE.PMREMGenerator(renderer);
+   const rt = pm.fromScene(sc, 0.03);
+@@ -64,3 +103,5 @@ export function buildEnv(renderer: THREE.WebGLRenderer, theme: Theme): THREE.Tex
+   });
+   return rt.texture;
+ }
++
++// (laddas från game.ts i förhandsversionen)
 diff --git a/src/game/game.ts b/src/game/game.ts
-index ef436a9..81835aa 100644
+index ef436a9..074b0b5 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
+@@ -10,7 +10,7 @@ import { isTV } from '../env';
+ import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostLap } from './ghost';
+ import { SHIPS, setShipEnv, currentShipEnv, setShipRim, shipRim, type ShipDef } from './shipmodels';
+ import { ShipStudio } from './studio';
+-import { buildEnv } from './envmap';
++import { buildEnv, loadCityEnvPhoto, envUsesPhoto } from './envmap';
+ import { AiDriver, setPressLookup, type Difficulty } from './ai';
+ import { ItemSystem, type ItemId } from './items';
+ import { Hazards, type HazardKind } from './hazards';
 @@ -29,7 +29,7 @@ import { load, save } from '../storage';
  import { Streaks, Sparks } from './fx';
  import { Post } from './post';
@@ -306,7 +400,34 @@ index ef436a9..81835aa 100644
      this.track = new Track(def);
      this.ghost = loadGhost(def.id);
      this.ghostRec.reset();
-@@ -337,7 +338,7 @@ export class Game {
+@@ -233,6 +234,26 @@ export class Game {
+       sc.normalBias = 0.06;
+       this.scene.add(this.sunLight.target);
+       (window as unknown as { __g: unknown }).__g = this;
++      // fotograferad nattstad i reflexerna: byts in i den befintliga miljötexturen när den laddats
++      if (!location.search.includes('pvoff')) void loadCityEnvPhoto().then(() => {
++        const old = this.env;
++        if (!old || !envUsesPhoto(this.track.def.theme)) return;
++        // byt miljön överallt där den gamla används (skepp, värld, banans egna delar)
++        this.env = buildEnv(this.renderer, this.track.def.theme);
++        setShipEnv(this.env);
++        this.world.setEnv(this.env);
++        const swap = (o: THREE.Object3D) => {
++          const ms = (o as THREE.Mesh).material;
++          for (const m of Array.isArray(ms) ? ms : ms ? [ms] : []) {
++            const sm = m as THREE.MeshStandardMaterial;
++            if (sm.envMap === old) { sm.envMap = this.env!; sm.needsUpdate = true; }
++          }
++        };
++        this.scene.traverse(swap);
++        for (const sh of this.allShips()) sh.group.traverse(swap);
++        if (this.pvFacade?.envMap === old) this.pvFacade.envMap = this.env;
++        old.dispose();
++      });
+       if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch(), loadPreviewCell()]).then(([s, r, c, e, mk, pl, gt, ar, ce]) => {
+         this.pvArch = ar;
+         this.pvCell = ce;
+@@ -337,7 +358,7 @@ export class Game {
          ice: [0x19e6ff, 0xff5ae0, 0x2c3848], tokyo: [0xff3ab4, 0x29e8ff, 0x16121e], mecha: [0xff6a1a, 0xdfe9f4, 0x28282d], cyber: [0xff7a1a, 0x2affd0, 0x141e24],
        };
        const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
@@ -315,7 +436,7 @@ index ef436a9..81835aa 100644
        this.world.previewBarriers([rc[0], rc[1]]);
        this.world.previewGate(this.pvGate, rc[0]);
        this.world.previewArches(this.pvArch);
-@@ -383,6 +384,14 @@ export class Game {
+@@ -383,6 +404,14 @@ export class Game {
          this.scene.add(this.cryo.group);
        }
        for (const m of this.world.roadMaterials) addFrost(m);
@@ -330,7 +451,7 @@ index ef436a9..81835aa 100644
      }
      // Titan Works: robotdetaljer, smält metall, kranar, ugnar och gnistor
      if (this.mecha && this.mecha.track !== this.track) {
-@@ -444,6 +453,23 @@ export class Game {
+@@ -444,6 +473,23 @@ export class Game {
      }
      if (PREVIEW && sky && this.track.def.theme === 'dusk') {
        this.world.previewDusk(this.pvEmber);
@@ -354,7 +475,7 @@ index ef436a9..81835aa 100644
        this.world.previewSea(0x12040a, 0.3, this.env ?? null, 0x2a0818);
        // låg skymningssol (samma håll som den målade solen): långa skuggor från skeppen över vägen
        this.pvShadow = this.quality !== 'low';
-@@ -461,9 +487,9 @@ export class Game {
+@@ -461,9 +507,9 @@ export class Game {
      if (!this.pvOn || !sky) return;
      // kväll: himlen lite mörkare så att neonet bär stämningen
      const K = 0.55;
@@ -366,7 +487,7 @@ index ef436a9..81835aa 100644
      this.base.fog.copy(sky.horizon).multiplyScalar(K * 0.8);
      this.base.near = 40;
      this.base.far = 1300;
-@@ -601,7 +627,8 @@ export class Game {
+@@ -601,7 +647,8 @@ export class Game {
    setQuality(q: Quality): void {
      this.quality = q;
      // Max flyt: lättare värld (färre byggnader och sökljus) – byggs om direkt i menyn, annars vid nästa banbyte
@@ -376,7 +497,7 @@ index ef436a9..81835aa 100644
      if (wq !== this.worldQuality) {
        this.worldQuality = wq;
        if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
-@@ -609,7 +636,8 @@ export class Game {
+@@ -609,7 +656,8 @@ export class Game {
      this.post.enabled = q !== 'low';
      this.postAutoOff = false;
      this.post.lite = isTV;
@@ -386,7 +507,7 @@ index ef436a9..81835aa 100644
      // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
      if (isTV) this.pixelRatioCap = Math.min(this.pixelRatioCap, 720 / Math.max(360, window.innerHeight));
      this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
-@@ -637,7 +665,7 @@ export class Game {
+@@ -637,7 +685,7 @@ export class Game {
        sh.camera.left = sh.camera.bottom = -ext;
        sh.camera.right = sh.camera.top = ext;
        sh.camera.updateProjectionMatrix();
@@ -395,7 +516,7 @@ index ef436a9..81835aa 100644
        this.renderer.shadowMap.needsUpdate = true;
      }
      if (this.ambient && (ultra || this.ambientUltra)) {
-@@ -1330,7 +1358,7 @@ export class Game {
+@@ -1330,7 +1378,7 @@ export class Game {
      } else {
        this.slowFor = this.fastFor = 0;
      }
@@ -404,7 +525,7 @@ index ef436a9..81835aa 100644
      if (this.slowFor > 1.2 && this.pixelRatio > floor) {
        // först: lite lägre upplösning (effekterna – glöd, dropp, färg – är viktigare för känslan)
        this.pixelRatio = Math.max(floor, this.pixelRatio - 0.25);
-@@ -1340,6 +1368,8 @@ export class Game {
+@@ -1340,6 +1388,8 @@ export class Game {
      } else if (this.slowFor > 2 && this.post.enabled && this.post.supported) {
        this.post.enabled = false;
        this.postAutoOff = true;
