@@ -150,6 +150,70 @@ index 1d3e3f1..5919aef 100644
      <canvas id="game"></canvas>
      <div id="ui"></div>
      <script type="module" src="/src/main.ts"></script>
+diff --git a/src/game/clouds.ts b/src/game/clouds.ts
+index a4ecc92..ba3197a 100644
+--- a/src/game/clouds.ts
++++ b/src/game/clouds.ts
+@@ -1,4 +1,5 @@
+ import * as THREE from 'three';
++import { PREVIEW, photoTex } from './preview';
+ 
+ /**
+  * Molntäcke över stadsbanorna: långsamt drivande moln som lyses upp underifrån av stadens neon
+@@ -44,8 +45,13 @@ function noise(): THREE.DataTexture {
+ export function cityClouds(theme: string): THREE.Mesh | null {
+   const l = LOOKS[theme];
+   if (!l) return null;
++  // förhandsversionen: fotograferat molntäcke (Poly Haven "overcast_soil_puresky", CC0), gråskala, övre halvklotet
++  const photo = PREVIEW ? photoTex('clouds_photo.webp', false) : null;
++  if (photo) photo.wrapT = THREE.ClampToEdgeWrapping;
+   const mat = new THREE.ShaderMaterial({
++    defines: photo ? { PHOTO: '' } : {},
+     uniforms: {
++      tP: { value: photo },
+       tN: { value: noise() },
+       time: cloudTime,
+       glow: { value: new THREE.Color(l.glow) },
+@@ -61,7 +67,7 @@ export function cityClouds(theme: string): THREE.Mesh | null {
+         gl_Position = p.xyww; // längst bort
+       }`,
+     fragmentShader: /* glsl */ `
+-      uniform sampler2D tN; uniform float time; uniform vec3 glow; uniform vec3 top; uniform float cover; uniform float alpha;
++      uniform sampler2D tN, tP; uniform float time; uniform vec3 glow; uniform vec3 top; uniform float cover; uniform float alpha;
+       varying vec3 vDir;
+       float fbm(vec2 p) {
+         float a = texture2D(tN, p).r * 0.55;
+@@ -75,14 +81,30 @@ export function cityClouds(theme: string): THREE.Mesh | null {
+         // moln på ett plan högt över staden: mindre och tätare mot horisonten
+         vec2 uv = d.xz / (d.y + 0.08) * 0.11;
+         vec2 drift = vec2(time * 0.0016, time * 0.0007);
++      #ifdef PHOTO
++        // ekvirektangulärt: u = väderstreck (driver långsamt), v = höjd (bildens överkant = zenit)
++        float u = atan(d.z, d.x) / 6.2831853 + 0.5 + time * 0.0004;
++        float pv = 1.0 - acos(clamp(d.y, 0.0, 1.0)) / 1.5707963;
++        // sömmen där atan slår om: ta derivatan från en förskjuten kopia så mipnivån inte hoppar
++        float uB = fract(u + 0.5);
++        vec2 gx = vec2(dFdx(u), dFdx(pv)), gy = vec2(dFdy(u), dFdy(pv));
++        if (abs(gx.x) > 0.25 || abs(gy.x) > 0.25) { gx.x = dFdx(uB); gy.x = dFdy(uB); }
++        float n = textureGrad(tP, vec2(fract(u), pv), gx, gy).r;
++        float dens = smoothstep(cover - 0.15, cover + 0.15, n);
++      #else
+         float n = fbm(uv + drift);
+         float n2 = texture2D(tN, uv * 0.37 - drift * 0.6).g;
+         float dens = smoothstep(cover - 0.12, cover + 0.22, n * 0.75 + n2 * 0.35);
++      #endif
+         // undersidan lyses upp av staden (starkast nära horisonten), toppen är mörk
+         float hz = 1.0 - smoothstep(0.0, 0.55, d.y);
+         float under = smoothstep(0.35, 0.75, n) ;
+         vec3 col = mix(top, glow * 0.55, hz * 0.8 + (1.0 - under) * 0.25);
+         col += glow * 0.25 * pow(hz, 3.0) * dens;
++      #ifdef PHOTO
++        // fotots ljusa molnkanter fångar stadens sken
++        col += glow * 0.4 * smoothstep(0.45, 0.95, n) * dens;
++      #endif
+         // tona ut precis vid horisonten (dis tar över) och rakt upp
+         float a = dens * alpha * smoothstep(0.0, 0.06, d.y) * (1.0 - smoothstep(0.75, 1.0, d.y) * 0.5);
+         gl_FragColor = vec4(col, a);
 diff --git a/src/game/ember.ts b/src/game/ember.ts
 index 5f181f9..f875686 100644
 --- a/src/game/ember.ts
@@ -213,7 +277,7 @@ index 5f181f9..f875686 100644
    };
    m.customProgramCacheKey = () => prevKey() + '_emrock';
 diff --git a/src/game/game.ts b/src/game/game.ts
-index ef436a9..f35316e 100644
+index ef436a9..81835aa 100644
 --- a/src/game/game.ts
 +++ b/src/game/game.ts
 @@ -29,7 +29,7 @@ import { load, save } from '../storage';
@@ -247,7 +311,7 @@ index ef436a9..f35316e 100644
        };
        const rc = RC[th] ?? [0xff2bd6, 0x19e6ff, 0x171a2e];
 -      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length);
-+      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'day' || th === 'dusk');
++      this.world.previewRoad([rc[0], rc[1]], rc[2], th === 'tokyo', this.track.length, th === 'tokyo' ? 0 : th === 'day' || th === 'dusk' ? 1 : 0.3);
        this.world.previewBarriers([rc[0], rc[1]]);
        this.world.previewGate(this.pvGate, rc[0]);
        this.world.previewArches(this.pvArch);
@@ -350,7 +414,7 @@ index ef436a9..f35316e 100644
        this.ema = 16;
      } else if (this.postAutoOff && (this.okFor += this.ema < 18 ? dt : -this.okFor) > 4) {
 diff --git a/src/game/preview.ts b/src/game/preview.ts
-index 3db50f4..1ab51bd 100644
+index 3db50f4..d268109 100644
 --- a/src/game/preview.ts
 +++ b/src/game/preview.ts
 @@ -9,7 +9,9 @@ export const PREVIEW = true;
@@ -441,7 +505,73 @@ index 3db50f4..1ab51bd 100644
    return rocksP;
  }
  
-@@ -269,7 +338,16 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
+@@ -145,6 +214,9 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+   const m = new THREE.MeshStandardMaterial({ color: 0x151a26, metalness: 0.6, roughness: 0.34, envMapIntensity: 0.9 });
+   m.onBeforeCompile = (sh) => {
+     sh.uniforms.pvSnow = facadeSnow;
++    // fotograferade fasadplattor (Poly Haven "concrete_tile_facade", CC0, 2,09 m per bild) mellan fönstren
++    sh.uniforms.fcCol = { value: photoTex('facade_col.webp', true) };
++    sh.uniforms.fcNr = { value: photoTex('facade_nr.webp', false) };
+     sh.vertexShader = sh.vertexShader
+       .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;\nvarying float vPvH;')
+       .replace('#include <project_vertex>', `#include <project_vertex>
+@@ -167,16 +239,29 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+         varying float vPvId;
+         varying float vPvH;
+         uniform float pvSnow;
++        uniform sampler2D fcCol, fcNr;
+         float pvHash(vec2 p) {
+           vec3 p3 = fract(vec3(mod(p.xyx, 4096.0)) * 0.1031);
+           p3 += dot(p3, p3.yzx + 33.33);
+           return fract((p3.x + p3.y) * p3.z);
+         }`)
+       .replace('#include <color_fragment>', `
++        vec3 fcN = normalize(vPvN);
++        vec3 fcT = abs(fcN.y) < 0.6 ? normalize(cross(vec3(0.0, 1.0, 0.0), fcN)) : vec3(1.0, 0.0, 0.0);
++        vec2 fcUv = (abs(fcN.y) < 0.6 ? vec2(dot(vPvPos, fcT), vPvPos.y) : vPvPos.xz) / 2.09;
++        vec4 fcNR = texture2D(fcNr, fcUv);
++        // fotots variation runt dess medelfärg, så att byggnadens egen ton blir kvar
++        diffuseColor.rgb *= min(texture2D(fcCol, fcUv).rgb / vec3(0.031, 0.0325, 0.0377), vec3(2.5));
+         float pvSnowK = pvSnow * smoothstep(0.5, 0.75, normalize(vPvN).y);
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.88, 0.96), pvSnowK);`)
+       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n        metalnessFactor = mix(metalnessFactor, 0.0, pvSnowK);')
+-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.75, pvSnowK);')
++      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(clamp(roughnessFactor * (0.5 + fcNR.b), 0.08, 1.0), 0.75, pvSnowK);')
++      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
++        {
++          vec2 fn = (fcNR.xy * 2.0 - 1.0) * (1.0 - pvSnowK);
++          vec3 fcB = abs(fcN.y) < 0.6 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
++          normal = normalize(normal + mat3(viewMatrix) * (fcT * fn.x + fcB * fn.y) * 0.8);
++        }`)
+       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+         {
+           vec3 pn = normalize(vPvN);
+@@ -197,8 +282,14 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+             float kind = fract(h * 13.7);
+             vec3 wc = kind < 0.62 ? vec3(1.0, 0.76, 0.48) : kind < 0.88 ? vec3(0.62, 0.84, 1.0) : tint * 1.1 + 0.1;
+             wc *= 0.6 + 0.4 * fract(h * 31.3);
++            // rummet bakom glaset: ljusare upptill (taklampor), persienner neddragna en bit i vissa, en mittpost
++            float iy = clamp((fq.y - 0.26) / 0.5, 0.0, 1.0);
++            float blind = step(0.45, fract(h * 7.13)) * fract(h * 5.31) * 0.8;
++            float room = (0.8 + 0.5 * iy) * (1.0 - 0.72 * step(1.0 - blind, iy)) * (0.85 + 0.15 * step(0.5, fract(fq.x * 6.0 + h)));
++            room *= 1.0 - 0.8 * (1.0 - smoothstep(0.008, 0.022, abs(fq.x - 0.5)));
+             float aa = clamp(max(fwidth(q.x), fwidth(q.y)), 0.0, 1.0);
+-            float pat = mix(win * lit, 0.085, smoothstep(0.14, 0.45, aa));
++            room = mix(room, 0.8, smoothstep(0.03, 0.12, aa));
++            float pat = mix(win * lit * room, 0.085, smoothstep(0.14, 0.45, aa));
+             totalEmissiveRadiance += wc * pat * 1.1;
+           }
+         }`)
+@@ -211,7 +302,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+         }
+         #include <opaque_fragment>`);
+   };
+-  m.customProgramCacheKey = () => 'pvfacade';
++  m.customProgramCacheKey = () => 'pvfacade_ph';
+   return m;
+ }
+ 
+@@ -269,7 +360,16 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
        const pm = new THREE.PMREMGenerator(renderer);
        const env = pm.fromEquirectangular(bg).texture;
        pm.dispose();
@@ -459,7 +589,7 @@ index 3db50f4..1ab51bd 100644
      } catch (e) {
        console.warn('preview sky', e);
        return null;
-@@ -278,6 +356,40 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
+@@ -278,6 +378,40 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
    return skyP;
  }
  
@@ -537,7 +667,7 @@ index b350ae1..f08ea13 100644
        // spelets ljussättning är starkare än Blender-studion: lite mörkare färg och svagare miljöreflex
        mat.userData.fzBaked = true;
 diff --git a/src/game/world.ts b/src/game/world.ts
-index b8c31fb..ca3ef5d 100644
+index b8c31fb..fc19fb0 100644
 --- a/src/game/world.ts
 +++ b/src/game/world.ts
 @@ -521,6 +521,56 @@ function skyTexture(cy = false, mc = false, wt = false, ic = false): THREE.Canva
@@ -602,28 +732,30 @@ index b8c31fb..ca3ef5d 100644
  
    /** Förhandsversion: futuristisk vägbana – kompositplattor med fogar, neonkanter, LED-stift och pilmarkering i mitten. */
 -  previewRoad(cols: [number, number], base: number, hex = false, trackLen = 8000): void {
-+  previewRoad(cols: [number, number], base: number, hex = false, trackLen = 8000, photo = false): void {
++  previewRoad(cols: [number, number], base: number, hex = false, trackLen = 8000, photo = 0): void {
      if (hex) return this.previewHexRoad(cols, base, trackLen);
      for (const m of this.roadMats) {
        if (m.userData.pvRoad) continue;
-@@ -929,6 +979,7 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
+@@ -929,6 +979,8 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
          pvRoadB: { value: new THREE.Color(cols[1]) },
          pvRoadBase: { value: new THREE.Color(base) },
          pvT: emberTime,
 +        pvAsph: { value: photo ? asphaltTex() : null },
++        pvAsphK: { value: photo },
        };
        m.onBeforeCompile = (sh, r) => {
          prev.call(m, sh, r);
-@@ -941,6 +992,8 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
+@@ -941,6 +993,9 @@ vec3 barGlow = pvBarCol * (topStrip * 2.4 + midLine * 0.9 * far) + mix(pvBarCol,
  varying vec2 vRoadUv;
  uniform vec3 pvRoadA, pvRoadB, pvRoadBase;
  uniform float pvT;
 +uniform sampler2D pvAsph;
++uniform float pvAsphK;
 +${photo ? '#define PV_ASPH' : ''}
  float rH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
  // mjuk linje med kantutjämning: avstånd d, halv bredd w
  float rLine(float d, float w) { float aa = fwidth(d) * 1.2 + 1e-4; return 1.0 - smoothstep(w - aa, w + aa, d); }`)
-@@ -967,10 +1020,31 @@ diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.55 * seam);
+@@ -967,10 +1022,31 @@ diffuseColor.rgb *= pvRoadBase * tint * (1.0 - 0.55 * seam);
  vec3 roadGlow = pvRoadA * (edgeL * 2.2 + innerL * 1.2) + pvRoadB * (edgeR * 2.2 + innerR * 1.2)
    + vec3(0.85, 0.95, 1.0) * (rails * 0.9 + stud * 2.6 * aaFar)
    + mix(pvRoadA, pvRoadB, 0.5) * chev * 1.6 * aaFar;
@@ -639,13 +771,13 @@ index b8c31fb..ca3ef5d 100644
 +          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;')
 +          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 +#ifdef PV_ASPH
-+roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar), 0.04, 1.0);
++roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar * pvAsphK), 0.04, 1.0);
 +#endif`)
 +          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 +#ifdef PV_ASPH
 +{
 +  // relief ur asfaltens ljushet (som bumpmap), tonas bort på avstånd där den bara skulle flimra
-+  vec2 dH = vec2(dFdx(asp.b), dFdy(asp.b)) * 0.5 * aaFar * aaFar;
++  vec2 dH = vec2(dFdx(asp.b), dFdy(asp.b)) * 0.5 * aaFar * aaFar * max(pvAsphK * 2.0 - 1.0, 0.0);
 +  vec3 sX = dFdx(-vViewPosition), sY = dFdy(-vViewPosition);
 +  vec3 r1 = cross(sY, normal), r2 = cross(normal, sX);
 +  float det = dot(sX, r1) * faceDirection;
@@ -658,7 +790,7 @@ index b8c31fb..ca3ef5d 100644
        m.needsUpdate = true;
      }
    }
-@@ -1262,6 +1336,12 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
+@@ -1262,6 +1338,12 @@ vec3 roadGlow = sc * lit + pvRoadA * edgeL * 2.2 + pvRoadB * edgeR * 2.2;`)
      this.previewSea(0x03141e, 0.11);
    }
  
@@ -671,7 +803,7 @@ index b8c31fb..ca3ef5d 100644
    /** Förhandsversion: riktigt hav – PBR-yta som speglar himlen, vågor i shadern, solglitter. */
    previewSea(deep: number, rough: number, env: THREE.Texture | null | false = null, tint = 0x05171a): void {
      const sea = this.sea;
-@@ -2305,8 +2385,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+@@ -2305,8 +2387,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
          }
        }
        // skum vid vattenlinjen
@@ -684,7 +816,7 @@ index b8c31fb..ca3ef5d 100644
        const fp = foam.getAttribute('position');
        for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
        sink = foamParts;
-@@ -2323,7 +2406,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
+@@ -2323,7 +2408,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
        this.coastRocks = rocks;
      }
      if (foamParts.length) {
