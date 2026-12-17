@@ -227,6 +227,49 @@ index a4ecc92..a6f89e8 100644
          // tona ut precis vid horisonten (dis tar över) och rakt upp
          float a = dens * alpha * smoothstep(0.0, 0.06, d.y) * (1.0 - smoothstep(0.75, 1.0, d.y) * 0.5);
          gl_FragColor = vec4(col, a);
+diff --git a/src/game/cryo.ts b/src/game/cryo.ts
+index 2f5cd94..5717317 100644
+--- a/src/game/cryo.ts
++++ b/src/game/cryo.ts
+@@ -1,7 +1,7 @@
+ import * as THREE from 'three';
+ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+ import type { Track } from './track';
+-import { emberTime } from './preview';
++import { emberTime, loadPreviewCrystals } from './preview';
+ 
+ /**
+  * Cryo Circuit: frusen megastad i en glaciär. Norrsken på himlen, iskristaller och glaciärväggar
+@@ -288,6 +288,19 @@ vCrW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
+     im.frustumCulled = false;
+     this.group.add(im);
+     this.keep(mat, geo);
++    // Blender-kristallerna (ojämna prismor, snedslipade spetsar, småkristaller vid foten) ersätter prismorna när de laddats
++    void loadPreviewCrystals().then((kit) => {
++      const vars = ['cr_a', 'cr_b', 'cr_c'].map((k) => kit?.get(k)?.[0]?.geometry).filter((g): g is THREE.BufferGeometry => !!g);
++      if (!vars.length || this.disposed) return;
++      vars.forEach((g, v) => {
++        const mine = list.filter((_, i) => i % vars.length === v);
++        const vim = new THREE.InstancedMesh(g, mat, mine.length);
++        mine.forEach((m4, i) => vim.setMatrixAt(i, m4));
++        vim.frustumCulled = false;
++        this.group.add(vim);
++      });
++      this.group.remove(im);
++    });
+   }
+ 
+   /** Stilla snöfall runt kameran. */
+@@ -336,7 +349,9 @@ vCrW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
+     this.snowMat.uniforms.k.value = 1 - 0.7 * snowing;
+   }
+ 
++  private disposed = false;
+   dispose(): void {
++    this.disposed = true;
+     for (const m of this.mats) m.dispose();
+     for (const g of this.geos) g.dispose();
+   }
 diff --git a/src/game/ember.ts b/src/game/ember.ts
 index 5f181f9..f875686 100644
 --- a/src/game/ember.ts
@@ -587,7 +630,7 @@ index d8c766c..c20bfdf 100644
      const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, yaw: number) => {
        geo.rotateY(yaw);
 diff --git a/src/game/preview.ts b/src/game/preview.ts
-index 3db50f4..5d50f2c 100644
+index 3db50f4..3051067 100644
 --- a/src/game/preview.ts
 +++ b/src/game/preview.ts
 @@ -9,7 +9,9 @@ export const PREVIEW = true;
@@ -678,7 +721,20 @@ index 3db50f4..5d50f2c 100644
    return rocksP;
  }
  
-@@ -145,6 +214,9 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+@@ -115,6 +184,12 @@ export function loadPreviewArch(): Promise<Map<string, THREE.Mesh[]> | null> {
+   if (!archP) archP = loadKit('arch.gltf.json', () => {});
+   return archP;
+ }
++let crystalP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
++/** Cryos iskristaller (Blender): tre varianter cr_a, cr_b, cr_c med fot vid y=0 och spets vid y≈1,45. */
++export function loadPreviewCrystals(): Promise<Map<string, THREE.Mesh[]> | null> {
++  if (!crystalP) crystalP = loadKit('crystals.gltf.json', () => {});
++  return crystalP;
++}
+ let cellP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
+ export function loadPreviewCell(): Promise<Map<string, THREE.Mesh[]> | null> {
+   if (!cellP) cellP = loadKit('cell.gltf.json', () => {});
+@@ -145,6 +220,9 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
    const m = new THREE.MeshStandardMaterial({ color: 0x151a26, metalness: 0.6, roughness: 0.34, envMapIntensity: 0.9 });
    m.onBeforeCompile = (sh) => {
      sh.uniforms.pvSnow = facadeSnow;
@@ -688,7 +744,7 @@ index 3db50f4..5d50f2c 100644
      sh.vertexShader = sh.vertexShader
        .replace('#include <common>', '#include <common>\nvarying vec3 vPvPos;\nvarying vec3 vPvN;\nvarying float vPvId;\nvarying float vPvH;')
        .replace('#include <project_vertex>', `#include <project_vertex>
-@@ -167,16 +239,29 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+@@ -167,16 +245,29 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
          varying float vPvId;
          varying float vPvH;
          uniform float pvSnow;
@@ -719,7 +775,7 @@ index 3db50f4..5d50f2c 100644
        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
          {
            vec3 pn = normalize(vPvN);
-@@ -197,8 +282,14 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+@@ -197,8 +288,14 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
              float kind = fract(h * 13.7);
              vec3 wc = kind < 0.62 ? vec3(1.0, 0.76, 0.48) : kind < 0.88 ? vec3(0.62, 0.84, 1.0) : tint * 1.1 + 0.1;
              wc *= 0.6 + 0.4 * fract(h * 31.3);
@@ -735,7 +791,7 @@ index 3db50f4..5d50f2c 100644
              totalEmissiveRadiance += wc * pat * 1.1;
            }
          }`)
-@@ -211,7 +302,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
+@@ -211,7 +308,7 @@ export function facadeMaterial(): THREE.MeshStandardMaterial {
          }
          #include <opaque_fragment>`);
    };
@@ -744,7 +800,7 @@ index 3db50f4..5d50f2c 100644
    return m;
  }
  
-@@ -269,7 +360,16 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
+@@ -269,7 +366,16 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
        const pm = new THREE.PMREMGenerator(renderer);
        const env = pm.fromEquirectangular(bg).texture;
        pm.dispose();
@@ -762,7 +818,7 @@ index 3db50f4..5d50f2c 100644
      } catch (e) {
        console.warn('preview sky', e);
        return null;
-@@ -278,6 +378,108 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
+@@ -278,6 +384,108 @@ export function loadPreviewSky(renderer: THREE.WebGLRenderer): Promise<PreviewSk
    return skyP;
  }
  
