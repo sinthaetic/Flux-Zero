@@ -30,6 +30,11 @@ const sv = {
   // Liggande läge
   rotateTitle: 'Vrid telefonen',
   rotateBody: 'FLUX ZERO spelas i liggande läge.',
+  rotInAppTitle: 'Öppna i {browser}',
+  rotInAppBody: 'Appen du är i låter inte spelet vridas till liggande läge.',
+  rotInAppIos: 'Tryck på ••• uppe till höger och välj att öppna i Safari eller extern webbläsare.',
+  rotInAppAndroid: 'Tryck på ⋮ uppe till höger och välj att öppna i Chrome eller extern webbläsare.',
+  rotInAppCopy: 'Eller kopiera länken och klistra in den i {browser}.',
 
   // Introguide / hjälp
   guideTitle: 'Så kommer du igång',
@@ -344,6 +349,11 @@ const en: Dictionary = {
   linkCopied: 'Link copied',
   continueAnyway: 'Continue anyway',
   rotateTitle: 'Rotate your phone',
+  rotInAppTitle: 'Open in {browser}',
+  rotInAppBody: 'The app you’re in won’t let the game turn to landscape.',
+  rotInAppIos: 'Tap ••• in the top right and choose to open in Safari or an external browser.',
+  rotInAppAndroid: 'Tap ⋮ in the top right and choose to open in Chrome or an external browser.',
+  rotInAppCopy: 'Or copy the link and paste it into {browser}.',
   rotateBody: 'FLUX ZERO is played in landscape mode.',
   guideTitle: 'Getting started',
   stepOf: 'Step {n} of {total}',
@@ -624,7 +634,10 @@ let current: Dictionary = en;
 /** Väljer språk: sparat val > telefonens språk (svenska → sv) > engelska. */
 export function detectLang(saved: string | null): Lang {
   if (saved === 'en' || saved === 'sv') return saved;
-  const prefs = navigator.languages?.length ? navigator.languages : [navigator.language];
+  const prefs = [...(navigator.languages?.length ? navigator.languages : [navigator.language])];
+  // Facebooks inbyggda webbläsare rapporterar ofta engelska; appens eget språk står i FBLC
+  const fb = navigator.userAgent.match(/FBLC\/([a-z]{2})/i);
+  if (fb) prefs.unshift(fb[1]);
   for (const l of prefs) {
     const code = l.toLowerCase().slice(0, 2);
     if (code in dictionaries) return code as Lang;

@@ -44,7 +44,9 @@
           try { l = JSON.parse(ls.getItem('fluxzero.lang')); } catch (e) {}
           if (l !== 'sv' && l !== 'en') {
             l = 'en';
-            var p = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+            var p = [].slice.call(navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]);
+            var fb = navigator.userAgent.match(/FBLC\/([a-z]{2})/i);
+            if (fb) p.unshift(fb[1]);
             for (var i = 0; i < p.length; i++) { var c = String(p[i] || '').slice(0, 2).toLowerCase(); if (c === 'sv' || c === 'en') { l = c; break; } }
           }
           d.lang = l;

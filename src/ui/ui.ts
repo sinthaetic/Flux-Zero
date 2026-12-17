@@ -16,7 +16,7 @@ const shipLabel = (id?: string | null): string => {
   return d ? t(d.nameKey) : '';
 };
 const diffLabel = (d: string): string => (d === 'easy' ? t('diffEasy') : d === 'hard' ? t('diffHard') : d === 'normal' ? t('diffNormal') : '');
-import { detectInAppBrowser, isAndroid, isIOS, isOtherAndroidBrowser, isOtherIosBrowser } from '../env';
+import { detectInAppBrowser, isAndroid, isIOS, isOtherAndroidBrowser, isOtherIosBrowser, isTouch } from '../env';
 
 export interface Actions {
   start(): void;
@@ -236,7 +236,16 @@ export class UI {
       if (this.currentScreen === 'ships' && e.code === 'ArrowRight') a.shipStep(1);
       if (this.currentScreen === 'ships' && e.code === 'ArrowLeft') a.shipStep(-1);
     });
-    this.rotate.innerHTML = `<div class="rot-ico"></div><b>${t('rotateTitle')}</b><span>${t('rotateBody')}</span>`;
+    if (detectInAppBrowser() && isTouch) {
+      // Facebook m.fl. låser sin webbläsare i stående läge: förklara hur man öppnar spelet i en vanlig webbläsare
+      const browser = isAndroid ? 'Chrome' : 'Safari';
+      this.rotate.classList.add('inapp');
+      this.rotate.innerHTML = `<b>${t('rotInAppTitle', { browser })}</b><span>${t('rotInAppBody')}</span>
+        <p class="you">${t(isAndroid ? 'rotInAppAndroid' : 'rotInAppIos')}</p>
+        <span class="muted">${t('rotInAppCopy', { browser })}</span>
+        <button class="btn primary" data-act="copy">${t('copyLink')}</button>`;
+      this.rotate.querySelector('[data-act=copy]')!.addEventListener('click', () => this.a.copyLink());
+    } else this.rotate.innerHTML = `<div class="rot-ico"></div><b>${t('rotateTitle')}</b><span>${t('rotateBody')}</span>`;
   }
 
   // ---------- HUD ----------

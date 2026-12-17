@@ -221,6 +221,9 @@ input[type='range'] { touch-action: pan-x; width: 100%; accent-color: var(--cyan
 @keyframes turn { 0%, 15% { transform: rotate(90deg); } 60%, 100% { transform: rotate(0); } }
 .rotate b { font: 900 1.3em var(--display); letter-spacing: 0.1em; text-transform: uppercase; }
 @media (orientation: portrait) and (pointer: coarse) { .rotate { display: grid; } }
+.rotate.inapp { padding: 0 28px; gap: 16px; }
+.rotate.inapp p { margin: 0; color: var(--lime); font-size: 1.05em; max-width: 22em; }
+.rotate.inapp span { max-width: 22em; }
 
 /* ---------- Känslighetsreglage ---------- */
 .sens-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
