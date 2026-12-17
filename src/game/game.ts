@@ -207,7 +207,7 @@ export class Game {
     this.post = new Post(this.renderer);
     this.pixelRatioCap = Math.min(dpr, 2);
     this.pixelRatio = this.pixelRatioCap;
-    this.worldQuality = dpr >= 3 || isTV ? 'low' : 'high';
+    this.worldQuality = isTV ? 'low' : 'high';
     this.track = new Track(def);
     this.ghost = loadGhost(def.id);
     this.ghostRec.reset();
@@ -383,6 +383,14 @@ export class Game {
         this.scene.add(this.cryo.group);
       }
       for (const m of this.world.roadMaterials) addFrost(m);
+      // kallt månljus: skeppens skuggor över den frostiga vägen
+      this.pvShadow = this.quality !== 'low';
+      this.sunLight.castShadow = this.pvShadow;
+      if (this.pvShadow) {
+        this.pvDir.set(-0.4, 0.62, 0.5).normalize();
+        for (const o of this.mirrorHide) o.receiveShadow = true;
+        for (const sh of this.allShips()) sh.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+      }
     }
     // Titan Works: robotdetaljer, smält metall, kranar, ugnar och gnistor
     if (this.mecha && this.mecha.track !== this.track) {
@@ -601,7 +609,8 @@ export class Game {
   setQuality(q: Quality): void {
     this.quality = q;
     // Max flyt: lättare värld (färre byggnader och sökljus) – byggs om direkt i menyn, annars vid nästa banbyte
-    const wq: 'high' | 'low' = q === 'ultra' ? 'high' : q === 'low' || (window.devicePixelRatio || 1) >= 3 || isTV ? 'low' : 'high';
+    // moderna telefoner klarar full värld; bara om auto-läget tidigare fått stänga av effekterna (svag enhet) blir världen lättare
+    const wq: 'high' | 'low' = q === 'ultra' ? 'high' : q === 'low' || isTV || (q === 'auto' && load<boolean>('perfLite', false)) ? 'low' : 'high';
     if (wq !== this.worldQuality) {
       this.worldQuality = wq;
       if (this.state === 'menu' && !this.showcase) this.loadTrack(this.track.def, true);
@@ -609,7 +618,8 @@ export class Game {
     this.post.enabled = q !== 'low';
     this.postAutoOff = false;
     this.post.lite = isTV;
-    this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 2);
+    // telefoner med skarp skärm (dpr 3) får full skärpa; auto-läget sänker själv om bildrutorna blir för långsamma
+    this.pixelRatioCap = q === 'low' ? Math.min(window.devicePixelRatio, 1.25) : Math.min(window.devicePixelRatio || 1, 3);
     // TV: rendera aldrig mer än ca 720p och låt TV:n skala upp (en dongel orkar inte 1080p/4K med effekter)
     if (isTV) this.pixelRatioCap = Math.min(this.pixelRatioCap, 720 / Math.max(360, window.innerHeight));
     this.pixelRatio = q === 'low' ? this.pixelRatioCap : Math.min(this.pixelRatio, this.pixelRatioCap);
@@ -637,7 +647,7 @@ export class Game {
       sh.camera.left = sh.camera.bottom = -ext;
       sh.camera.right = sh.camera.top = ext;
       sh.camera.updateProjectionMatrix();
-      this.renderer.shadowMap.type = ultra ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      this.renderer.shadowMap.type = THREE.PCFShadowMap; // mjuk sedan r182 (PCFSoft är borttagen)
       this.renderer.shadowMap.needsUpdate = true;
     }
     if (this.ambient && (ultra || this.ambientUltra)) {
@@ -1330,7 +1340,7 @@ export class Game {
     } else {
       this.slowFor = this.fastFor = 0;
     }
-    const floor = Math.max(1, this.pixelRatioCap * 0.7);
+    const floor = Math.max(1, Math.min(1.5, this.pixelRatioCap * 0.7));
     if (this.slowFor > 1.2 && this.pixelRatio > floor) {
       // först: lite lägre upplösning (effekterna – glöd, dropp, färg – är viktigare för känslan)
       this.pixelRatio = Math.max(floor, this.pixelRatio - 0.25);
@@ -1340,6 +1350,8 @@ export class Game {
     } else if (this.slowFor > 2 && this.post.enabled && this.post.supported) {
       this.post.enabled = false;
       this.postAutoOff = true;
+      // enheten orkar inte: nästa bana byggs med lättare värld
+      save('perfLite', true);
       this.slowFor = 0;
       this.ema = 16;
     } else if (this.postAutoOff && (this.okFor += this.ema < 18 ? dt : -this.okFor) > 4) {

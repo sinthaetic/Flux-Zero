@@ -445,6 +445,7 @@ function fromGlb(d: ShipDef, mats: Record<string, THREE.Material>): ShipModel {
 }
 
 const stdMats = new Set<THREE.MeshStandardMaterial>();
+const coatCache = new Map<THREE.Material, THREE.MeshPhysicalMaterial>();
 /** Kantljus på skeppen i banans neonfärg (fresnel), så de lyfts mot omgivningen. Delas av alla skepp. */
 export const shipRim = { c: { value: new THREE.Color(0x29e8ff) }, k: { value: 0 } };
 export function setShipRim(hex: number, k: number): void {
@@ -601,9 +602,22 @@ function fromBaked(d: ShipDef): ShipModel {
   s.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
-    const mat = m.material as THREE.MeshStandardMaterial;
+    let mat = m.material as THREE.MeshStandardMaterial;
     m.castShadow = true;
     m.receiveShadow = true;
+    // lackerade ytor (ej metall, ej glöd): klarlack – ett blankt skikt där neon och gatljus speglas ovanpå färgen
+    if (mat.isMeshStandardMaterial && !(mat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial && (mat.metalness < 0.5 || !!mat.metalnessMap) && (!mat.emissive || mat.emissive.getHex() === 0)) {
+      let cc = coatCache.get(mat);
+      if (!cc) {
+        cc = new THREE.MeshPhysicalMaterial();
+        THREE.MeshStandardMaterial.prototype.copy.call(cc, mat);
+        cc.defines = { STANDARD: '', PHYSICAL: '' };
+        cc.clearcoat = 1;
+        cc.clearcoatRoughness = 0.07;
+        coatCache.set(mat, cc);
+      }
+      m.material = mat = cc;
+    }
     if (mat.isMeshStandardMaterial && !mat.userData.fzBaked) {
       // spelets ljussättning är starkare än Blender-studion: lite mörkare färg och svagare miljöreflex
       mat.userData.fzBaked = true;
