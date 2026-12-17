@@ -151,7 +151,7 @@ index 1d3e3f1..5919aef 100644
      <div id="ui"></div>
      <script type="module" src="/src/main.ts"></script>
 diff --git a/src/game/clouds.ts b/src/game/clouds.ts
-index a4ecc92..956547e 100644
+index a4ecc92..a6f89e8 100644
 --- a/src/game/clouds.ts
 +++ b/src/game/clouds.ts
 @@ -1,4 +1,5 @@
@@ -160,19 +160,23 @@ index a4ecc92..956547e 100644
  
  /**
   * Molntäcke över stadsbanorna: långsamt drivande moln som lyses upp underifrån av stadens neon
-@@ -13,7 +14,7 @@ const LOOKS: Record<string, CloudLook> = {
+@@ -12,8 +13,9 @@ const LOOKS: Record<string, CloudLook> = {
+   night: { glow: 0xff3aa8, top: 0x1a1240, cover: 0.5, alpha: 0.75 },
    cyber: { glow: 0xff8a3a, top: 0x0a2a30, cover: 0.48, alpha: 0.7 },
    tokyo: { glow: 0xff4fd8, top: 0x1c0c3a, cover: 0.52, alpha: 0.75 },
++  water: { glow: 0x19e6c8, top: 0x062430, cover: 0.56, alpha: 0.65 },
    mecha: { glow: 0xff7a2a, top: 0x1c1410, cover: 0.58, alpha: 0.8 },
 -  ice: { glow: 0x7ab8ff, top: 0x1c2c48, cover: 0.5, alpha: 0.6 },
 +  ice: { glow: 0x7ab8ff, top: 0x1c2c48, cover: PREVIEW ? 0.66 : 0.5, alpha: 0.6 },
  };
  
  let noiseTex: THREE.DataTexture | null = null;
-@@ -44,8 +45,13 @@ function noise(): THREE.DataTexture {
+@@ -43,9 +45,14 @@ function noise(): THREE.DataTexture {
+ 
  export function cityClouds(theme: string): THREE.Mesh | null {
    const l = LOOKS[theme];
-   if (!l) return null;
+-  if (!l) return null;
++  if (!l || (theme === 'water' && !PREVIEW)) return null;
 +  // förhandsversionen: fotograferat molntäcke (Poly Haven "overcast_soil_puresky", CC0), gråskala, övre halvklotet
 +  const photo = PREVIEW ? photoTex('clouds_photo.webp', false) : null;
 +  if (photo) photo.wrapT = THREE.ClampToEdgeWrapping;
@@ -183,7 +187,7 @@ index a4ecc92..956547e 100644
        tN: { value: noise() },
        time: cloudTime,
        glow: { value: new THREE.Color(l.glow) },
-@@ -61,7 +67,7 @@ export function cityClouds(theme: string): THREE.Mesh | null {
+@@ -61,7 +68,7 @@ export function cityClouds(theme: string): THREE.Mesh | null {
          gl_Position = p.xyww; // längst bort
        }`,
      fragmentShader: /* glsl */ `
@@ -192,7 +196,7 @@ index a4ecc92..956547e 100644
        varying vec3 vDir;
        float fbm(vec2 p) {
          float a = texture2D(tN, p).r * 0.55;
-@@ -75,14 +81,30 @@ export function cityClouds(theme: string): THREE.Mesh | null {
+@@ -75,14 +82,30 @@ export function cityClouds(theme: string): THREE.Mesh | null {
          // moln på ett plan högt över staden: mindre och tätare mot horisonten
          vec2 uv = d.xz / (d.y + 0.08) * 0.11;
          vec2 drift = vec2(time * 0.0016, time * 0.0007);
@@ -286,7 +290,7 @@ index 5f181f9..f875686 100644
    };
    m.customProgramCacheKey = () => prevKey() + '_emrock';
 diff --git a/src/game/envmap.ts b/src/game/envmap.ts
-index 675197e..2b6b9b9 100644
+index 675197e..d83a513 100644
 --- a/src/game/envmap.ts
 +++ b/src/game/envmap.ts
 @@ -22,10 +22,31 @@ const PALS: Record<Theme, EnvPal> = {
@@ -295,9 +299,9 @@ index 675197e..2b6b9b9 100644
  
 +/** Förhandsversionen: fotograferad nattstad (Poly Haven "shanghai_bund", CC0) som reflektion på stadsbanorna.
 + *  Lagrad som värde / 8 i sRGB (1024×512). Färgas mot banans egen ton; ljuspanelerna ligger kvar, svagare. */
-+const PHOTO_THEMES: Theme[] = ['night', 'cyber', 'mecha', 'ice'];
++const PHOTO_THEMES: Theme[] = ['night', 'water', 'cyber', 'mecha', 'ice'];
 +// ljusa teman (is, fabrikens glöd) bländade vägen i motljus: svagare foto där
-+const PHOTO_GAIN: Partial<Record<Theme, number>> = { ice: 0.45, mecha: 0.75 };
++const PHOTO_GAIN: Partial<Record<Theme, number>> = { ice: 0.45, mecha: 0.75, water: 0.6 };
 +let cityPhoto: THREE.Texture | null = null;
 +let cityPhotoP: Promise<THREE.Texture | null> | null = null;
 +// hämtas direkt när modulen laddas, så att bilden normalt finns innan första banan byggs
