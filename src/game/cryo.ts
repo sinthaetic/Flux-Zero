@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Track } from './track';
-import { emberTime } from './preview';
+import { emberTime, loadPreviewCrystals } from './preview';
 
 /**
  * Cryo Circuit: frusen megastad i en glaciär. Norrsken på himlen, iskristaller och glaciärväggar
@@ -288,6 +288,19 @@ vCrW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
     im.frustumCulled = false;
     this.group.add(im);
     this.keep(mat, geo);
+    // Blender-kristallerna (ojämna prismor, snedslipade spetsar, småkristaller vid foten) ersätter prismorna när de laddats
+    void loadPreviewCrystals().then((kit) => {
+      const vars = ['cr_a', 'cr_b', 'cr_c'].map((k) => kit?.get(k)?.[0]?.geometry).filter((g): g is THREE.BufferGeometry => !!g);
+      if (!vars.length || this.disposed) return;
+      vars.forEach((g, v) => {
+        const mine = list.filter((_, i) => i % vars.length === v);
+        const vim = new THREE.InstancedMesh(g, mat, mine.length);
+        mine.forEach((m4, i) => vim.setMatrixAt(i, m4));
+        vim.frustumCulled = false;
+        this.group.add(vim);
+      });
+      this.group.remove(im);
+    });
   }
 
   /** Stilla snöfall runt kameran. */
@@ -336,7 +349,9 @@ vCrW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
     this.snowMat.uniforms.k.value = 1 - 0.7 * snowing;
   }
 
+  private disposed = false;
   dispose(): void {
+    this.disposed = true;
     for (const m of this.mats) m.dispose();
     for (const g of this.geos) g.dispose();
   }

@@ -184,6 +184,12 @@ export function loadPreviewArch(): Promise<Map<string, THREE.Mesh[]> | null> {
   if (!archP) archP = loadKit('arch.gltf.json', () => {});
   return archP;
 }
+let crystalP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
+/** Cryos iskristaller (Blender): tre varianter cr_a, cr_b, cr_c med fot vid y=0 och spets vid y≈1,45. */
+export function loadPreviewCrystals(): Promise<Map<string, THREE.Mesh[]> | null> {
+  if (!crystalP) crystalP = loadKit('crystals.gltf.json', () => {});
+  return crystalP;
+}
 let cellP: Promise<Map<string, THREE.Mesh[]> | null> | null = null;
 export function loadPreviewCell(): Promise<Map<string, THREE.Mesh[]> | null> {
   if (!cellP) cellP = loadKit('cell.gltf.json', () => {});
