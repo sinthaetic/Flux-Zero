@@ -39,6 +39,12 @@ SAMPLES = int(os.environ.get('SAMPLES', '48'))
 sc = bpy.context.scene
 
 
+RIG = []
+PHOTO = os.environ.get('PHOTO') == '1'
+PH = '/tmp/claude-0/s/802361819598/scratchpad/ph/'
+REAL = os.environ.get('REAL') == '1'
+
+
 def link(o):
     sc.collection.objects.link(o)
     return o
@@ -83,6 +89,7 @@ def ship(mod, loc, rot=(0, 0, 0), glow=4.0):
         if o.parent is None:
             o.parent = root
     root.location = loc; root.rotation_euler = rot
+    RIG.append(root)
     # starkare glöd (motorer, ljuslister) för filmisk känsla
     for o in new:
         if o.type != 'MESH':
@@ -96,6 +103,21 @@ def ship(mod, loc, rot=(0, 0, 0), glow=4.0):
                     n.inputs[1].default_value *= glow
                 elif n.type == 'BSDF_PRINCIPLED' and n.inputs['Emission Strength'].default_value > 0:
                     n.inputs['Emission Strength'].default_value *= glow
+            if REAL:
+                for n in mm.node_tree.nodes:
+                    if n.type == 'BSDF_PRINCIPLED' and n.inputs['Metallic'].default_value < 0.5 and 'Coat Weight' in n.inputs:
+                        n.inputs['Coat Weight'].default_value = 0.7; n.inputs['Coat Roughness'].default_value = 0.05
+                    if n.type == 'BSDF_PRINCIPLED' and n.inputs['Emission Strength'].default_value == 0 and not n.inputs['Base Color'].is_linked:
+                        # slitage: brusstyrd råhet + lätt smuts så lacken inte ser ut som plast
+                        nt2 = mm.node_tree; bc = n.inputs['Base Color'].default_value
+                        nz = nt2.nodes.new('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 38; nz.inputs['Detail'].default_value = 8
+                        rr = nt2.nodes.new('ShaderNodeMapRange'); rr.inputs['To Min'].default_value = 0.18; rr.inputs['To Max'].default_value = 0.55
+                        rr.inputs['From Min'].default_value = 0.35; rr.inputs['From Max'].default_value = 0.7
+                        nt2.links.new(nz.outputs['Fac'], rr.inputs['Value']); nt2.links.new(rr.outputs['Result'], n.inputs['Roughness'])
+                        mx = nt2.nodes.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.blend_type = 'MULTIPLY'
+                        mx.inputs['Factor'].default_value = 0.35
+                        mx.inputs[6].default_value = (bc[0]*0.8, bc[1]*0.8, bc[2]*0.8, 1)
+                        nt2.links.new(nz.outputs['Color'], mx.inputs[7]); nt2.links.new(mx.outputs[2], n.inputs['Base Color'])
             mm['boosted'] = 1
     bpy.context.view_layer.update()
     # motorernas bakkant: glödande ytor längst bak
@@ -146,10 +168,10 @@ def plumes(eng, col=(1.0, 0.45, 0.85), length=3.2):
         bpy.ops.mesh.primitive_cone_add(vertices=24, radius1=r * 0.7, radius2=r * 0.05, depth=length,
                                         location=(c.x, ymin_e - length / 2 - 0.02, c.z), rotation=(math.radians(90), 0, 0))
         o = bpy.context.object; o.data.materials.append(m)
-        o.visible_shadow = False
+        o.visible_shadow = False; RIG.append(o)
         # ljus i motorn som lyser på vägen
         l = bpy.data.lights.new('eng', 'POINT'); l.energy = 120; l.color = col; l.shadow_soft_size = r
-        lo = link(bpy.data.objects.new('eng', l)); lo.location = (c.x, ymin_e - 0.4, c.z)
+        lo = link(bpy.data.objects.new('eng', l)); lo.location = (c.x, ymin_e - 0.4, c.z); RIG.append(lo)
 
 
 # ------------------------------------------------------------------ miljö
@@ -157,6 +179,20 @@ def world(fog=None, col=(0.01, 0.008, 0.02)):
     fog = float(os.environ.get('FOG', '0.0035')) if fog is None else fog
     w = bpy.data.worlds.new('w'); w.use_nodes = True; nt = w.node_tree
     nt.nodes['Background'].inputs[0].default_value = (*col, 1); nt.nodes['Background'].inputs[1].default_value = 1
+    if PHOTO:
+        bgn = nt.nodes['Background']
+        env = nt.nodes.new('ShaderNodeTexEnvironment'); env.image = bpy.data.images.load(PH + os.environ.get('HDRI', 'shanghai_bund') + '_4k.hdr')
+        tc = nt.nodes.new('ShaderNodeTexCoord'); mp = nt.nodes.new('ShaderNodeMapping')
+        mp.inputs['Rotation'].default_value[2] = math.radians(float(os.environ.get('HROT', '0')))
+        nt.links.new(tc.outputs['Generated'], mp.inputs['Vector']); nt.links.new(mp.outputs['Vector'], env.inputs['Vector'])
+        nt.links.new(env.outputs['Color'], bgn.inputs['Color']); bgn.inputs['Strength'].default_value = float(os.environ.get('HSTR', '1.0'))
+    if fog > 0 and PHOTO:
+        # ändlig dimvolym, annars syns inte HDRI-bakgrunden (världsvolym dämpar allt till oändligheten)
+        vm = bpy.data.materials.new('haze'); vm.use_nodes = True; vt = vm.node_tree; vt.nodes.clear()
+        vv = vt.nodes.new('ShaderNodeVolumePrincipled'); vv.inputs['Density'].default_value = fog; vv.inputs['Anisotropy'].default_value = 0.55
+        vo = vt.nodes.new('ShaderNodeOutputMaterial'); vt.links.new(vv.outputs[0], vo.inputs['Volume'])
+        cube('haze', (120, 260, 40), (0, -80, 19.5), vm)
+        fog = 0
     if fog > 0:
         v = nt.nodes.new('ShaderNodeVolumePrincipled')
         v.inputs['Density'].default_value = fog
@@ -183,9 +219,34 @@ def wet_road(width=16, y0=-260, y1=90):
     L(r.outputs['Result'], mx.inputs[0]); L(sm.outputs[0], mx.inputs[1]); L(mx.outputs[0], b.inputs['Roughness'])
     bump = nt.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.08
     L(n2.outputs['Fac'], bump.inputs['Height']); L(bump.outputs['Normal'], b.inputs['Normal'])
+    if PHOTO:
+        m = bpy.data.materials.new('asphalt'); m.use_nodes = True; nt = m.node_tree; b = nt.nodes['Principled BSDF']; L = nt.links.new
+        tc = nt.nodes.new('ShaderNodeTexCoord'); mp = nt.nodes.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (0.25, 0.25, 0.25)
+        L(tc.outputs['Object'], mp.inputs['Vector'])
+        def tex(n, non_color=False):
+            t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(PH + 'asphalt_02_' + n + '_2k.jpg')
+            if non_color: t.image.colorspace_settings.name = 'Non-Color'
+            L(mp.outputs['Vector'], t.inputs['Vector']); return t
+        dif = tex('diff'); rgh = tex('rough', True); nor = tex('nor_gl', True)
+        # blött: mörkare och blankare, pölar där bruset är lågt
+        pn = nt.nodes.new('ShaderNodeTexNoise'); pn.inputs['Scale'].default_value = 0.18; pn.inputs['Detail'].default_value = 8; pn.inputs['Roughness'].default_value = 0.6
+        L(tc.outputs['Object'], pn.inputs['Vector'])
+        pm = nt.nodes.new('ShaderNodeMapRange'); pm.inputs['From Min'].default_value = 0.47; pm.inputs['From Max'].default_value = 0.53
+        L(pn.outputs['Fac'], pm.inputs['Value'])   # 0 = pöl, 1 = blöt asfalt
+        dk = nt.nodes.new('ShaderNodeMixRGB'); dk.blend_type = 'MULTIPLY'; dk.inputs[0].default_value = 1; dk.inputs[2].default_value = (0.45, 0.45, 0.47, 1)
+        L(dif.outputs['Color'], dk.inputs[1]); L(dk.outputs[0], b.inputs['Base Color'])
+        rr = nt.nodes.new('ShaderNodeMath'); rr.operation = 'MULTIPLY'; rr.inputs[1].default_value = 0.42
+        L(rgh.outputs['Color'], rr.inputs[0])
+        mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'FLOAT'
+        L(pm.outputs['Result'], mix.inputs['Factor']); mix.inputs['A'].default_value = 0.02; L(rr.outputs[0], mix.inputs['B'])
+        L(mix.outputs['Result'], b.inputs['Roughness'])
+        nm = nt.nodes.new('ShaderNodeNormalMap'); L(nor.outputs['Color'], nm.inputs['Color'])
+        ns = nt.nodes.new('ShaderNodeMath'); ns.operation = 'MULTIPLY'; ns.inputs[1].default_value = 0.8; L(pm.outputs['Result'], ns.inputs[0]); L(ns.outputs[0], nm.inputs['Strength'])
+        L(nm.outputs['Normal'], b.inputs['Normal'])
     road = plane('road', width, y1 - y0, (0, (y0 + y1) / 2, 0), m)
     # mark utanför vägen (mörk, mattare)
-    plane('ground', 400, 600, (0, -150, -0.6), mat_pbr('ground', (0.006, 0.006, 0.008), 0, 0.5))
+    if not PHOTO:
+        plane('ground', 400, 600, (0, -150, -0.6), mat_pbr('ground', (0.006, 0.006, 0.008), 0, 0.5))
     return road
 
 
@@ -268,6 +329,7 @@ def area(loc, target, energy, col, size, size_y=None):
     o = link(bpy.data.objects.new('a', l)); o.location = loc
     o.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
     o.visible_glossy = False; o.visible_camera = False
+    RIG.append(o)
     return o
 
 
@@ -275,6 +337,8 @@ def spot(loc, target, energy, col, angle=25, blend=0.6, size=0.3):
     l = bpy.data.lights.new('s', 'SPOT'); l.energy = energy; l.color = col; l.spot_size = math.radians(angle); l.spot_blend = blend
     l.shadow_soft_size = size
     o = link(bpy.data.objects.new('s', l)); o.location = loc
+    if PHOTO:
+        o.visible_glossy = False; o.visible_camera = False   # ingen skarp ljusboll i den blöta vägen
     o.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
     return o
 
@@ -291,10 +355,54 @@ def camera(loc, target, lens=50, fstop=2.2, focus=None):
     cam.dof.use_dof = True; cam.dof.aperture_fstop = fstop
     cam.dof.focus_distance = focus or (Vector(target) - Vector(loc)).length
     cam.clip_end = 2000
+    RIG.append(co)
     return co
 
 
+def realism():
+    """Fart (rörelseoskärpa), regn och dis för en mer fotografisk bild."""
+    v = float(os.environ.get('SPEED', '55'))  # m/s
+    # kameran och skeppet står still, världen runt dem flyttas bakåt (samma bild, stabilare oskärpa)
+    rigset = set(RIG)
+    def in_rig(o):
+        while o is not None:
+            if o in rigset:
+                return True
+            o = o.parent
+        return False
+    env = link(bpy.data.objects.new('env', None))
+    for o in list(sc.objects):
+        if o is env or o.parent is not None or in_rig(o) or o.type == 'CAMERA':
+            continue
+        o.parent = env
+    for f, y in ((0, v / 24), (1, 0.0), (2, -v / 24)):
+        env.location = (0, y, 0); env.keyframe_insert('location', frame=f)
+    rig = env
+    sc.frame_set(1)
+    sc.render.use_motion_blur = True; sc.render.motion_blur_shutter = float(os.environ.get('SHUTTER', '0.5'))
+    if os.environ.get('RAIN', '1') == '1':
+        m = bpy.data.materials.new('rain'); m.use_nodes = True
+        b = m.node_tree.nodes['Principled BSDF']
+        b.inputs['Roughness'].default_value = 0.08; b.inputs['Base Color'].default_value = (0.6, 0.65, 0.7, 1)
+        b.inputs['Alpha'].default_value = 0.35; b.inputs['Specular IOR Level'].default_value = 1.0
+        cam = sc.camera; cm = cam.matrix_world
+        bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.004, depth=0.5)
+        drop = bpy.context.object; drop.data.materials.append(m); drop.visible_shadow = False
+        n = int(os.environ.get('DROPS', '2500'))
+        rnd = random.Random(3)
+        for i in range(n):
+            d = rnd.uniform(6.0, 30.0); x = rnd.uniform(-0.75, 0.75) * d; y = rnd.uniform(-0.5, 0.5) * d
+            p = cm @ Vector((x, y, -d))
+            if p.z < 0.05 or p.z > 14:
+                continue
+            o = drop.copy(); o.location = p; o.rotation_euler = (rnd.uniform(-0.08, 0.08), rnd.uniform(-0.08, 0.08), 0)
+            sc.collection.objects.link(o); o.parent = rig
+        bpy.data.objects.remove(drop)
+
+
 def render():
+    if REAL:
+        realism()
     sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'
     sc.cycles.samples = SAMPLES; sc.cycles.use_denoising = True
     sc.cycles.volume_step_rate = 4; sc.cycles.volume_max_steps = 256
@@ -342,7 +450,8 @@ def base_set(fog=None, road=True):
     world(fog)
     if road:
         wet_road(); lane_lights()
-    city(); sky_bridges()
+    if not PHOTO:
+        city(); sky_bridges()
 
 
 def shot_hero():
