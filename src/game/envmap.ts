@@ -22,10 +22,29 @@ const PALS: Record<Theme, EnvPal> = {
   dusk: { top: 0x1c0d42, mid: 0xb33468, hor: 0xffa24a, bot: 0x160a14, panels: [0xffb060, 0xffe0b0, 0xff4a8a], sun: 0xffc070, k: 5 },
 };
 
+/** Förhandsversionen: fotograferad nattstad (Poly Haven "shanghai_bund", CC0) som reflektion på stadsbanorna.
+ *  Lagrad som värde / 8 i sRGB (1024×512). Färgas mot banans egen ton; ljuspanelerna ligger kvar, svagare. */
+const PHOTO_THEMES: Theme[] = ['night', 'tokyo', 'cyber', 'mecha', 'ice'];
+let cityPhoto: THREE.Texture | null = null;
+let cityPhotoP: Promise<THREE.Texture | null> | null = null;
+// hämtas direkt när modulen laddas, så att bilden normalt finns innan första banan byggs
+export function loadCityEnvPhoto(): Promise<THREE.Texture | null> {
+  if (!cityPhotoP) cityPhotoP = new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}models/city_env.webp`).then((t) => {
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    cityPhoto = t;
+    return t;
+  }).catch(() => null);
+  return cityPhotoP;
+}
+export const envUsesPhoto = (theme: Theme): boolean => !!cityPhoto && PHOTO_THEMES.includes(theme);
+
 /** Liten procedurell studiomiljö (himmelsgradient + ljuspaneler) → PMREM för reflektioner i skeppens lack och metall. */
 export function buildEnv(renderer: THREE.WebGLRenderer, theme: Theme): THREE.Texture {
   const p = PALS[theme];
   const sc = new THREE.Scene();
+  const photo = envUsesPhoto(theme) ? cityPhoto : null;
   const geo = new THREE.SphereGeometry(50, 32, 20);
   const pos = geo.getAttribute('position');
   const col = new Float32Array(pos.count * 3);
@@ -39,7 +58,26 @@ export function buildEnv(renderer: THREE.WebGLRenderer, theme: Theme): THREE.Tex
     col.set([c.r, c.g, c.b], i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  sc.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  if (photo) {
+    sc.add(new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      uniforms: { tP: { value: photo }, tint: { value: new THREE.Color(p.hor) } },
+      vertexShader: /* glsl */ `
+        attribute vec3 color; varying vec3 vC; varying vec3 vD;
+        void main() { vC = color; vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tP; uniform vec3 tint; varying vec3 vC; varying vec3 vD;
+        void main() {
+          vec3 d = normalize(vD);
+          vec2 uv = vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5);
+          vec3 c = min(texture2D(tP, uv).rgb * 8.0 * 1.2, vec3(2.5));
+          float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          // stadens ljus i fotot, dragna mot banans färg; himlens gradient svagt under
+          c = mix(c, l * tint * 1.6, 0.45) + vC * 0.3;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+      side: THREE.BackSide,
+    })));
+  } else sc.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
   // långa ljuspaneler (softboxar) som ger de karaktäristiska ljusa reflexerna längs skrovet
   const lamp = (w: number, h: number, color: number, k: number, x: number, y: number, z: number) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
@@ -47,12 +85,13 @@ export function buildEnv(renderer: THREE.WebGLRenderer, theme: Theme): THREE.Tex
     m.lookAt(0, 0, 0);
     sc.add(m);
   };
+  const pk = photo ? 0.7 : 1;
   p.panels.forEach((pc, i) => {
     const a = (i / p.panels.length) * Math.PI * 2 + 0.6;
-    lamp(34, 5, pc, p.k, Math.cos(a) * 30, 22, Math.sin(a) * 30);
-    lamp(5, 26, pc, p.k * 0.8, Math.cos(a + 2.2) * 36, 8, Math.sin(a + 2.2) * 36);
+    lamp(34, 5, pc, p.k * pk, Math.cos(a) * 30, 22, Math.sin(a) * 30);
+    lamp(5, 26, pc, p.k * 0.8 * pk, Math.cos(a + 2.2) * 36, 8, Math.sin(a + 2.2) * 36);
   });
-  lamp(40, 40, 0xffffff, p.k * 0.5, 0, 46, 0);
+  lamp(40, 40, 0xffffff, p.k * 0.5 * pk, 0, 46, 0);
   if (p.sun) lamp(7, 7, p.sun, p.k * 6, 28, 18, -30);
   const pm = new THREE.PMREMGenerator(renderer);
   const rt = pm.fromScene(sc, 0.03);
@@ -64,3 +103,5 @@ export function buildEnv(renderer: THREE.WebGLRenderer, theme: Theme): THREE.Tex
   });
   return rt.texture;
 }
+
+// (laddas från game.ts i förhandsversionen)

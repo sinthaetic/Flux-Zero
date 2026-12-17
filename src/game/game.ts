@@ -10,7 +10,7 @@ import { isTV } from '../env';
 import { GhostRecorder, loadGhost, saveGhost, ghostAt, ghostTimeAtS, type GhostLap } from './ghost';
 import { SHIPS, setShipEnv, currentShipEnv, setShipRim, shipRim, type ShipDef } from './shipmodels';
 import { ShipStudio } from './studio';
-import { buildEnv } from './envmap';
+import { buildEnv, loadCityEnvPhoto, envUsesPhoto } from './envmap';
 import { AiDriver, setPressLookup, type Difficulty } from './ai';
 import { ItemSystem, type ItemId } from './items';
 import { Hazards, type HazardKind } from './hazards';
@@ -234,6 +234,26 @@ export class Game {
       sc.normalBias = 0.06;
       this.scene.add(this.sunLight.target);
       (window as unknown as { __g: unknown }).__g = this;
+      // fotograferad nattstad i reflexerna: byts in i den befintliga miljötexturen när den laddats
+      if (!location.search.includes('pvoff')) void loadCityEnvPhoto().then(() => {
+        const old = this.env;
+        if (!old || !envUsesPhoto(this.track.def.theme)) return;
+        // byt miljön överallt där den gamla används (skepp, värld, banans egna delar)
+        this.env = buildEnv(this.renderer, this.track.def.theme);
+        setShipEnv(this.env);
+        this.world.setEnv(this.env);
+        const swap = (o: THREE.Object3D) => {
+          const ms = (o as THREE.Mesh).material;
+          for (const m of Array.isArray(ms) ? ms : ms ? [ms] : []) {
+            const sm = m as THREE.MeshStandardMaterial;
+            if (sm.envMap === old) { sm.envMap = this.env!; sm.needsUpdate = true; }
+          }
+        };
+        this.scene.traverse(swap);
+        for (const sh of this.allShips()) sh.group.traverse(swap);
+        if (this.pvFacade?.envMap === old) this.pvFacade.envMap = this.env;
+        old.dispose();
+      });
       if (!location.search.includes('pvoff')) Promise.all([loadPreviewSky(this.renderer), loadPreviewRocks(), loadPreviewCity(), loadPreviewEmberRocks(), loadPreviewMech(), loadPreviewPillars(), loadPreviewGate(), loadPreviewArch(), loadPreviewCell()]).then(([s, r, c, e, mk, pl, gt, ar, ce]) => {
         this.pvArch = ar;
         this.pvCell = ce;
