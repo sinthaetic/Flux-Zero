@@ -533,6 +533,44 @@ function asphaltTex(): THREE.Texture {
   return asphT;
 }
 
+/** Skum vid klippornas vattenlinje: tätt intill klippan, glesnar utåt i brusiga flak, med svaga ringar som
+ *  vandrar utåt (vågor som slår mot klippan). Genomskinligt och belyst, så det följer kvällsljuset. */
+function foamMaterial(): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.pvT = emberTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aFoam;\nvarying float vFoam;\nvarying vec2 vFoamW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFoam = aFoam;\nvFoamW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float pvT;
+        varying float vFoam;
+        varying vec2 vFoamW;
+        float fH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float fN(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(fH(i), fH(i + vec2(1.0, 0.0)), f.x), mix(fH(i + vec2(0.0, 1.0)), fH(i + 1.0), f.x), f.y);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float b = vFoam;
+          vec2 q = vFoamW * 0.22;
+          float n = fN(q + vec2(pvT * 0.05, 0.0)) * 0.6 + fN(q * 2.7 - vec2(0.0, pvT * 0.08)) * 0.4;
+          // tät kant vid klippan som glesnar utåt
+          float a = (1.0 - smoothstep(0.0, 0.75, b + (n - 0.5) * 0.5));
+          // flak och hål i skummet
+          a *= smoothstep(0.3, 0.62, n + (1.0 - b) * 0.25);
+          // vågringar som går utåt och tonar bort
+          float w = fract(b * 2.2 - pvT * 0.18);
+          a += smoothstep(0.82, 1.0, w) * (1.0 - b) * 0.45 * smoothstep(0.35, 0.6, n);
+          diffuseColor.a *= clamp(a, 0.0, 0.92);
+        }`);
+  };
+  m.customProgramCacheKey = () => 'coastfoam';
+  return m;
+}
+
 export class World {
   readonly group = new THREE.Group();
   readonly pads: Pad[] = [];
@@ -992,7 +1030,7 @@ diffuseColor.rgb *= mix(1.0, asp.r * 2.0, 0.6);
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += roadGlow;')
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 #ifdef PV_ASPH
-roughnessFactor = clamp(roughnessFactor * (0.55 + 0.6 * asp.g), 0.04, 1.0);
+roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.55 + 0.6 * asp.g, aaFar), 0.04, 1.0);
 #endif`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 #ifdef PV_ASPH
@@ -2341,8 +2379,11 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
         }
       }
       // skum vid vattenlinjen
-      const foam = new THREE.RingGeometry(rad * 0.92, rad * 1.22, 14, 1).rotateX(-Math.PI / 2);
+      const foam = new THREE.RingGeometry(rad * 0.86, rad * 1.45, 28, 1).rotateX(-Math.PI / 2);
       foam.translate(x, seaY + 0.25, z);
+      // 0 vid klippan, 1 ytterst (RingGeometry: första varvet hörn = inre radien)
+      const fN = foam.getAttribute('position').count;
+      foam.setAttribute('aFoam', new THREE.Float32BufferAttribute(Array.from({ length: fN }, (_, v) => (v < fN / 2 ? 0 : 1)), 1));
       const fp = foam.getAttribute('position');
       for (let v = 0; v < fp.count; v++) fp.setXYZ(v, fp.getX(v) + jit(fp.getX(v), 0, fp.getZ(v), rad * 0.18), fp.getY(v), fp.getZ(v) + jit(fp.getZ(v), 0, fp.getX(v), rad * 0.18));
       sink = foamParts;
@@ -2359,7 +2400,7 @@ roughnessFactor = mix(roughnessFactor, 0.24, smoothstep(150.0, 1100.0, length(vS
       this.coastRocks = rocks;
     }
     if (foamParts.length) {
-      const fm = new THREE.Mesh(mergeGeometries(foamParts)!, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+      const fm = new THREE.Mesh(mergeGeometries(foamParts)!, foamMaterial());
       foamParts.forEach((p) => p.dispose());
       fm.frustumCulled = false;
       g.add(fm);
