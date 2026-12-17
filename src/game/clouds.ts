@@ -13,6 +13,7 @@ const LOOKS: Record<string, CloudLook> = {
   night: { glow: 0xff3aa8, top: 0x1a1240, cover: 0.5, alpha: 0.75 },
   cyber: { glow: 0xff8a3a, top: 0x0a2a30, cover: 0.48, alpha: 0.7 },
   tokyo: { glow: 0xff4fd8, top: 0x1c0c3a, cover: 0.52, alpha: 0.75 },
+  water: { glow: 0x19e6c8, top: 0x062430, cover: 0.56, alpha: 0.65 },
   mecha: { glow: 0xff7a2a, top: 0x1c1410, cover: 0.58, alpha: 0.8 },
   ice: { glow: 0x7ab8ff, top: 0x1c2c48, cover: PREVIEW ? 0.66 : 0.5, alpha: 0.6 },
 };
@@ -44,7 +45,7 @@ function noise(): THREE.DataTexture {
 
 export function cityClouds(theme: string): THREE.Mesh | null {
   const l = LOOKS[theme];
-  if (!l) return null;
+  if (!l || (theme === 'water' && !PREVIEW)) return null;
   // förhandsversionen: fotograferat molntäcke (Poly Haven "overcast_soil_puresky", CC0), gråskala, övre halvklotet
   const photo = PREVIEW ? photoTex('clouds_photo.webp', false) : null;
   if (photo) photo.wrapT = THREE.ClampToEdgeWrapping;
