@@ -132,6 +132,18 @@ create table if not exists public.plays (
 alter table public.plays enable row level security;
 revoke all on public.plays from anon, authenticated;
 
+-- inapp: spelet öppnades i Facebooks m.fl. inbyggda webbläsare; copy: spelaren kopierade länken där.
+do $$
+declare c text;
+begin
+  for c in select conname from pg_constraint
+           where conrelid = 'public.plays'::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%event%'
+  loop
+    execute format('alter table public.plays drop constraint %I', c);
+  end loop;
+end $$;
+alter table public.plays add constraint plays_event_check check (event in ('open', 'start', 'finish', 'inapp', 'copy'));
+
 -- Var enheten först kom ifrån (länkens ?ref=, t.ex. fb), annars 'direct'.
 alter table public.plays add column if not exists ref text not null default 'direct' check (ref ~ '^[a-z0-9]{1,16}$');
 
