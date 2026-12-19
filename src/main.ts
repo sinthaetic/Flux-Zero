@@ -156,6 +156,7 @@ const actions: Actions = {
     if (game.state === 'paused') {
       game.resume();
     } else {
+      logPlay('start', playKind);
       game.beginCountdown();
       ui.showHud(true);
     }
@@ -444,6 +445,7 @@ async function onStart(): Promise<void> {
     game.state = 'menu';
   } else {
     ui.hideScreen();
+    logPlay('start', playKind);
     game.beginCountdown();
     ui.showHud(true);
   }
