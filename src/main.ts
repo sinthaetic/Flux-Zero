@@ -50,6 +50,8 @@ const music = new Music(audio);
 const store = createStore();
 const playKind = isTV ? 'tv' : isTouch ? 'phone' : 'desktop';
 logPlay('open', playKind);
+// i Facebooks m.fl. inbyggda webbläsare ser spelaren rutan om att öppna spelet i Safari/Chrome: räkna det, och hur många som kopierar länken
+if (detectInAppBrowser()) logPlay('inapp', playKind);
 
 let bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
 if (bestLapMs === null) bestLapMs = Infinity;
@@ -260,7 +262,10 @@ const actions: Actions = {
         break;
     }
   },
-  copyLink: async () => ui.toast((await copyLink()) ? t('linkCopied') : t('shareFailed')),
+  copyLink: async () => {
+    if (detectInAppBrowser()) logPlay('copy', playKind);
+    ui.toast((await copyLink()) ? t('linkCopied') : t('shareFailed'));
+  },
   dismissInApp: () => undefined,
 };
 
