@@ -621,6 +621,20 @@ export class UI {
     render();
   }
 
+  /** Nya spelare på mobil: hur man styr, sedan menyn. */
+  showHowTo(): void {
+    const s = this.open(
+      'guide',
+      'modal',
+      `<div class="card">
+         <h2>${t('howTitle')}</h2>
+         <ul class="howto"><li>${t('howTilt')}</li><li>${t('howBoost')}</li><li>${t('howBrake')}</li></ul>
+         <footer><span></span><button class="btn primary" data-act="next">${t('howNext')}</button></footer>
+       </div>`,
+    );
+    s.querySelector('[data-act=next]')!.addEventListener('click', () => this.a.guideDone());
+  }
+
   showHelp(canInstall: boolean): void {
     const s = this.open(
       'help',
