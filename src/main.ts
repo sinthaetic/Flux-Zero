@@ -144,7 +144,7 @@ const actions: Actions = {
   },
   guideDone: () => {
     save('guideSeen', true);
-    if (import.meta.env.VITE_SHIP_PREVIEW) save('guideSeenPv1', true);
+    if (import.meta.env.VITE_SHIP_PREVIEW) save('guideSeenPv2', true);
     showMenu();
   },
   installApp: () => {
@@ -465,7 +465,6 @@ function whenLandscape(fn: () => void): void {
   landscapeWait = null;
   if (!isTouch || !portraitMq.matches) return fn();
   landscapeWait = fn;
-  watchRotateLock();
 }
 /** Visa hjälp om rotationslåset: genast när sensorn känner att telefonen är vriden utan att bilden följer med, annars efter 6 s. */
 let lockTimer = 0;
@@ -478,10 +477,15 @@ function watchRotateLock(): void {
       ui.showRotateLock(false);
       return;
     }
+    if (document.documentElement.classList.contains('fz-landing')) return; // rutan syns inte än
     waited += 0.25;
     sideways = input.sidewaysInPortrait ? sideways + 0.25 : 0;
     if (sideways >= 1 || waited >= 6) ui.showRotateLock(true);
   }, 250);
+}
+if (isTouch && !isTV) {
+  watchRotateLock();
+  portraitMq.addEventListener('change', (e) => e.matches && watchRotateLock());
 }
 portraitMq.addEventListener('change', (e) => {
   if (e.matches || !landscapeWait) return;
@@ -767,27 +771,22 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 // ---------- Start ----------
 applyControlMode();
 game.toMenu();
-const boot = (fromPlay: boolean) => {
+const boot = () => {
   const inApp = detectInAppBrowser();
   if (inApp) ui.showInApp(inApp);
   game.start();
-  const seenKey = import.meta.env.VITE_SHIP_PREVIEW ? 'guideSeenPv1' : 'guideSeen'; // förhandsversionen visar förstagångsvägen en gång även för den som spelat förut
+  const seenKey = import.meta.env.VITE_SHIP_PREVIEW ? 'guideSeenPv2' : 'guideSeen'; // förhandsversionen visar förstagångsvägen en gång även för den som spelat förut
   if (load<boolean>(seenKey, false)) return showMenu();
-  if (isTouch && !isTV && (fromPlay || isStandalone)) {
-    save('guideSeen', true);
-    save(seenKey, true);
-    // ny spelare på mobil: ”Spela” leder raka vägen till första loppet (trycket räcker för sensorfrågan på iPhone)
-    if (fromPlay && !inApp) void onStart();
-    else showMenu();
-  } else ui.showGuide({ first: true, canInstall: false });
+  if (isTouch && !isTV) ui.showHowTo(); // hur man styr, sedan menyn med val av bana och skepp
+  else ui.showGuide({ first: true, canInstall: false });
 };
 // Landningssidan (index.html) visas för nya besökare – spelet startar först när de trycker på Spela.
 const fzw = window as unknown as { __fzPlay?: boolean; __fzReady?: boolean };
 if (document.documentElement.classList.contains('fz-landing')) {
-  window.addEventListener('fz-play', () => boot(true), { once: true });
+  window.addEventListener('fz-play', boot, { once: true });
   fzw.__fzReady = true;
   window.dispatchEvent(new Event('fz-ready'));
-} else boot(false);
+} else boot();
 
 // Felsökning/test (påverkar inte spelet)
 (window as unknown as { __fz: unknown }).__fz = { game, input, music, audio, SHIPS, trackDef };
