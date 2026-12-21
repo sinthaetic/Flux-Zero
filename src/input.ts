@@ -3,7 +3,7 @@ import { load, save } from './storage';
 import { Pads } from './gamepad';
 
 export type ControlMode = 'tilt' | 'buttons';
-export type GyroResult = 'granted' | 'denied' | 'unavailable';
+export type GyroResult = 'granted' | 'denied' | 'unavailable' | 'gesture';
 
 interface IOSDeviceOrientation {
   requestPermission?: () => Promise<'granted' | 'denied'>;
@@ -21,6 +21,8 @@ export class Input {
 
   private angle = 0; // aktuell rattvinkel i grader (höger = positiv)
   private zero = 0;
+  private rest = 0;
+  private restT = 0;
   private haveAngle = false;
   private steerTilt = 0;
   private left = false;
@@ -67,7 +69,7 @@ export class Input {
         const r = await DOE.requestPermission();
         if (r !== 'granted') return 'denied';
       } catch {
-        return 'denied';
+        return 'gesture'; // iOS frågar bara direkt i ett tryck: be om ett nytt tryck i stället för att tolka det som ett nej
       }
     }
     this.listen();
@@ -102,11 +104,26 @@ export class Input {
     const rightS = ux * sy - uy * sx; // längs skärmens höger (höger = (sy,-sx))
     if (Math.hypot(upS, rightS) < 0.15) return; // telefonen ligger plant – vinkeln är ostadig
     this.angle = (Math.atan2(-rightS, upS) * 180) / Math.PI;
+    // utjämnat läge (ca 0,4 s) för kalibreringen vid startsignalen; ett stort hopp betyder att telefonen vändes
+    const now = performance.now();
+    const k = 1 - Math.exp(-Math.min(200, now - this.restT) / 400);
+    this.restT = now;
+    this.rest = Math.abs(this.angle - this.rest) > 40 ? this.angle : this.rest + (this.angle - this.rest) * k;
     this.haveAngle = true;
   }
 
   calibrate(): void {
     if (this.haveAngle) this.zero = this.angle;
+  }
+
+  /** Telefonen hålls på tvären fast skärmen är stående: rotationslåset är på. */
+  get sidewaysInPortrait(): boolean {
+    return this.haveAngle && Math.abs(Math.abs(this.angle) - 90) < 35;
+  }
+
+  /** Så som telefonen hålls just nu (utjämnat) blir rakt fram. Körs vid varje startsignal. */
+  calibrateRest(): void {
+    if (this.haveAngle) this.zero = this.rest;
   }
 
   setInvert(v: boolean): void {

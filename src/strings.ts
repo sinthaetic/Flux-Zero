@@ -29,7 +29,10 @@ const sv = {
 
   // Liggande läge
   rotateTitle: 'Vrid telefonen',
-  rotateBody: 'FLUX ZERO spelas i liggande läge.',
+  rotateBody: 'Loppet startar när du håller den liggande.',
+  rotLockTitle: 'Vrids inte bilden?',
+  rotLockIos: 'Skärmen är låst i stående läge. Svep ner från övre högra hörnet och tryck på låset med en pil runt.',
+  rotLockAndroid: 'Svep ner från skärmens överkant och slå på Rotera automatiskt.',
   rotInAppTitle: 'Öppna i {browser}',
   rotInAppBody: 'Appen du är i låter inte spelet vridas till liggande läge.',
   rotInAppIos: 'Tryck på ••• uppe till höger och välj att öppna i Safari eller extern webbläsare.',
@@ -233,6 +236,9 @@ const sv = {
   weatherRain: 'Regn',
 
   // Sensorer
+  holdHint: 'Håll telefonen bekvämt. Styr genom att vrida den som en ratt.',
+  boostHint: 'Tryck på BOOST på raksträckorna!',
+  tipTitle: 'Spela i helskärm',
   gyroDenied: 'Lutningsstyrning nekades – använder knappar istället.',
   gyroMissing: 'Ingen lutningssensor hittades – använder knappar istället.',
   ship: 'Skepp',
@@ -385,7 +391,10 @@ const en: Dictionary = {
   rotInAppIos: 'Tap ••• in the top right and choose to open in Safari or an external browser.',
   rotInAppAndroid: 'Tap ⋮ in the top right and choose to open in Chrome or an external browser.',
   rotInAppCopy: 'Or copy the link and paste it into {browser}.',
-  rotateBody: 'FLUX ZERO is played in landscape mode.',
+  rotateBody: 'The race starts when you hold it sideways.',
+  rotLockTitle: 'Screen not turning?',
+  rotLockIos: 'Your screen is locked upright. Swipe down from the top right corner and tap the lock with an arrow around it.',
+  rotLockAndroid: 'Swipe down from the top of the screen and turn on Auto-rotate.',
   guideTitle: 'Getting started',
   stepOf: 'Step {n} of {total}',
   next: 'Next',
@@ -684,6 +693,9 @@ const en: Dictionary = {
   trackSunSub: 'Day · tunnel, jumps & hairpins',
   language: 'Language',
   langAuto: 'Auto',
+  holdHint: 'Hold your phone comfortably. Steer by turning it like a wheel.',
+  boostHint: 'Hit BOOST on the straights!',
+  tipTitle: 'Play in full screen',
   gyroDenied: 'Tilt steering was denied – using buttons instead.',
   gyroMissing: 'No tilt sensor found – using buttons instead.',
 };
