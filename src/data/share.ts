@@ -28,6 +28,16 @@ export async function copyLink(): Promise<boolean> {
     await navigator.clipboard.writeText(location.href);
     return true;
   } catch {
-    return false;
+    // webbläsare som nekar urklipp: äldre sättet via en markerad textruta
+    const el = document.createElement('textarea');
+    el.value = location.href;
+    el.style.cssText = 'position:fixed;top:0;opacity:0;font-size:16px;';
+    document.body.appendChild(el);
+    el.select();
+    el.setSelectionRange(0, el.value.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* går inte heller */ }
+    el.remove();
+    return ok;
   }
 }

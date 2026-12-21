@@ -617,7 +617,7 @@ export class UI {
     const appIcon = `<img src="${import.meta.env.BASE_URL}icons/icon-192.png" alt="" width="44" height="44" />`;
     const steps: [string, string][] = isAndroid
       ? [[pic('menu'), t('instMenu')], [pic('add'), t('instAddAndroid')]]
-      : [...(safariDots ? [[pic('dots'), t('instDots')] as [string, string]] : []), [pic('share'), t('instShare')], [pic('add'), t('instAdd')]];
+      : [...(safariDots ? [[pic('dots'), t('instDots')] as [string, string]] : []), [pic('share'), t(isOtherIosBrowser ? 'instShareOther' : 'instShare')], [pic('add'), t('instAdd')]];
     steps.push([appIcon, t('instOpen')]);
     const el = document.createElement('div');
     el.className = 'inst';
@@ -626,9 +626,11 @@ export class UI {
     el.innerHTML = `<div class="inst-in">
         <div class="inst-top"><h2>${t('instTitle')}</h2><p>${t('instBody')}</p></div>
         ${oneTap ? '' : `<ol>${steps.map(([p, x]) => `<li><span class="inst-ico">${p}</span><span>${x}</span></li>`).join('')}</ol>`}
+        ${!oneTap && (isOtherIosBrowser || isOtherAndroidBrowser) ? `<div class="inst-other"><p>${t('instOther', { browser: isAndroid ? 'Chrome' : 'Safari' })}</p><button class="btn small" data-act="copy">${t('copyLink')}</button></div>` : ''}
         <div class="inst-foot">${oneTap ? `<button class="btn primary big" data-act="go">${t('instGo')}</button>` : ''}<button class="btn" data-act="skip">${t('instSkip')}</button></div>
       </div>`;
     el.querySelector('[data-act=skip]')!.addEventListener('click', () => this.closeInstall());
+    el.querySelector('[data-act=copy]')?.addEventListener('click', () => this.a.copyLink());
     el.querySelector('[data-act=go]')?.addEventListener('click', () => this.a.installApp());
     this.screen.parentElement!.appendChild(el);
     this.inst = el;
