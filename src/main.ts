@@ -9,7 +9,7 @@ import { setLang, detectLang, t, type Lang } from './strings';
 import { LAPS, BASE_URL } from './config';
 import { challengeFor, dateKey, dailyBest, dailyStreak, recordDaily, medalForRank, dailyStanding, setDailyStanding, MEDAL_ICON, type Challenge, type Medal } from './game/daily';
 import { load, save } from './storage';
-import { detectInAppBrowser, isTouch, isTV, isStandalone } from './env';
+import { detectInAppBrowser, isTouch, isTV } from './env';
 import { PadNav } from './gamepad';
 import { buzz, setHaptics, hapticsOn, hapticsSupported } from './haptics';
 import { Game, Quality } from './game/game';
@@ -20,7 +20,7 @@ import { BASE_SPEED } from './game/ship';
 import { Input, ControlMode } from './input';
 import { AudioEngine } from './audio/audio';
 import { Music } from './audio/music';
-import { UI, Actions, SettingsState } from './ui/ui';
+import { UI, Actions, SettingsState, canAddToHome } from './ui/ui';
 import { createStore, logPlay, sendFeedback, setLeaderboardTrack } from './data/leaderboard';
 import { specialOf } from './game/specials';
 import { fmtTime } from './data/format';
@@ -80,6 +80,13 @@ game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), br
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   installEvt = e as typeof installEvt;
+  ui.refreshInstall(true);
+});
+window.addEventListener('appinstalled', () => {
+  installEvt = null;
+  save('tipSeen', true);
+  ui.closeInstall();
+  ui.toast(t('instDone'));
 });
 
 // ---------- UI-åtgärder ----------
@@ -144,13 +151,15 @@ const actions: Actions = {
   },
   guideDone: () => {
     save('guideSeen', true);
-    if (import.meta.env.VITE_SHIP_PREVIEW) save('guideSeenPv2', true);
+    if (import.meta.env.VITE_SHIP_PREVIEW) save('guideSeenPv3', true);
     showMenu();
   },
   installApp: () => {
     void installEvt?.prompt();
     installEvt = null;
+    ui.refreshInstall(false); // säger man nej i telefonens ruta finns stegen kvar
   },
+  addHome: () => ui.showInstall(!!installEvt, () => undefined),
   calibrateDone: () => {
     input.calibrate();
     ui.hideScreen();
@@ -190,10 +199,11 @@ const actions: Actions = {
     game.toMenu();
     ui.showHud(false);
     // hemskärmstipset kommer efter första loppet, när man vet vad spelet är
-    if (isTouch && !isStandalone && !isTV && racesSeen > 0 && !load<boolean>('tipSeen', false)) {
+    if (canAddToHome && racesSeen > 0 && !load<boolean>('tipSeen', false)) {
       save('tipSeen', true);
-      ui.showGuide({ first: false, canInstall: !!installEvt, tip: true });
-    } else showMenu();
+      ui.showInstall(!!installEvt, () => undefined);
+    }
+    showMenu();
   },
   share: async () => {
     const r = await shareTime(lastResult ? fmtTime(lastResult.bestMs) : isFinite(bestLapMs) ? fmtTime(bestLapMs) : null);
@@ -477,7 +487,7 @@ function watchRotateLock(): void {
       ui.showRotateLock(false);
       return;
     }
-    if (document.documentElement.classList.contains('fz-landing')) return; // rutan syns inte än
+    if (document.documentElement.classList.contains('fz-landing') || ui.installOpen) return; // rutan syns inte än
     waited += 0.25;
     sideways = input.sidewaysInPortrait ? sideways + 0.25 : 0;
     if (sideways >= 1 || waited >= 6) ui.showRotateLock(true);
@@ -757,7 +767,7 @@ canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false
 document.addEventListener(
   'touchmove',
   (e) => {
-    if ((e.target as HTMLElement).closest?.('input[type=range], .screen.menu, .card, #landing')) return; // låt reglage gå att dra
+    if ((e.target as HTMLElement).closest?.('input[type=range], .screen.menu, .card, #landing, .inst')) return; // låt reglage gå att dra
     e.preventDefault();
   },
   { passive: false },
@@ -775,9 +785,10 @@ const boot = () => {
   const inApp = detectInAppBrowser();
   if (inApp) ui.showInApp(inApp);
   game.start();
-  const seenKey = import.meta.env.VITE_SHIP_PREVIEW ? 'guideSeenPv2' : 'guideSeen'; // förhandsversionen visar förstagångsvägen en gång även för den som spelat förut
+  const seenKey = import.meta.env.VITE_SHIP_PREVIEW ? 'guideSeenPv3' : 'guideSeen'; // förhandsversionen visar förstagångsvägen en gång även för den som spelat förut
   if (load<boolean>(seenKey, false)) return showMenu();
-  if (isTouch && !isTV) ui.showHowTo(); // hur man styr, sedan menyn med val av bana och skepp
+  if (canAddToHome) ui.showInstall(!!installEvt, () => ui.showHowTo()); // först: lägg spelet på hemskärmen (appen har eget minne på iPhone)
+  else if (isTouch && !isTV) ui.showHowTo(); // hur man styr, sedan menyn med val av bana och skepp
   else ui.showGuide({ first: true, canInstall: false });
 };
 // Landningssidan (index.html) visas för nya besökare – spelet startar först när de trycker på Spela.

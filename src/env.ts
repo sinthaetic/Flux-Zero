@@ -28,6 +28,9 @@ export function detectInAppBrowser(): string | null {
 export const isOtherIosBrowser = isIOS && /CriOS|FxiOS|EdgiOS|OPiOS|YaBrowser|DuckDuckGo/i.test(ua);
 export const isOtherAndroidBrowser = isAndroid && /SamsungBrowser|Firefox|OPR|EdgA|YaBrowser|DuckDuckGo|MiuiBrowser|UCBrowser/i.test(ua);
 
+/** Safari från iOS 26 gömmer Dela bakom ••• bredvid adressfältet (systemversionen i UA är fryst, Version/ stämmer). */
+export const safariDots = isIOS && !isOtherIosBrowser && Number(ua.match(/Version\/(\d+)/)?.[1] ?? 0) >= 26;
+
 /** Skärmvinkel 0/90/180/270 (hanterar äldre iOS). */
 export function screenAngle(): number {
   const a = screen.orientation?.angle;
