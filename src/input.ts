@@ -116,6 +116,11 @@ export class Input {
     if (this.haveAngle) this.zero = this.angle;
   }
 
+  /** Telefonen hålls på tvären fast skärmen är stående: rotationslåset är på. */
+  get sidewaysInPortrait(): boolean {
+    return this.haveAngle && Math.abs(Math.abs(this.angle) - 90) < 35;
+  }
+
   /** Så som telefonen hålls just nu (utjämnat) blir rakt fram. Körs vid varje startsignal. */
   calibrateRest(): void {
     if (this.haveAngle) this.zero = this.rest;

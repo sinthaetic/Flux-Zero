@@ -465,6 +465,23 @@ function whenLandscape(fn: () => void): void {
   landscapeWait = null;
   if (!isTouch || !portraitMq.matches) return fn();
   landscapeWait = fn;
+  watchRotateLock();
+}
+/** Visa hjälp om rotationslåset: genast när sensorn känner att telefonen är vriden utan att bilden följer med, annars efter 6 s. */
+let lockTimer = 0;
+function watchRotateLock(): void {
+  clearInterval(lockTimer);
+  let waited = 0, sideways = 0;
+  lockTimer = window.setInterval(() => {
+    if (!portraitMq.matches) {
+      clearInterval(lockTimer);
+      ui.showRotateLock(false);
+      return;
+    }
+    waited += 0.25;
+    sideways = input.sidewaysInPortrait ? sideways + 0.25 : 0;
+    if (sideways >= 1 || waited >= 6) ui.showRotateLock(true);
+  }, 250);
 }
 portraitMq.addEventListener('change', (e) => {
   if (e.matches || !landscapeWait) return;

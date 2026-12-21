@@ -245,7 +245,13 @@ export class UI {
         <span class="muted">${t('rotInAppCopy', { browser })}</span>
         <button class="btn primary" data-act="copy">${t('copyLink')}</button>`;
       this.rotate.querySelector('[data-act=copy]')!.addEventListener('click', () => this.a.copyLink());
-    } else this.rotate.innerHTML = `<div class="rot-ico"></div><b>${t('rotateTitle')}</b><span>${t('rotateBody')}</span>`;
+    } else this.rotate.innerHTML = `<div class="rot-ico"></div><b>${t('rotateTitle')}</b><span>${t('rotateBody')}</span>
+        <p class="rot-lock"><b>${t('rotLockTitle')}</b>${t(isAndroid ? 'rotLockAndroid' : 'rotLockIos')}</p>`;
+  }
+
+  /** Hjälp mot rotationslåset i rutan ”Vrid telefonen”. */
+  showRotateLock(on: boolean): void {
+    this.rotate.classList.toggle('locked', on);
   }
 
   // ---------- HUD ----------

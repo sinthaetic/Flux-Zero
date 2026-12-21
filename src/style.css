@@ -405,3 +405,8 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
   .minimap { width: 72px; height: 72px; }
   .hud { --bs: 78px; }
 }
+
+.rotate { padding: 0 28px; }
+.rot-lock { visibility: hidden; opacity: 0; transition: opacity 0.3s; margin: 14px 0 0; max-width: 20em; line-height: 1.35; padding: 0.9em 1.1em; border-radius: 12px; box-shadow: inset 0 0 0 1.5px var(--edge); }
+.rotate .rot-lock b { display: block; font-size: 1em; margin-bottom: 0.35em; color: var(--lime); }
+.rotate.locked .rot-lock { visibility: visible; opacity: 1; }
