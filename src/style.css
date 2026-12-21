@@ -397,3 +397,11 @@ html.tv .hud { --bs: clamp(84px, 17vh, 200px); }
 .card.feedback footer { display: flex; justify-content: flex-end; gap: 0.6em; }
 
 .name-box .stands { color: var(--muted); margin: 0.4em 0 0; }
+
+/* telefonens webbläsare på tvären (adressfältet tar höjd): mindre mätare så att banan syns */
+@media (max-height: 370px) {
+  .hud-tl, .hud-tc { font-size: 0.8em; }
+  .hud-speed { font-size: 0.8em; }
+  .minimap { width: 72px; height: 72px; }
+  .hud { --bs: 78px; }
+}

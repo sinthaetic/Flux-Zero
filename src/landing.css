@@ -170,3 +170,13 @@ html[lang='sv'] #landing [lang='en'], html:not([lang='sv']) #landing [lang='sv']
 .ld-cta.wait { pointer-events: none; filter: saturate(0.6) brightness(0.9); }
 .ld-cta.wait::after { content: ''; width: 1em; height: 1em; margin-left: 0.4em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: ld-spin 0.7s linear infinite; }
 @keyframes ld-spin { to { transform: rotate(360deg); } }
+
+/* telefon på tvären, även med webbläsarens adressfält: allt inklusive Spela ryms utan att rulla */
+@media (max-height: 500px) and (orientation: landscape) {
+  .ld-hero-in { padding: 0 calc(clamp(20px, 5vw, 60px) + var(--sar, 0px)) calc(20px + var(--sab)) calc(clamp(20px, 5vw, 60px) + var(--sal, 0px)); }
+  .ld-bar:not(.solid) .ld-mark, .ld-kicker, .ld-plat, .ld-scroll { display: none; }
+  .ld-logo { font-size: clamp(34px, 15vh, 64px); margin: 0 0 0.15em; }
+  .ld-logo span { display: inline-block; margin-right: 0.3em; }
+  .ld-tag { font-size: clamp(16px, 5.4vh, 21px); max-width: 34ch; margin: 0 0 0.8em; }
+  .ld-hero .ld-cta { width: auto; padding: 0.85em 1.9em; font-size: 15px; }
+}

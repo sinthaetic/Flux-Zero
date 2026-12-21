@@ -9,7 +9,7 @@ import { setLang, detectLang, t, type Lang } from './strings';
 import { LAPS, BASE_URL } from './config';
 import { challengeFor, dateKey, dailyBest, dailyStreak, recordDaily, medalForRank, dailyStanding, setDailyStanding, MEDAL_ICON, type Challenge, type Medal } from './game/daily';
 import { load, save } from './storage';
-import { detectInAppBrowser, isTouch, isTV } from './env';
+import { detectInAppBrowser, isTouch, isTV, isStandalone } from './env';
 import { PadNav } from './gamepad';
 import { buzz, setHaptics, hapticsOn, hapticsSupported } from './haptics';
 import { Game, Quality } from './game/game';
@@ -144,6 +144,7 @@ const actions: Actions = {
   },
   guideDone: () => {
     save('guideSeen', true);
+    if (import.meta.env.VITE_SHIP_PREVIEW) save('guideSeenPv1', true);
     showMenu();
   },
   installApp: () => {
@@ -188,7 +189,11 @@ const actions: Actions = {
     music.play('menu');
     game.toMenu();
     ui.showHud(false);
-    showMenu();
+    // hemskärmstipset kommer efter första loppet, när man vet vad spelet är
+    if (isTouch && !isStandalone && !isTV && racesSeen > 0 && !load<boolean>('tipSeen', false)) {
+      save('tipSeen', true);
+      ui.showGuide({ first: false, canInstall: !!installEvt, tip: true });
+    } else showMenu();
   },
   share: async () => {
     const r = await shareTime(lastResult ? fmtTime(lastResult.bestMs) : isFinite(bestLapMs) ? fmtTime(bestLapMs) : null);
@@ -414,6 +419,7 @@ function startRace(): void {
   music.play('menu');
 }
 
+let gestureRetry = false;
 async function onStart(): Promise<void> {
   // OBS: ordningen är viktig – iOS kräver att sensortillståndet begärs direkt i tryck-händelsen.
   const wantTilt = controlPref !== 'buttons' && isTouch;
@@ -435,29 +441,52 @@ async function onStart(): Promise<void> {
     /* ej stödd – ignorera */
   }
   const res = await gyro;
-  if (wantTilt && res !== 'granted') ui.toast(res === 'denied' ? t('gyroDenied') : t('gyroMissing'));
+  if (res === 'gesture' && !gestureRetry) {
+    gestureRetry = true; // bara ett nytt försök: går det inte då heller blir det knappar
+    showMenu(); // laddningen tog så lång tid att trycket hann gå ut: nästa tryck är Starta
+    return;
+  }
+  if (wantTilt && res !== 'granted') ui.toast(res === 'denied' || res === 'gesture' ? t('gyroDenied') : t('gyroMissing'));
   started = true;
   applyControlMode();
   audio.startEngine(activeShip());
-  if (input.mode === 'tilt') {
-    ui.showCalibrate();
-    game.state = 'menu';
-  } else {
-    ui.hideScreen();
+  ui.hideScreen();
+  whenLandscape(() => {
     logPlay('start', playKind);
     game.beginCountdown();
     ui.showHud(true);
-  }
+  });
 }
 
+/** Starta först när telefonen hålls liggande (rutan ”Vrid telefonen” visas så länge). */
+const portraitMq = window.matchMedia('(orientation: portrait)');
+let landscapeWait: (() => void) | null = null;
+function whenLandscape(fn: () => void): void {
+  landscapeWait = null;
+  if (!isTouch || !portraitMq.matches) return fn();
+  landscapeWait = fn;
+}
+portraitMq.addEventListener('change', (e) => {
+  if (e.matches || !landscapeWait) return;
+  const fn = landscapeWait;
+  landscapeWait = null;
+  fn();
+});
+
 // ---------- Spelhändelser ----------
+let racesSeen = load<number>('racesSeen', 0) ?? 0;
 game.events = {
   countdown: (n) => {
+    if (n === 3 && input.mode === 'tilt' && racesSeen < 3) ui.toast(t('holdHint'));
     ui.countdown(String(n));
     audio.beep(false);
     buzz(10);
   },
   go: () => {
+    if (input.mode === 'tilt') input.calibrateRest(); // så som telefonen hålls nu är rakt fram
+    if (isTouch && racesSeen < 1) setTimeout(() => game.state === 'racing' && ui.toast(t('boostHint')), 5000);
+    save('racesSeen', ++racesSeen);
+    if (isTouch && portraitMq.matches) setTimeout(pauseGame, 0);
     ui.countdown(t('go'));
     audio.beep(true);
     buzz(45);
@@ -721,20 +750,27 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 // ---------- Start ----------
 applyControlMode();
 game.toMenu();
-const boot = () => {
+const boot = (fromPlay: boolean) => {
   const inApp = detectInAppBrowser();
   if (inApp) ui.showInApp(inApp);
   game.start();
-  if (!load<boolean>('guideSeen', false)) ui.showGuide({ first: true, canInstall: false });
-  else showMenu();
+  const seenKey = import.meta.env.VITE_SHIP_PREVIEW ? 'guideSeenPv1' : 'guideSeen'; // förhandsversionen visar förstagångsvägen en gång även för den som spelat förut
+  if (load<boolean>(seenKey, false)) return showMenu();
+  if (isTouch && !isTV && (fromPlay || isStandalone)) {
+    save('guideSeen', true);
+    save(seenKey, true);
+    // ny spelare på mobil: ”Spela” leder raka vägen till första loppet (trycket räcker för sensorfrågan på iPhone)
+    if (fromPlay && !inApp) void onStart();
+    else showMenu();
+  } else ui.showGuide({ first: true, canInstall: false });
 };
 // Landningssidan (index.html) visas för nya besökare – spelet startar först när de trycker på Spela.
 const fzw = window as unknown as { __fzPlay?: boolean; __fzReady?: boolean };
 if (document.documentElement.classList.contains('fz-landing')) {
-  window.addEventListener('fz-play', boot, { once: true });
+  window.addEventListener('fz-play', () => boot(true), { once: true });
   fzw.__fzReady = true;
   window.dispatchEvent(new Event('fz-ready'));
-} else boot();
+} else boot(false);
 
 // Felsökning/test (påverkar inte spelet)
 (window as unknown as { __fz: unknown }).__fz = { game, input, music, audio, SHIPS, trackDef };

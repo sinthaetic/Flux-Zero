@@ -6,7 +6,7 @@ import { jsonToGlb, gltfLoader, dequantize } from './shipmodels';
 /** Ny grafik (Blender-skepp, nya miljöer). Påslagen i spelet sedan dec 2026; den gamla finns kvar på grenen `klassisk`. */
 export const PREVIEW = true;
 /** Ljudpanel för att provlyssna effekterna: bara i förhandsbygget (VITE_SHIP_PREVIEW). */
-export const SFX_PANEL = !!import.meta.env.VITE_SHIP_PREVIEW;
+export const SFX_PANEL = (!!import.meta.env.VITE_SHIP_PREVIEW) && /[?&#]sfx\b/.test(location.search + location.hash);
 
 export interface PreviewSky {
   bg: THREE.Texture;

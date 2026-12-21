@@ -202,6 +202,9 @@ const sv = {
   weatherRain: 'Regn',
 
   // Sensorer
+  holdHint: 'Håll telefonen bekvämt. Styr genom att vrida den som en ratt.',
+  boostHint: 'Tryck på BOOST på raksträckorna!',
+  tipTitle: 'Spela i helskärm',
   gyroDenied: 'Lutningsstyrning nekades – använder knappar istället.',
   gyroMissing: 'Ingen lutningssensor hittades – använder knappar istället.',
   ship: 'Skepp',
@@ -622,6 +625,9 @@ const en: Dictionary = {
   trackSunSub: 'Day · tunnel, jumps & hairpins',
   language: 'Language',
   langAuto: 'Auto',
+  holdHint: 'Hold your phone comfortably. Steer by turning it like a wheel.',
+  boostHint: 'Hit BOOST on the straights!',
+  tipTitle: 'Play in full screen',
   gyroDenied: 'Tilt steering was denied – using buttons instead.',
   gyroMissing: 'No tilt sensor found – using buttons instead.',
 };

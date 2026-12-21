@@ -545,12 +545,13 @@ export class UI {
     this.wire(s);
   }
 
-  showGuide(opts: { first: boolean; canInstall: boolean }): void {
+  /** `tip`: bara hemskärmstipset, som visas en gång efter första loppet. */
+  showGuide(opts: { first: boolean; canInstall: boolean; tip?: boolean }): void {
     let step = 0;
-    const total = 3;
+    const total = opts.tip ? 1 : 3;
     const render = () => {
       const body = [
-        `<h2>${t('step1Title')}</h2>
+        `<h2>${t(opts.tip ? 'tipTitle' : 'step1Title')}</h2>
          ${detectInAppBrowser() ? `<p class="you">${t('step1InApp')}</p>` : ''}
          <p class="${isIOS ? 'you' : ''}">${t(isOtherIosBrowser ? 'step1IosOther' : 'step1Ios')}</p>
          <p class="${isAndroid ? 'you' : ''}">${t(isOtherAndroidBrowser ? 'step1AndroidOther' : 'step1Android')}</p>
@@ -564,12 +565,12 @@ export class UI {
         'guide',
         'modal',
         `<div class="card">
-           <header><span class="step-no">${step + 1}</span><span class="muted">${t('stepOf', { n: step + 1, total })}</span></header>
+           ${opts.tip ? '' : `<header><span class="step-no">${step + 1}</span><span class="muted">${t('stepOf', { n: step + 1, total })}</span></header>`}
            <div class="guide-body">${body}</div>
-           <div class="dots">${Array.from({ length: total }, (_, i) => `<i class="${i === step ? 'on' : ''}"></i>`).join('')}</div>
+           <div class="dots"${opts.tip ? ' hidden' : ''}>${Array.from({ length: total }, (_, i) => `<i class="${i === step ? 'on' : ''}"></i>`).join('')}</div>
            <footer>
              ${opts.first && !last ? `<button class="btn ghost" data-act="skip">${t('skip')}</button>` : '<span></span>'}
-             <button class="btn primary" data-act="next">${last ? t('doneGuide') : t('next')}</button>
+             <button class="btn primary" data-act="next">${opts.tip ? 'OK' : last ? t('doneGuide') : t('next')}</button>
            </footer>
          </div>`,
       );
