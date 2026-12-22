@@ -328,8 +328,9 @@ export class UI {
     el.style.setProperty('--k', String(Math.max(0, Math.min(1, 1 - eta / 3))));
   }
 
-  updateHud(d: { lap: number; laps?: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number; solo: boolean; item: ItemId | null; ghostDelta?: number | null }): void {
+  updateHud(d: { lap: number; laps?: number; total: number; lapMs: number; bestMs: number; kmh: number; speed01: number; energy: number; boosting: boolean; place: number; solo: boolean; noSpecial: boolean; item: ItemId | null; ghostDelta?: number | null }): void {
     this.hud.classList.toggle('solo', d.solo);
+    this.hud.classList.toggle('nospecial', d.noSpecial);
     const itemKey = d.item ?? '';
     if (this.cache.item !== itemKey) {
       this.cache.item = itemKey;

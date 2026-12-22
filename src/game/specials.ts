@@ -71,6 +71,9 @@ export function specialOf(s: Ship): SpecialId {
   return SHIP_SPECIAL[s.def.id as ShipId] ?? 'jammer';
 }
 
+/** Störsändaren och murbräckan verkar bara på andra skepp och deras föremål. Ensam på banan gör de bara skeppet långsammare. */
+export const needsRivals = (s: Ship): boolean => specialOf(s) === 'jammer' || specialOf(s) === 'ram';
+
 /** Ladda mätaren, räkna ner verkan/nackdel och sätt skeppets modifierare för den här bildrutan. */
 export function updateSpecial(s: Ship, dt: number, ctx: SpecialCtx): void {
   const id = specialOf(s);

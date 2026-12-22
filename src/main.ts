@@ -810,6 +810,7 @@ game.onFrame = () => {
     boosting: s.boosting,
     place: game.place,
     solo: !game.hasRivals,
+    noSpecial: !game.specialUseful,
     item: s.item,
     ghostDelta: game.ghostDelta,
   });
