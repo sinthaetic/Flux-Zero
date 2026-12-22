@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Track, Frame, makeFrame, type Skip, type Fork } from './track';
 import type { ItemId } from './items';
 import { isTV } from '../env';
+import { dress, type Dressing, type Look } from './looks';
+import { registerShipMat } from './shipmodels';
 import { SHIPS, buildShipModel, DEFAULT_TRAITS, type ShipDef, type ShipStats, type ShipTraits } from './shipmodels';
 
 export const BASE_SPEED = 150; // enheter/s  (≈ 540 km/h i mätaren)
@@ -72,7 +74,7 @@ export const GAP_MIN = 90;
 /** Tyngdkraft för frifall efter backkrön. */
 const FREE_G = 85;
 
-function glowTexture(): THREE.CanvasTexture {
+export function glowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;
@@ -175,6 +177,8 @@ export class Ship {
   }
   private flameGlow: THREE.Sprite[] = [];
   private baseGlow = 0x19e6ff;
+  /** Upplåst motorfärg (spelarens skepp): ett hex-värde, 'rainbow' eller null för skeppets egen. */
+  private glowPick: number | 'rainbow' | null = null;
   private flameCol = new THREE.Color(0x19e6ff);
   private flameMat = makeFlameMat(this.flameCol);
 
@@ -346,8 +350,36 @@ void main() {
   def: ShipDef = SHIPS[0];
   /** färg på specialens skimmer (sätts av spelet) */
   spColor = 0xffffff;
+  setGlow(g: number | 'rainbow' | null): void {
+    this.glowPick = g;
+    this.baseGlow = typeof g === 'number' ? g : this.dressing?.glow ?? this.def.glow;
+    for (const sp of this.flameGlow) (sp.material as THREE.SpriteMaterial).color.setHex(this.baseGlow);
+  }
+
+  private dressing: Dressing | null = null;
+  /** valt utseende (skin + lack); null = skeppets standard */
+  look: Look | null = null;
+  private engines: THREE.Vector3[] = [];
+  /** Byt utseende. Påverkar inte fysiken. */
+  /** skinnets tillbehör, om något (för att hoppa över dem i vägens spegling) */
+  get skinGroup(): THREE.Object3D | undefined { return this.dressing?.skin?.group; }
+
+  setLook(look: Look | null): void {
+    this.look = look ? { ...look } : null;
+    this.dressing?.dispose();
+    this.dressing = null;
+    if (this.modelGroup) this.applyLook();
+  }
+  private applyLook(): void {
+    if (!this.modelGroup || !this.look) return;
+    this.dressing = dress(this.modelGroup, this.body, this.engines, this.look, glowTexture(), registerShipMat, this.def);
+    this.setGlow(this.glowPick);
+  }
+
   setModel(def: ShipDef): void {
     this.def = def;
+    this.dressing?.dispose();
+    this.dressing = null;
     for (const c of [...this.body.children]) {
       this.body.remove(c);
       c.traverse((o) => {
@@ -357,7 +389,7 @@ void main() {
     }
     this.flames = [];
     this.flameGlow = [];
-    this.baseGlow = def.glow;
+    this.baseGlow = typeof this.glowPick === 'number' ? this.glowPick : def.glow;
     this.stats = def.stats;
     this.traits = { ...DEFAULT_TRAITS, ...def.traits };
     const st = def.stats;
@@ -371,6 +403,7 @@ void main() {
     const model = buildShipModel(def);
     this.body.add(model.group);
     this.modelGroup = model.group;
+    this.engines = model.engines;
     if (isTV) this.buildLod(model.group, def);
     for (const e of model.engines) {
       const flameGeo = new THREE.ConeGeometry(0.2, 1, 16, 6, true);
@@ -388,6 +421,7 @@ void main() {
       this.flameGlow.push(spr);
     }
     this.body.scale.setScalar(def.scale);
+    this.applyLook();
   }
 
   /** Framsteg längs huvudbanan (sidovägar normaliseras) – för placering, gummiband och varvlinjen. */
@@ -871,6 +905,7 @@ void main() {
     this.thrKick *= Math.exp(-dtF * 4);
     const pw = this.thr + this.thrKick;
     this.flameScroll += dtF * (5 + pw * 9);
+    this.dressing?.skin?.update(dtF, this.t, pw, this.steerSm * 2, this.speed / BASE_SPEED);
     // ojämnt fladder: två brusande frekvenser, kraftigare ju mer gas
     const fl = 1 + (Math.sin(this.t * 37 + this.flameSeed) * 0.5 + Math.sin(this.t * 71.3 + this.flameSeed * 2) * 0.35 + Math.sin(this.t * 13.1) * 0.15) * 0.09 * (0.5 + pw);
     const len = (0.35 + pw * 1.75 + (this.speed / BASE_SPEED) * 0.35) * fl;
@@ -880,7 +915,9 @@ void main() {
     fu.boost.value = this.boostK;
     fu.power.value = pw;
     fu.scroll.value = this.flameScroll;
-    col.setHex(this.baseGlow).lerp(BOOST_COL, this.boostK);
+    if (this.glowPick === 'rainbow') col.setHSL((this.t * 0.12) % 1, 1, 0.55);
+    else col.setHex(this.baseGlow);
+    col.lerp(BOOST_COL, this.boostK);
     if (this.braking) col.setHex(0xff2b4a);
     this.flames.forEach((f2, i) => {
       const own = 1 + Math.sin(this.t * 29 + i * 2.1 + this.flameSeed) * 0.05 * pw;

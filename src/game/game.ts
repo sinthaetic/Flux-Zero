@@ -645,7 +645,12 @@ export class Game {
     this.mirror.uniforms.mirrorK.value = k;
     if (k < 0.01) return;
     cam.updateMatrixWorld();
+    // skinnets tillbehör syns knappt i vägens spegling men kostar ritanrop: hoppa över dem där
+    const skinG = this.ship.skinGroup;
+    const skinVis = skinG?.visible ?? false;
+    if (skinG) skinG.visible = false;
     this.mirror.render(this.renderer, this.scene, cam, f.pos, f.up, this.mirrorHide);
+    if (skinG) skinG.visible = skinVis;
   }
 
   /** Skuggkameran följer spelarens skepp. */
@@ -849,7 +854,7 @@ export class Game {
       setShipEnv(st.env);
     }
     const e = 1 - Math.pow(1 - this.popT, 3);
-    st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight);
+    st.update(dt, this.ship.def, e, window.innerWidth, window.innerHeight, this.ship.look);
     const sun = this.post.sunDir, under = this.post.underwater, mb = this.post.motionBlur, bk = this.post.bloomK, hl = this.post.halo, rimK = shipRim.k.value;
     this.post.bloomK = 0.45;
     this.post.halo = 0;

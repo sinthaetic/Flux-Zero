@@ -9,6 +9,8 @@ import { bestFor, lapMedal, nextMedal, MEDAL_ICONS, MEDAL_NAMES, type LapMedal }
 import type { ScoreEntry } from '../data/leaderboard';
 import { Minimap } from './minimap';
 import { SHIP_SPECIAL } from '../game/specials';
+import type { LookOption, Look, Req, CollectionWeek } from '../game/looks';
+import { pvOpen, trackReward } from '../game/looks';
 
 /** Skeppets namn för topplistan (tomt för gamla tider utan skepp). */
 const shipLabel = (id?: string | null): string => {
@@ -40,6 +42,13 @@ export interface Actions {
   share(): void;
   openShips(): void;
   shipStep(dir: number): void;
+  pickLook(kind: 'skin' | 'lack', id: string): void;
+  /** Prova ett låst utseende på skeppet utan att välja det. */
+  tryLook(kind: 'skin' | 'lack', id: string): void;
+  goRace(track: string, ship?: string): void;
+  previewLocks(): void;
+  /** Välj ett nyss upplåst utseende från resultatrutan. */
+  useLook(kind: 'skin' | 'lack', id: string): void;
   saveScore(name: string): void;
   setting(key: 'haptics' | 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
   copyLink(): void;
@@ -99,7 +108,14 @@ export interface ResultData {
   medal: LapMedal;
   newMedal: boolean;
   next: { medal: LapMedal; ms: number } | null;
+  /** Skinet som banan kan ge, om det är låst. */
+  reward: { id: string; ms: number } | null;
+  /** Det som låstes upp i loppet. */
+  unlocked: { kind: 'skin' | 'lack'; id: string; name: string; req: Req | null }[];
 }
+
+const rewardText = (r: { id: string; ms: number }): string =>
+  t('rewardLine', { medal: `${MEDAL_ICONS.flux} ${t(MEDAL_NAMES.flux)}`, time: fmtTime(r.ms), name: t(('skin_' + r.id) as StringKey) });
 
 function medalBadge(m: LapMedal): string {
   return m === 'none' ? '' : `<i class="tp-medal" title="${t(MEDAL_NAMES[m])}">${MEDAL_ICONS[m]}</i>`;
@@ -401,12 +417,19 @@ export class UI {
     return this.currentScreen;
   }
 
+  private dropAll(): void {
+    this.allEl?.remove();
+    this.allEl = null;
+    this.lookAll = false;
+  }
   hideScreen(): void {
+    this.dropAll();
     this.currentScreen = '';
     this.screen.innerHTML = '';
   }
 
   private open(name: string, cls: string, html: string): HTMLElement {
+    if (name !== 'ships') this.dropAll();
     this.currentScreen = name;
     const s = el('div', `screen ${cls}`, html);
     if (cls.includes('modal') || cls.includes('calibrate')) {
@@ -442,7 +465,7 @@ export class UI {
            <button class="btn" data-act="feedback">${t('feedback')}</button>
            <button class="btn settings-btn" data-act="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6c-.6.2-1.2.6-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.8 1.7 1l.4 2.6c0 .2.2.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.6c.6-.2 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg><span>${t('settings')}</span></button>
          </div>
-         <div class="best">${t('bestLapLabel')}: <b>${isFinite(bestMs) ? fmtTime(bestMs) : t('noTime')}</b> ${MEDAL_ICONS[lapMedal(trackId, bestMs)]}${nextLine(nextMedal(trackId, bestMs), isFinite(bestMs))}</div>
+         <div class="best">${t('bestLapLabel')}: <b>${isFinite(bestMs) ? fmtTime(bestMs) : t('noTime')}</b> ${MEDAL_ICONS[lapMedal(trackId, bestMs)]}${nextLine(nextMedal(trackId, bestMs), isFinite(bestMs))}${((r) => (r ? ` · <span class="nr">${rewardText(r)}</span>` : ''))(trackReward(trackId))}</div>
        </div>`,
     );
     this.wire(s);
@@ -807,7 +830,51 @@ export class UI {
     this.wire(s);
   }
 
-  showShips(def: ShipDef, index: number): void {
+  private shipTab: 'stats' | 'looks' = 'stats';
+  private lookMsg = '';
+  private lookAll = false;
+  private lkShip = -1;
+  private allEl: HTMLElement | null = null;
+  reqText(r: Req): string {
+    const medal = (m: LapMedal): string => `${MEDAL_ICONS[m]} ${t(MEDAL_NAMES[m])}`;
+    const track = (id: string): string => t(TRACKS.find((x) => x.id === id)!.nameKey);
+    if (r.kind === 'medals') return t('reqMedals', { medal: medal(r.medal), n: r.n, have: r.have });
+    if (r.kind === 'track') return `${t('reqTrack', { medal: medal(r.medal), track: track(r.track), time: fmtTime(r.ms) })} ${this.mineText(r.track, r.ms)}`;
+    if (r.kind === 'weekly') return t('reqWeekly', { track: track(r.track), ship: t(SHIPS.find((x) => x.id === r.ship)!.nameKey), time: fmtTime(r.ms) });
+    return '';
+  }
+  private mineText(track: string, ms: number): string {
+    const b = bestFor(track);
+    if (!isFinite(b)) return t('reqNone');
+    return b > ms ? t('reqMine', { best: fmtTime(b), diff: `${(Math.ceil((b - ms) / 100) / 10).toFixed(1)} s` }) : '';
+  }
+  /** Kravet för ett låst utseende: vad man ska göra, hur långt det är kvar och en knapp till banan. */
+  private reqHtml(kind: 'skin' | 'lack', o: LookOption): string {
+    const go = o.req.kind === 'track' || o.req.kind === 'weekly' ? `<button class="btn small" data-go>${t('reqGo')}</button>` : '';
+    return `<span><b>${t('reqHow', { name: this.lookName(kind, o) })}</b> ${this.reqText(o.req)}</span>${go}`;
+  }
+  private showReq(p: Element | null, kind: 'skin' | 'lack', o: LookOption): void {
+    if (!p) return;
+    p.innerHTML = this.reqHtml(kind, o);
+    p.classList.add('how');
+    const r = o.req;
+    p.querySelector('[data-go]')?.addEventListener('click', () => {
+      this.lookAll = false;
+      this.allEl?.remove();
+      this.allEl = null;
+      if (r.kind === 'weekly') this.a.goRace(r.track, r.ship);
+      else if (r.kind === 'track') this.a.goRace(r.track);
+    });
+  }
+  lookName(kind: 'skin' | 'lack', o: LookOption): string {
+    if (kind === 'lack' && o.week) return t('lackWeek', { n: o.week });
+    return t(((kind === 'skin' ? 'skin_' : 'lack_') + o.id) as StringKey);
+  }
+
+  showShips(def: ShipDef, index: number, looks?: { opts: { skins: LookOption[]; lacks: LookOption[] }; sel: Look; preview: boolean; coll: { year: number; weeks: CollectionWeek[] }[] }): void {
+    // samma skepp som nyss: behåll radernas scrollläge när skärmen ritas om efter ett val
+    const keepScroll = this.lkShip === index ? Array.from(document.querySelectorAll<HTMLElement>('.lk-opts'), (r) => r.scrollLeft) : null;
+    this.lkShip = index;
     const stats: Array<[string, number]> = [
       [t('statSpeed'), def.stats.speed],
       [t('statAccel'), def.stats.accel],
@@ -821,16 +888,55 @@ export class UI {
       )
       .join('');
     const dots = SHIPS.map((_, i) => `<i class="${i === index ? 'on' : ''}"></i>`).join('');
+    const tab = looks ? this.shipTab : 'stats';
+    const lockSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h1.5v11h-13V10zm2.2 0h5.6V7a2.8 2.8 0 0 0-5.6 0z"/></svg>';
+    const row = (kind: 'skin' | 'lack', list: LookOption[], sel: string): string =>
+      `<div class="lk-row"><div class="lk-head"><span class="lk-lab">${t(kind === 'skin' ? 'lookSkin' : 'lookLack')}</span>${kind === 'lack' ? `<button class="lk-more" data-lkall>${t('lookAll', { n: list.filter((o) => !o.locked).length })}</button>` : ''}</div><div class="lk-opts">${list
+        .map(
+          (o) =>
+            `<button class="lk${o.id === sel ? ' on' : ''}${o.locked ? ' lock' : ''}${o.locked && o.req.kind === 'weekly' ? ' now' : ''}" data-look="${kind}:${o.id}" style="--a:${o.css[0]};--b:${o.css[1]}" aria-pressed="${o.id === sel}"><i>${o.locked ? lockSvg : ''}</i><span>${this.lookName(kind, o)}</span></button>`,
+        )
+        .join('')}</div></div>`;
+    let lookRows = '';
+    let allHtml = '';
+    if (looks) {
+      const msg = this.lookMsg || t('lookWhy');
+      const sel = looks.sel.lack;
+      const tile = (id: string, label: string, css: [string, string], cls: string): string =>
+        `<button class="lt ${cls}${id === sel ? ' on' : ''}" data-lt="${id}" style="--a:${css[0]};--b:${css[1]}"><i>${cls.includes('lock') ? lockSvg : ''}</i><span>${label}</span></button>`;
+      const fixed = looks.opts.lacks.filter((o) => !o.week);
+      const all = this.lookAll
+        ? `<div class="lk-all" role="dialog" aria-label="${t('lookAllTitle')}">
+             <div class="lk-all-in">
+               <header><h3>${t('lookAllTitle')}</h3><button class="btn small" data-lkclose>${t('back')}</button></header>
+               <div class="lt-grid">${fixed.map((o) => tile(o.id, this.lookName('lack', o), o.css, o.locked ? 'lock' : 'own')).join('')}</div>
+               ${looks.coll
+                 .map(
+                   (y) =>
+                     `<h4>${y.year}</h4><div class="lt-grid weeks">${y.weeks
+                       .map((w) => tile(w.id, String(w.week), w.css, w.owned ? 'own' : w.current ? 'lock now' : 'missed'))
+                       .join('')}</div>`,
+                 )
+                 .join('')}
+               <div class="lk-req lt-msg">${t('lookAllHint')}</div>
+             </div>
+           </div>`
+        : '';
+      allHtml = all;
+      lookRows = `<div class="ss-looks">${row('skin', looks.opts.skins, looks.sel.skin)}${row('lack', looks.opts.lacks, looks.sel.lack)}<div class="lk-req">${msg}</div>${looks.preview ? `<button class="lk-more lk-note" data-pv>${t(pvOpen() ? 'pvLock' : 'pvOpen')}</button>` : ''}</div>`;
+    }
+    this.lookMsg = '';
     const s = this.open(
       'ships',
       'ships',
-      `<div class="ss-panel">
+      `<div class="ss-panel${tab === 'looks' ? ' lookmode' : ''}">
          <span class="ss-kicker">${t('shipSelect')} · ${index + 1}/${SHIPS.length}</span>
          <h2 class="ss-name">${t(def.nameKey)}</h2>
          <p class="ss-role">${t(def.roleKey)}</p>
-         <ul class="ss-stats">${bars}</ul>
+         ${looks ? `<div class="ss-tabs" role="tablist"><button role="tab" data-tab="stats" class="${tab === 'stats' ? 'on' : ''}">${t('tabStats')}</button><button role="tab" data-tab="looks" class="${tab === 'looks' ? 'on' : ''}">${t('tabLooks')}</button></div>` : ''}
+         ${tab === 'stats' ? `<ul class="ss-stats">${bars}</ul>
          <p class="ss-special"><b>${t('special')}: ${t(('sp_' + SHIP_SPECIAL[def.id]) as StringKey)}</b> ${t(('spd_' + SHIP_SPECIAL[def.id]) as StringKey)}</p>
-         <ul class="ss-traits"><li class="pro">${t(('pro' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li><li class="con">${t(('con' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li></ul>
+         <ul class="ss-traits"><li class="pro">${t(('pro' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li><li class="con">${t(('con' + def.id[0].toUpperCase() + def.id.slice(1)) as StringKey)}</li></ul>` : lookRows}
          <div class="ss-nav">
            <button class="btn icon" data-act="prev" aria-label="${t('prev')}"><svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7-1.6 1.8L4 12l9.4-8.8z"/></svg></button>
            <div class="ss-dots" aria-hidden="true">${dots}</div>
@@ -840,16 +946,89 @@ export class UI {
        </div>`,
     );
     this.wire(s);
+    s.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.shipTab = b.dataset.tab as 'stats' | 'looks';
+        this.showShips(def, index, looks);
+      }),
+    );
+    // samlingen läggs direkt i body: panelen är transformerad och skulle annars klippa den
+    this.allEl?.remove();
+    this.allEl = null;
+    if (allHtml) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = allHtml.trim();
+      this.allEl = tmp.firstElementChild as HTMLElement;
+      document.body.appendChild(this.allEl);
+    }
+    const allRoot = this.allEl;
+    s.querySelector('[data-pv]')?.addEventListener('click', () => this.a.previewLocks());
+    s.querySelector('[data-lkall]')?.addEventListener('click', () => {
+      this.lookAll = true;
+      this.showShips(def, index, looks);
+    });
+    allRoot?.querySelector('[data-lkclose]')?.addEventListener('click', () => {
+      this.lookAll = false;
+      this.showShips(def, index, looks);
+    });
+    allRoot?.querySelectorAll<HTMLElement>('[data-lt]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const id = b.dataset.lt!;
+        const msg = allRoot!.querySelector('.lt-msg');
+        const o = looks!.opts.lacks.find((x) => x.id === id);
+        if (b.classList.contains('missed')) {
+          if (msg) msg.textContent = t('weekMissed', { n: b.textContent!.trim() });
+          return;
+        }
+        if (!o || o.locked) {
+          if (o) this.showReq(msg, 'lack', o);
+          return;
+        }
+        this.lookAll = false;
+        this.a.pickLook('lack', id);
+      }),
+    );
+    // nytt skepp: visa det valda i början av varje rad; annars stå kvar där spelaren var
+    s.querySelectorAll<HTMLElement>('.lk-opts').forEach((row, i) => {
+      if (keepScroll && keepScroll[i] !== undefined) { row.scrollLeft = keepScroll[i]; return; }
+      const on = row.querySelector<HTMLElement>('.lk.on');
+      if (on) row.scrollLeft = Math.max(0, on.offsetLeft - row.offsetLeft - 6);
+    });
+    s.querySelectorAll<HTMLElement>('[data-look]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const [kind, id] = b.dataset.look!.split(':') as ['skin' | 'lack', string];
+        const list = kind === 'skin' ? looks!.opts.skins : looks!.opts.lacks;
+        const o = list.find((x) => x.id === id)!;
+        if (o.locked) {
+          this.showReq(s.querySelector('.lk-req'), kind, o);
+          this.a.tryLook(kind, id);
+          s.querySelectorAll('.lk.peek').forEach((x) => x.classList.remove('peek'));
+          b.classList.add('peek');
+          return;
+        }
+        if (kind === 'lack' && o.week && o === looks!.opts.lacks[looks!.opts.lacks.length - 1]) this.lookMsg = t('reqWeeklyDone');
+        this.a.pickLook(kind, id);
+      }),
+    );
     let x0 = 0;
-    s.addEventListener('touchstart', (e) => (x0 = e.touches[0].clientX), { passive: true });
+    // svep byter skepp, men inte när man drar i en rad med skin/lacker eller i samlingen
+    s.addEventListener('touchstart', (e) => (x0 = (e.target as HTMLElement).closest?.('.lk-opts, .lk-all') ? NaN : e.touches[0].clientX), { passive: true });
     s.addEventListener(
       'touchend',
       (e) => {
+        if (Number.isNaN(x0)) return;
         const dx = e.changedTouches[0].clientX - x0;
         if (Math.abs(dx) > 50) this.a.shipStep(dx < 0 ? 1 : -1);
       },
       { passive: true },
     );
+  }
+
+  /** Varför något låstes upp, i efterhand. */
+  private whyText(r: Req | null): string {
+    if (r?.kind === 'track') return t('rewardWhyTrack', { medal: `${MEDAL_ICONS[r.medal]} ${t(MEDAL_NAMES[r.medal])}`, track: t(TRACKS.find((x) => x.id === r.track)!.nameKey) });
+    if (r?.kind === 'medals') return t('rewardWhyMedals', { medal: `${MEDAL_ICONS[r.medal]} ${t(MEDAL_NAMES[r.medal])}`, n: r.n });
+    return t('rewardWhyWeek');
   }
 
   showResults(d: ResultData): void {
@@ -861,6 +1040,7 @@ export class UI {
       'modal',
       `<div class="card wide results">
          <header><h2>${t('finished')}</h2>${d.newPersonalBest ? `<span class="chip">${t('newRecord')}</span>` : ''}</header>
+         ${d.unlocked.map((u, i) => `<div class="unl"><div><b>${t('rewardNew', { name: t(u.kind === 'skin' ? 'rewardSkin' : 'rewardLack', { name: u.name }) })}</b><span>${this.whyText(u.req)}</span></div><button class="btn small primary" data-use="${i}">${t('rewardUse')}</button></div>`).join('')}
          <div class="res-cols">
            <div>
              <div class="kv big accent"><span>${t('position')}</span><b>${d.place}/8</b></div>
@@ -868,6 +1048,7 @@ export class UI {
              <div class="kv big accent"><span>${t('bestLap')}</span><b>${fmtTime(d.bestMs)}</b></div>
              <div class="kv big medal-row"><span>${t('lapMedal')}</span><b>${d.medal === 'none' ? t('medalNone') : `${MEDAL_ICONS[d.medal]} ${t(MEDAL_NAMES[d.medal])}`}${d.newMedal ? ` <em class="chip">${t('newMedal')}</em>` : ''}</b></div>
              ${d.next ? `<p class="next-medal">${t('nextMedal', { medal: `${MEDAL_ICONS[d.next.medal]} ${t(MEDAL_NAMES[d.next.medal])}`, time: fmtTime(d.next.ms) })}</p>` : ''}
+             ${d.reward ? `<p class="next-reward">${rewardText(d.reward)}</p>` : ''}
              <ul class="laps">${laps}</ul>
            </div>
            <div class="name-box">
@@ -892,6 +1073,14 @@ export class UI {
        </div>`,
     );
     this.wire(s);
+    s.querySelectorAll<HTMLButtonElement>('[data-use]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const u = d.unlocked[+b.dataset.use!];
+        this.a.useLook(u.kind, u.id);
+        b.textContent = t('rewardUsed');
+        b.disabled = true;
+      }),
+    );
     // skydd mot misstryck (boostknappen ligger där "Spela igen" hamnar): knapparna är låsta en kort stund
     const foot = s.querySelector<HTMLElement>('footer');
     if (foot) {
