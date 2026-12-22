@@ -17,7 +17,7 @@ const shipLabel = (id?: string | null): string => {
   return d ? t(d.nameKey) : '';
 };
 const diffLabel = (d: string): string => (d === 'easy' ? t('diffEasy') : d === 'hard' ? t('diffHard') : d === 'normal' ? t('diffNormal') : '');
-import { detectInAppBrowser, isAndroid, isIOS, isOtherAndroidBrowser, isOtherIosBrowser, isTouch } from '../env';
+import { detectInAppBrowser, isAndroid, isIOS, isOtherAndroidBrowser, isOtherIosBrowser, isStandalone, isTouch, isTV, safariDots } from '../env';
 
 export interface Actions {
   start(): void;
@@ -30,6 +30,7 @@ export interface Actions {
   closeScreen(): void; // tillbaka till föregående (meny/paus)
   guideDone(): void;
   installApp(): void;
+  addHome(): void;
   calibrateDone(): void;
   pause(): void;
   resume(): void;
@@ -196,6 +197,9 @@ function trackOutline(def: TrackDef): string {
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** Mobilwebbläsare där spelet går att lägga på hemskärmen (inte redan öppnat som app, inte inuti Facebook m.fl.). */
+export const canAddToHome = isTouch && !isTV && !isStandalone && (isIOS || isAndroid) && !detectInAppBrowser();
 
 export class UI {
   readonly boostBtn: HTMLButtonElement;
@@ -458,6 +462,7 @@ export class UI {
          ${daily ? dailyCard(daily) : ''}
          <button class="btn primary big" data-act="start">${t('start')}</button>
          <div class="row">
+           ${canAddToHome ? `<button class="btn inst-btn" data-act="addhome">${t('instBtn')}</button>` : ''}
            <button class="btn" data-act="ships">${t('ship')}</button>
            <button class="btn" data-act="lb">${t('leaderboard')}</button>
            <button class="btn" data-act="share">${t('share')}</button>
@@ -470,6 +475,7 @@ export class UI {
     );
     this.wire(s);
     s.querySelectorAll<HTMLButtonElement>('.tp').forEach((b) => b.addEventListener('click', () => this.a.setting('track', b.dataset.track!)));
+    s.querySelector('[data-act=addhome]')?.addEventListener('click', () => this.a.addHome());
     this.fitMenu(s);
   }
 
@@ -579,13 +585,12 @@ export class UI {
     this.wire(s);
   }
 
-  /** `tip`: bara hemskärmstipset, som visas en gång efter första loppet. */
-  showGuide(opts: { first: boolean; canInstall: boolean; tip?: boolean }): void {
+  showGuide(opts: { first: boolean; canInstall: boolean }): void {
     let step = 0;
-    const total = opts.tip ? 1 : 3;
+    const total = 3;
     const render = () => {
       const body = [
-        `<h2>${t(opts.tip ? 'tipTitle' : 'step1Title')}</h2>
+        `<h2>${t('step1Title')}</h2>
          ${detectInAppBrowser() ? `<p class="you">${t('step1InApp')}</p>` : ''}
          <p class="${isIOS ? 'you' : ''}">${t(isOtherIosBrowser ? 'step1IosOther' : 'step1Ios')}</p>
          <p class="${isAndroid ? 'you' : ''}">${t(isOtherAndroidBrowser ? 'step1AndroidOther' : 'step1Android')}</p>
@@ -599,12 +604,12 @@ export class UI {
         'guide',
         'modal',
         `<div class="card">
-           ${opts.tip ? '' : `<header><span class="step-no">${step + 1}</span><span class="muted">${t('stepOf', { n: step + 1, total })}</span></header>`}
+           <header><span class="step-no">${step + 1}</span><span class="muted">${t('stepOf', { n: step + 1, total })}</span></header>
            <div class="guide-body">${body}</div>
-           <div class="dots"${opts.tip ? ' hidden' : ''}>${Array.from({ length: total }, (_, i) => `<i class="${i === step ? 'on' : ''}"></i>`).join('')}</div>
+           <div class="dots">${Array.from({ length: total }, (_, i) => `<i class="${i === step ? 'on' : ''}"></i>`).join('')}</div>
            <footer>
              ${opts.first && !last ? `<button class="btn ghost" data-act="skip">${t('skip')}</button>` : '<span></span>'}
-             <button class="btn primary" data-act="next">${opts.tip ? 'OK' : last ? t('doneGuide') : t('next')}</button>
+             <button class="btn primary" data-act="next">${last ? t('doneGuide') : t('next')}</button>
            </footer>
          </div>`,
       );
@@ -619,6 +624,54 @@ export class UI {
       s.querySelector('[data-act=install]')?.addEventListener('click', () => this.a.installApp());
     };
     render();
+  }
+
+  /** Så lägger man spelet på hemskärmen, steg för steg med bilder. Fungerar stående och liggande. */
+  private inst: HTMLElement | null = null;
+  private instDone: () => void = () => undefined;
+  get installOpen(): boolean {
+    return !!this.inst;
+  }
+  showInstall(oneTap: boolean, done: () => void): void {
+    this.inst?.remove();
+    this.instDone = done;
+    const ico = {
+      dots: '<circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>',
+      menu: '<circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>',
+      share: '<path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/>',
+      add: '<rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/>',
+    };
+    const pic = (k: keyof typeof ico) => `<svg class="${k === 'dots' || k === 'menu' ? 'fill' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ico[k]}</svg>`;
+    const appIcon = `<img src="${import.meta.env.BASE_URL}icons/icon-192.png" alt="" width="44" height="44" />`;
+    const steps: [string, string][] = isAndroid
+      ? [[pic('menu'), t('instMenu')], [pic('add'), t('instAddAndroid')]]
+      : [...(safariDots ? [[pic('dots'), t('instDots')] as [string, string]] : []), [pic('share'), t(isOtherIosBrowser ? 'instShareOther' : 'instShare')], [pic('add'), t('instAdd')]];
+    steps.push([appIcon, t('instOpen')]);
+    const el = document.createElement('div');
+    el.className = 'inst';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', t('instTitle'));
+    el.innerHTML = `<div class="inst-in">
+        <div class="inst-top"><h2>${t('instTitle')}</h2><p>${t('instBody')}</p></div>
+        ${oneTap ? '' : `<ol>${steps.map(([p, x]) => `<li><span class="inst-ico">${p}</span><span>${x}</span></li>`).join('')}</ol>`}
+        ${!oneTap && (isOtherIosBrowser || isOtherAndroidBrowser) ? `<div class="inst-other"><p>${t('instOther', { browser: isAndroid ? 'Chrome' : 'Safari' })}</p><button class="btn small" data-act="copy">${t('copyLink')}</button></div>` : ''}
+        <div class="inst-foot">${oneTap ? `<button class="btn primary big" data-act="go">${t('instGo')}</button>` : ''}<button class="btn" data-act="skip">${t('instSkip')}</button></div>
+      </div>`;
+    el.querySelector('[data-act=skip]')!.addEventListener('click', () => this.closeInstall());
+    el.querySelector('[data-act=copy]')?.addEventListener('click', () => this.a.copyLink());
+    el.querySelector('[data-act=go]')?.addEventListener('click', () => this.a.installApp());
+    this.screen.parentElement!.appendChild(el);
+    this.inst = el;
+  }
+  /** Chrome på Android kan bli redo för installation med ett tryck medan guiden är öppen. */
+  refreshInstall(oneTap: boolean): void {
+    if (this.inst) this.showInstall(oneTap, this.instDone);
+  }
+  closeInstall(): void {
+    if (!this.inst) return;
+    this.inst.remove();
+    this.inst = null;
+    this.instDone();
   }
 
   /** Nya spelare på mobil: hur man styr, sedan menyn. */

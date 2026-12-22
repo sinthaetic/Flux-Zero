@@ -25,8 +25,11 @@ export function detectInAppBrowser(): string | null {
 }
 
 /** Webbläsare där guidens vanliga hemskärmsinstruktion (Safari på iPhone, Chrome på Android) inte stämmer. */
-export const isOtherIosBrowser = isIOS && /CriOS|FxiOS|EdgiOS|OPiOS|YaBrowser|DuckDuckGo/i.test(ua);
-export const isOtherAndroidBrowser = isAndroid && /SamsungBrowser|Firefox|OPR|EdgA|YaBrowser|DuckDuckGo|MiuiBrowser|UCBrowser/i.test(ua);
+export const isOtherIosBrowser = isIOS && (/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|YaBrowser|DuckDuckGo|Ddg\/|Brave/i.test(ua) || 'brave' in navigator);
+export const isOtherAndroidBrowser = isAndroid && (/SamsungBrowser|Firefox|OPR|EdgA|YaBrowser|DuckDuckGo|Ddg\/|MiuiBrowser|UCBrowser/i.test(ua) || 'brave' in navigator);
+
+/** Safari från iOS 26 gömmer Dela bakom ••• bredvid adressfältet (systemversionen i UA är fryst, Version/ stämmer). */
+export const safariDots = isIOS && !isOtherIosBrowser && Number(ua.match(/Version\/(\d+)/)?.[1] ?? 0) >= 26;
 
 /** Skärmvinkel 0/90/180/270 (hanterar äldre iOS). */
 export function screenAngle(): number {
