@@ -676,6 +676,7 @@ game.events = {
 };
 
 async function onChallengeFinish(c: Challenge, total: number): Promise<void> {
+  logPlay('finish', playKind);
   const rec = recordDaily(c.key, total);
   const name = load<string>('initials', '') ?? '';
   const info = buildInfo(c);

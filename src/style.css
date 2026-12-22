@@ -515,3 +515,6 @@ button.lk-note { justify-self: start; }
 /* tidsjakt utan rivaler: varken föremål eller placering */
 .hud.solo .item-btn, .hud.solo .kv:has([data-f=place]) { display: none; }
 .hud.nospecial .special-btn { display: none; }
+
+/* låga skärmar (mobilens webbläsare): varvtiderna på en rad så att knapparna får plats */
+@media (max-height: 380px) { .results .laps { display: flex; justify-content: space-between; gap: 0.8em; } .results .laps li { gap: 0.4em; font-size: 0.82em; } .results .kv.big { padding: 0.2em 0; } }

@@ -451,6 +451,7 @@ void main() {
     this.padCd = 0;
     this.kick = 0;
     this.koT = 0;
+    this.lastHole = null;
     this.invuln = 0;
     this.spawnFx = 0;
     this.contactCd = 0;
@@ -587,6 +588,9 @@ void main() {
     this.padBoost = 0;
     this.energy = Math.max(0, this.energy - 0.25);
   }
+
+  private lastHole: object | null = null;
+  private lastHoleS = 0;
 
   /** Föll ned i ett hål/gap: återkommer vid givet läge. */
   private fall(back: number, x: number): void {
@@ -816,7 +820,11 @@ void main() {
         this.prevGvy = gvy;
         const hole = this.freeAir ? null : track.holeAt(this.s, this.x);
         if (hole) {
-          this.fall(track.wrap(this.s) - (hole.s0 - 35), -hole.side * 5);
+          // andra fallet i rad i samma hål: kom tillbaka efter hålet, så att ingen fastnar. Fallen kostar mer tid än hålet är långt.
+          const again = this.lastHole === hole && this.s - this.lastHoleS < track.length / 2;
+          this.lastHole = again ? null : hole;
+          this.lastHoleS = this.s;
+          this.fall(track.wrap(this.s) - (again ? hole.s1 + 6 : hole.s0 - 35), -hole.side * 5);
           res.fell = true;
           return res;
         }

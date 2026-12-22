@@ -678,7 +678,7 @@ export class UI {
       'modal',
       `<div class="card">
          <h2>${t('howTitle')}</h2>
-         <ul class="howto"><li>${t('howTilt')}</li><li>${t('howBoost')}</li><li>${t('howBrake')}</li></ul>
+         <ul class="howto"><li>${t('howGas')}</li><li>${t('howTilt')}</li><li>${t('howBoost')}</li><li>${t('howBrake')}</li></ul>
          <footer><span></span><button class="btn primary" data-act="next">${t('howNext')}</button></footer>
        </div>`,
     );
