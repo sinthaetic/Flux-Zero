@@ -317,6 +317,13 @@ export class ItemSystem {
     this.events.used?.(ship, item);
   }
 
+  /** Tidsjakt utan rivaler: inga föremål på banan, det finns ingen att använda dem mot. */
+  private off = false;
+  setOff(off: boolean): void {
+    this.off = off;
+    for (const p of this.pickups) p.mesh.visible = !off;
+  }
+
   private give(ship: Ship, ships: Ship[]): void {
     let rank = 0;
     for (const o of ships) if (o.s > ship.s) rank++;
@@ -373,6 +380,7 @@ export class ItemSystem {
     // plattor
     if (this.pvCore) this.pvCore.color.setHex(0xff2bd6).multiplyScalar(1.3 + 0.6 * Math.sin(this.t * 4));
     for (const p of this.pickups) {
+      if (this.off) continue;
       p.cool = Math.max(0, p.cool - dt);
       p.mesh.visible = p.cool <= 0;
       if (p.cool <= 0) {
