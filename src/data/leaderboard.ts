@@ -149,8 +149,8 @@ const firstRef: string = (() => {
   }
 })();
 
-/** Anonym räknare (inga namn): öppnat spelet, startat lopp, kommit i mål, sett rutan i en inbyggd webbläsare (inapp) och kopierat länken där (copy). En gång per dag och bana räcker – servern ignorerar dubbletter. */
-export function logPlay(event: 'open' | 'start' | 'finish' | 'inapp' | 'copy', kind: 'phone' | 'desktop' | 'tv'): void {
+/** Anonym räknare (inga namn): öppnat spelet, startat lopp, kommit i mål, sett rutan i en inbyggd webbläsare (inapp) och kopierat länken där (copy), sett guiden för hemskärmen (guide) och öppnat spelet från hemskärmen (app). En gång per dag och bana räcker – servern ignorerar dubbletter. */
+export function logPlay(event: 'open' | 'start' | 'finish' | 'inapp' | 'copy' | 'guide' | 'app', kind: 'phone' | 'desktop' | 'tv'): void {
   const day = new Date().toISOString().slice(0, 10);
   const k = `played.${event}.${currentTrack}`;
   if (load<string>(k, '') === day) return;

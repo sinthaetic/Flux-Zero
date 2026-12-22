@@ -9,7 +9,7 @@ import { setLang, detectLang, t, type Lang } from './strings';
 import { LAPS, BASE_URL } from './config';
 import { challengeFor, dateKey, dailyBest, dailyStreak, recordDaily, medalForRank, dailyStanding, setDailyStanding, MEDAL_ICON, type Challenge, type Medal } from './game/daily';
 import { load, save } from './storage';
-import { detectInAppBrowser, isTouch, isTV } from './env';
+import { detectInAppBrowser, isStandalone, isTouch, isTV } from './env';
 import { PadNav } from './gamepad';
 import { buzz, setHaptics, hapticsOn, hapticsSupported } from './haptics';
 import { Game, Quality } from './game/game';
@@ -52,6 +52,7 @@ const playKind = isTV ? 'tv' : isTouch ? 'phone' : 'desktop';
 logPlay('open', playKind);
 // i Facebooks m.fl. inbyggda webbläsare ser spelaren rutan om att öppna spelet i Safari/Chrome: räkna det, och hur många som kopierar länken
 if (detectInAppBrowser()) logPlay('inapp', playKind);
+if (isStandalone && playKind === 'phone') logPlay('app', playKind); // öppnat från hemskärmen
 
 let bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
 if (bestLapMs === null) bestLapMs = Infinity;
@@ -159,7 +160,7 @@ const actions: Actions = {
     installEvt = null;
     ui.refreshInstall(false); // säger man nej i telefonens ruta finns stegen kvar
   },
-  addHome: () => ui.showInstall(!!installEvt, () => undefined),
+  addHome: () => showInstallGuide(() => undefined),
   calibrateDone: () => {
     input.calibrate();
     ui.hideScreen();
@@ -201,7 +202,7 @@ const actions: Actions = {
     // hemskärmstipset kommer efter första loppet, när man vet vad spelet är
     if (canAddToHome && racesSeen > 0 && !load<boolean>('tipSeen', false)) {
       save('tipSeen', true);
-      ui.showInstall(!!installEvt, () => undefined);
+      showInstallGuide(() => undefined);
     }
     showMenu();
   },
@@ -326,6 +327,12 @@ input.onPause = () => {
   if (game.state === 'racing') pauseGame();
   else if (game.state === 'paused' && ui.current === 'pause') actions.resume();
 };
+
+/** Guiden för att lägga spelet på hemskärmen (räknas en gång per dag). */
+function showInstallGuide(done: () => void): void {
+  logPlay('guide', playKind);
+  ui.showInstall(!!installEvt, done);
+}
 
 function applyControlMode(): void {
   const wantTilt = controlPref === 'tilt' || (controlPref === 'auto' && isTouch);
@@ -787,7 +794,7 @@ const boot = () => {
   game.start();
   const seenKey = import.meta.env.VITE_SHIP_PREVIEW ? 'guideSeenPv3' : 'guideSeen'; // förhandsversionen visar förstagångsvägen en gång även för den som spelat förut
   if (load<boolean>(seenKey, false)) return showMenu();
-  if (canAddToHome) ui.showInstall(!!installEvt, () => ui.showHowTo()); // först: lägg spelet på hemskärmen (appen har eget minne på iPhone)
+  if (canAddToHome) showInstallGuide(() => ui.showHowTo()); // först: lägg spelet på hemskärmen (appen har eget minne på iPhone)
   else if (isTouch && !isTV) ui.showHowTo(); // hur man styr, sedan menyn med val av bana och skepp
   else ui.showGuide({ first: true, canInstall: false });
 };

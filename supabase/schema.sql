@@ -133,6 +133,7 @@ alter table public.plays enable row level security;
 revoke all on public.plays from anon, authenticated;
 
 -- inapp: spelet öppnades i Facebooks m.fl. inbyggda webbläsare; copy: spelaren kopierade länken där.
+-- guide: guiden för att lägga spelet på hemskärmen visades; app: spelet öppnades från hemskärmen.
 do $$
 declare c text;
 begin
@@ -142,7 +143,7 @@ begin
     execute format('alter table public.plays drop constraint %I', c);
   end loop;
 end $$;
-alter table public.plays add constraint plays_event_check check (event in ('open', 'start', 'finish', 'inapp', 'copy'));
+alter table public.plays add constraint plays_event_check check (event in ('open', 'start', 'finish', 'inapp', 'copy', 'guide', 'app'));
 
 -- Var enheten först kom ifrån (länkens ?ref=, t.ex. fb), annars 'direct'.
 alter table public.plays add column if not exists ref text not null default 'direct' check (ref ~ '^[a-z0-9]{1,16}$');
