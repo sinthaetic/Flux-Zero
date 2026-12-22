@@ -514,3 +514,4 @@ button.lk-note { justify-self: start; }
 
 /* tidsjakt utan rivaler: varken föremål eller placering */
 .hud.solo .item-btn, .hud.solo .kv:has([data-f=place]) { display: none; }
+.hud.nospecial .special-btn { display: none; }

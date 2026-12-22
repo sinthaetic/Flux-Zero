@@ -21,7 +21,7 @@ import { ChromeSpire } from './spire';
 import { NeonCity, addNeonRoad } from './neoncity';
 import { secretWalls, secretAlleyDeco } from './secret';
 import { EmberCanyon, addEmberRoad, addEmberRock } from './ember';
-import { activateSpecial, aiWantsSpecial, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
+import { activateSpecial, aiWantsSpecial, needsRivals, specialOf, updateSpecial, type SpecialCtx, type SpecialId } from './specials';
 import { ChaseCam } from './camera';
 import { Ambient } from './ambient';
 import { Weather, type WeatherMode } from './weather';
@@ -924,6 +924,11 @@ export class Game {
     return this.rivals.length > 0;
   }
 
+  /** Falskt när skeppets special inte har någon att verka på (tidsjakt). */
+  get specialUseful(): boolean {
+    return this.hasRivals || !needsRivals(this.ship);
+  }
+
   setRivalsOn(on: boolean): void {
     if (!on && this.rivals.length) {
       this.rivalsStash = this.rivals.splice(0);
@@ -1142,7 +1147,7 @@ export class Game {
     ctx.ships = all;
     ctx.racing = racing;
     for (const sh of all) updateSpecial(sh, dt, ctx);
-    if (this.controls.special?.() && activateSpecial(this.ship, this.lastSteer)) this.events.special?.(specialOf(this.ship), true);
+    if (this.controls.special?.() && this.specialUseful && activateSpecial(this.ship, this.lastSteer)) this.events.special?.(specialOf(this.ship), true);
     for (const r of this.rivals) {
       const sh = r.ship;
       if (aiWantsSpecial(sh, ctx, !!this.items.threat(sh), dt) && activateSpecial(sh, sh.x > 0 ? -1 : 1)) this.events.special?.(specialOf(sh), false);
