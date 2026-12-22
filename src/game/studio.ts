@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { buildShipModel, type ShipDef } from './shipmodels';
+import { buildShipModel, registerShipMat, type ShipDef } from './shipmodels';
+import { dress, lookKey, type Dressing, type Look } from './looks';
+import { glowTexture } from './ship';
 
 /**
  * FÖRHANDSVERSION: filmisk skeppsstudio för skeppsvalet. Skeppet svävar över ett blankt, mörkt golv
@@ -18,6 +20,7 @@ export class ShipStudio {
   private holder = new THREE.Group();
   private mirror = new THREE.Group();
   private model: THREE.Group | null = null;
+  private dressing: Dressing | null = null;
   private mirrorModel: THREE.Object3D | null = null;
   private defId = '';
   private radius = 4.5;
@@ -143,9 +146,10 @@ export class ShipStudio {
     sc.add(this.motes);
   }
 
-  private setShip(def: ShipDef): void {
-    if (this.defId === def.id) return;
-    this.defId = def.id;
+  private setShip(def: ShipDef, look: Look | null): void {
+    const key = def.id + '#' + lookKey(look);
+    if (this.defId === key) return;
+    this.defId = key;
     if (this.model) this.holder.remove(this.model);
     if (this.mirrorModel) this.mirror.remove(this.mirrorModel);
     const m = buildShipModel(def);
@@ -177,13 +181,25 @@ export class ShipStudio {
     this.radiusTarget = rh || 3;
     this.heightTarget = b.max.y - b.min.y;
     if (!this.model) { this.radius = this.radiusTarget; this.height = this.heightTarget; }
-    this.model = m.group;
-    this.holder.add(m.group);
-    this.mirrorModel = m.group.clone(true);
+    // utseende (skin + lack) – byggs i skeppets egna koordinater
+    const wrap = new THREE.Group();
+    wrap.position.copy(m.group.position);
+    m.group.position.set(0, 0, 0);
+    wrap.add(m.group);
+    this.dressing?.dispose();
+    wrap.updateMatrixWorld(true);
+    this.dressing = dress(m.group, wrap, m.engines, look, glowTexture(), registerShipMat, def);
+    this.model = wrap;
+    this.holder.add(wrap);
+    this.mirrorModel = wrap.clone(true);
     this.mirror.add(this.mirrorModel);
-    this.glowCol.set(def.glow);
+    this.glowCol.set(this.dressing.glow ?? def.glow);
     this.accCol.set(def.accent);
     this.rimA.color.copy(this.accCol);
+    // mörka/matta lacker: kantljuset tar lackens glödfärg och dämpas, annars blir svart lack lila
+    const lk = this.dressing.lack;
+    if (lk) this.rimA.color.copy(this.glowCol);
+    this.rimA.intensity = lk && lk.mat[3] ? 1.6 : 4;
     this.rimB.color.copy(this.glowCol);
     (this.floorMat.uniforms.glow.value as THREE.Color).copy(this.glowCol);
     (this.backMat.uniforms.glow.value as THREE.Color).copy(this.accCol);
@@ -191,8 +207,8 @@ export class ShipStudio {
   }
 
   /** pop: 0–1 när ett nytt skepp väljs (kort skalning). */
-  update(dt: number, def: ShipDef, pop: number, w: number, h: number): void {
-    this.setShip(def);
+  update(dt: number, def: ShipDef, pop: number, w: number, h: number, look: Look | null = null): void {
+    this.setShip(def, look);
     this.t += dt;
     const t = this.t;
     const k = Math.min(1, dt * 3);
@@ -206,6 +222,8 @@ export class ShipStudio {
       grp.position.y = grp === this.holder ? hover : -hover;
       grp.scale.set(s, grp === this.holder ? s : -s, s);
     }
+    // gas som andas, med en boost då och då så att skinnen visar vad de gör
+    this.dressing?.skin?.update(dt, t, 0.55 + Math.sin(t * 0.8) * 0.2 + Math.pow(Math.max(0, Math.sin(t * 0.5)), 10) * 0.8, Math.sin(t * 0.5) * 0.4, 0.4);
     this.floorMat.uniforms.t.value = t;
     this.backMat.uniforms.t.value = t;
     this.motes.rotation.y = t * 0.03;

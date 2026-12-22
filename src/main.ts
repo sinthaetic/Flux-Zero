@@ -5,7 +5,7 @@ import '@fontsource/rajdhani/latin-600.css';
 import '@fontsource/rajdhani/latin-700.css';
 import './style.css';
 
-import { setLang, detectLang, t, type Lang } from './strings';
+import { setLang, detectLang, t, type Lang, type StringKey } from './strings';
 import { LAPS, BASE_URL } from './config';
 import { challengeFor, dateKey, dailyBest, dailyStreak, recordDaily, medalForRank, dailyStanding, setDailyStanding, MEDAL_ICON, type Challenge, type Medal } from './game/daily';
 import { load, save } from './storage';
@@ -25,7 +25,7 @@ import { createStore, logPlay, sendFeedback, setLeaderboardTrack } from './data/
 import { specialOf } from './game/specials';
 import { fmtTime } from './data/format';
 import { bestKeyFor, lapMedal, nextMedal, rank } from './game/medals';
-import { award, raceParts, colorPick } from './game/progress';
+import { lookFor, setLookFor, lookOptions, checkWeekly, lackCollection, pvOpen, trackReward } from './game/looks';
 import { shareTime, copyLink } from './data/share';
 import { wakeLock } from './wakelock';
 import { SHIPS, loadShipGlbs, type ShipId } from './game/shipmodels';
@@ -39,7 +39,6 @@ const root = document.getElementById('ui') as HTMLElement;
 
 let trackId = load<string>('track', 'neon');
 const game = new Game(canvas, trackDef(trackId));
-game.ship.setGlow(colorPick().hex);
 void loadShipGlbs(import.meta.env.BASE_URL, load<string>('ship', 'vektor'), () => game.refreshShipModels()).then((ok) => ok && game.refreshShipModels());
 trackId = game.track.def.id;
 setLeaderboardTrack(trackId);
@@ -72,10 +71,21 @@ let lastScoreTs = 0;
 let challenge: Challenge | null = null; // dagens utmaning pågår (tills man går till menyn)
 let lastChallengeShare = '';
 let pendingDaily = false; // dagens utmaning ställs in först efter att sensortillståndet begärts (iOS kräver det direkt i tryck-händelsen)
+const looksFor = (id: string) => ({ opts: lookOptions(), sel: lookFor(id), preview: !!import.meta.env.VITE_SHIP_PREVIEW, coll: lackCollection() });
+const lockedLooks = (): string[] => {
+  const o = lookOptions();
+  return [...o.skins.filter((x) => x.locked).map((x) => 'skin:' + x.id), ...o.lacks.filter((x) => x.locked).map((x) => 'lack:' + x.id)];
+};
+const lookLabel = (k: string): string => {
+  const [kind, id] = k.split(':');
+  const m = /^w\d+-(\d+)$/.exec(id);
+  return m ? t('lackWeek', { n: +m[1] }) : t(((kind === 'skin' ? 'skin_' : 'lack_') + id) as StringKey);
+};
 const activeShip = () => (challenge ? challenge.ship : shipId);
 
 game.setQuality(quality);
 game.setDifficulty(diff);
+game.ship.look = lookFor(shipId);
 game.ship.setModel(shipDef(shipId));
 game.bestLapMs = bestLapMs;
 game.controls = { steer: (dt) => input.steer(dt), boost: () => input.boost(), brake: () => input.brake(), item: () => input.item(), special: () => input.special() };
@@ -135,19 +145,51 @@ const actions: Actions = {
   openShips: () => {
     returnTo = 'menu';
     game.setShowcase(true);
-    ui.showShips(shipDef(shipId), SHIPS.findIndex((s) => s.id === shipId));
+    ui.showShips(shipDef(shipId), SHIPS.findIndex((s) => s.id === shipId), looksFor(shipId));
+  },
+  pickLook: (kind, id) => {
+    setLookFor(shipId, kind, id);
+    game.ship.setLook(lookFor(shipId));
+    audio.beep(false);
+    ui.showShips(shipDef(shipId), SHIPS.findIndex((s) => s.id === shipId), looksFor(shipId));
+  },
+  tryLook: (kind, id) => {
+    game.ship.setLook({ ...lookFor(shipId), [kind]: id }); // sparas inte
+    audio.beep(false);
+  },
+  useLook: (kind, id) => {
+    setLookFor(shipId, kind, id);
+    game.ship.setLook(lookFor(shipId));
+    audio.beep(false);
+  },
+  goRace: (track, ship) => {
+    if (ship && ship !== shipId) {
+      shipId = ship as ShipId;
+      save('ship', shipId);
+      game.ship.look = lookFor(shipId);
+      game.ship.setModel(shipDef(shipId));
+    } else game.ship.setLook(lookFor(shipId));
+    game.setShowcase(false);
+    actions.setting('track', track);
+  },
+  previewLocks: () => {
+    save('pvOpen', !pvOpen());
+    game.ship.setLook(lookFor(shipId));
+    ui.showShips(shipDef(shipId), SHIPS.findIndex((s) => s.id === shipId), looksFor(shipId));
   },
   shipStep: (dir) => {
     const i = SHIPS.findIndex((s) => s.id === shipId);
     const n = SHIPS[(i + dir + SHIPS.length) % SHIPS.length];
     shipId = n.id;
     save('ship', shipId);
+    game.ship.look = lookFor(shipId);
     game.ship.setModel(n);
     game.popShip();
     audio.beep(false);
-    ui.showShips(n, SHIPS.indexOf(n));
+    ui.showShips(n, SHIPS.indexOf(n), looksFor(shipId));
   },
   closeScreen: () => {
+    if (ui.current === 'ships') game.ship.setLook(lookFor(shipId)); // ett provat men låst utseende följer inte med
     game.setShowcase(false);
     if (game.state === 'paused' || returnTo === 'pause') ui.showPause(input.mode === 'tilt');
     else showMenu();
@@ -249,6 +291,7 @@ const actions: Actions = {
       case 'ship':
         shipId = v as ShipId;
         save('ship', shipId);
+        game.ship.look = lookFor(shipId);
         game.ship.setModel(shipDef(shipId));
         break;
       case 'lang':
@@ -263,10 +306,6 @@ const actions: Actions = {
         bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
         game.bestLapMs = bestLapMs;
         showMenu();
-        break;
-      case 'engineColor':
-        save('engineColor', v);
-        game.ship.setGlow(colorPick().hex);
         break;
       case 'diff':
         diff = v as Difficulty;
@@ -378,6 +417,7 @@ function beginChallenge(): void {
   challenge = c;
   game.challengeMode = true;
   game.loadTrack(trackDef(c.track));
+  game.ship.look = lookFor(c.ship);
   game.ship.setModel(shipDef(c.ship));
   game.laps = c.laps;
   game.noBoost = c.rule === 'noBoost';
@@ -397,6 +437,7 @@ function endChallenge(): void {
   game.setDifficulty(diff);
   game.setRivalsOn(true);
   game.weather.setMode(weather);
+  game.ship.look = lookFor(shipId);
   game.ship.setModel(shipDef(shipId));
   game.loadTrack(trackDef(trackId));
   bestLapMs = load<number>(bestKey(), Infinity) ?? Infinity;
@@ -649,8 +690,6 @@ async function onChallengeFinish(c: Challenge, total: number): Promise<void> {
   if (rec.newBest) setTimeout(() => audio.recordSfx(), 900);
   ui.showHud(false);
   ui.showChallengeResult({ totalMs: total, name, bestMs: rec.best, newBest: rec.newBest, streak: rec.streak, info });
-  const xp = award([{ key: 'xpDaily', xp: 120 }, ...(rec.newBest ? [{ key: 'xpPb' as const, xp: 40 }] : [])]);
-  ui.toast(`+${xp.gain} XP${xp.after.level > xp.before.level ? ` · ${t('levelUp', { n: xp.after.level })}` : ''}`);
   if (name) void submitDaily(c, name);
 }
 
@@ -678,6 +717,8 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
   const best = Math.min(...laps);
   const pb = best < bestLapMs;
   const prevBest = bestLapMs;
+  const before = lookOptions();
+  const lockedBefore = lockedLooks();
   if (pb) {
     bestLapMs = best;
     game.bestLapMs = best;
@@ -700,10 +741,16 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
   } else music.play('menu');
   ui.showHud(false);
   const medal = lapMedal(trackId, best);
-  const xp = award(raceParts({ place, laps: laps.length, pb, medalSteps: Math.max(0, rank(medal) - rank(lapMedal(trackId, prevBest))) }));
+  if (!challenge) checkWeekly(trackId, shipId, best);
+  const fresh = lockedBefore.filter((k) => !lockedLooks().includes(k));
+  const unlocked = fresh.map((k) => {
+    const [kind, id] = k.split(':') as ['skin' | 'lack', string];
+    return { kind, id, name: lookLabel(k), req: (kind === 'skin' ? before.skins : before.lacks).find((o) => o.id === id)?.req ?? null };
+  });
   ui.showResults({
     totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, standing: beatsOwn ? undefined : onList, place, nextTrackName: t(nextTrackDef().nameKey),
-    medal, newMedal: rank(medal) > rank(lapMedal(trackId, prevBest)), next: nextMedal(trackId, Math.min(best, prevBest)), xp,
+    medal, newMedal: rank(medal) > rank(lapMedal(trackId, prevBest)), next: nextMedal(trackId, Math.min(best, prevBest)),
+    reward: trackReward(trackId), unlocked,
   });
 }
 music.onEnded = (n) => {
@@ -783,7 +830,7 @@ canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false
 document.addEventListener(
   'touchmove',
   (e) => {
-    if ((e.target as HTMLElement).closest?.('input[type=range], .screen.menu, .card, #landing, .inst')) return; // låt reglage gå att dra
+    if ((e.target as HTMLElement).closest?.('input[type=range], .screen.menu, .card, #landing, .lk-opts, .lk-all, .inst')) return; // låt reglage gå att dra
     e.preventDefault();
   },
   { passive: false },

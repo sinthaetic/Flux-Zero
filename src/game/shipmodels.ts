@@ -481,6 +481,12 @@ let shipEnv: THREE.Texture | null = null;
 export function currentShipEnv(): THREE.Texture | null {
   return shipEnv;
 }
+/** Egna materialkopior (t.ex. lack) ska också få miljöreflexen. */
+export function registerShipMat(m: THREE.MeshStandardMaterial): void {
+  if (shipEnv) m.envMap = shipEnv;
+  stdMats.add(m);
+}
+
 export function setShipEnv(tex: THREE.Texture): void {
   shipEnv = tex;
   for (const m of stdMats) {
