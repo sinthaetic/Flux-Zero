@@ -919,6 +919,11 @@ export class Game {
   }
 
   /** Slå av/på rivalerna (tidsjakt utan motståndare). Anropas i menyläge, före nedräkningen. */
+  /** Falskt i tidsjakt, när man kör ensam på banan. */
+  get hasRivals(): boolean {
+    return this.rivals.length > 0;
+  }
+
   setRivalsOn(on: boolean): void {
     if (!on && this.rivals.length) {
       this.rivalsStash = this.rivals.splice(0);
@@ -972,6 +977,7 @@ export class Game {
     this.lapTimes = [];
     this.lapIndex = -1;
     this.items.reset(this.allShips());
+    this.items.setOff(!this.hasRivals);
     this.ship.place(this.track);
     this.cam.snap();
   }

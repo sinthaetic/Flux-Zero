@@ -683,7 +683,7 @@ async function onChallengeFinish(c: Challenge, total: number): Promise<void> {
   input.releaseAll();
   audio.finishSfx();
   buzz([30, 60, 30, 60, 90]);
-  ui.finishSplash(game.finalPlace);
+  ui.finishSplash(game.hasRivals ? game.finalPlace : 0); // ingen placering i tidsjakt
   await new Promise((r) => setTimeout(r, 2300));
   if (game.state !== 'finished') return;
   music.play(rec.newBest ? 'record' : 'menu');
@@ -809,6 +809,7 @@ game.onFrame = () => {
     energy: s.energy,
     boosting: s.boosting,
     place: game.place,
+    solo: !game.hasRivals,
     item: s.item,
     ghostDelta: game.ghostDelta,
   });

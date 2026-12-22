@@ -511,3 +511,6 @@ button.lk-note { justify-self: start; }
 @media (max-height: 500px) { .ss-panel.lookmode .ss-role, .ss-panel.lookmode .ss-kicker { display: none; } .ss-panel.lookmode .ss-looks { gap: 0.4em; } }
 @media (max-height: 350px) { .ss-panel.lookmode { padding: 0.4em 1em; gap: 0.3em; } .ss-panel.lookmode .ss-name { font-size: 1.25em; } }
 @media (max-height: 430px) { .results:has(.unl) .laps { display: none; } .results .unl { padding: 0.35em 0.8em; } }
+
+/* tidsjakt utan rivaler: varken föremål eller placering */
+.hud.solo .item-btn, .hud.solo .kv:has([data-f=place]) { display: none; }
