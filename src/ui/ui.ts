@@ -112,6 +112,8 @@ export interface ResultData {
   reward: { id: string; ms: number } | null;
   /** Det som låstes upp i loppet. */
   unlocked: { kind: 'skin' | 'lack'; id: string; name: string; req: Req | null }[];
+  /** Pallplats på Lätt: föreslå Normal. */
+  stepUp: boolean;
 }
 
 const rewardText = (r: { id: string; ms: number }): string =>
@@ -1043,6 +1045,7 @@ export class UI {
       `<div class="card wide results">
          <header><h2>${t('finished')}</h2>${d.newPersonalBest ? `<span class="chip">${t('newRecord')}</span>` : ''}</header>
          ${d.unlocked.map((u, i) => `<div class="unl"><div><b>${t('rewardNew', { name: t(u.kind === 'skin' ? 'rewardSkin' : 'rewardLack', { name: u.name }) })}</b><span>${this.whyText(u.req)}</span></div><button class="btn small primary" data-use="${i}">${t('rewardUse')}</button></div>`).join('')}
+         ${d.stepUp ? `<div class="unl"><div><b>${t('stepUpTitle', { n: d.place })}</b><span>${t('stepUpText')}</span></div><button class="btn small primary" data-stepup>${t('stepUpGo')}</button></div>` : ''}
          <div class="res-cols">
            <div>
              <div class="kv big accent"><span>${t('position')}</span><b>${d.place}/8</b></div>
@@ -1083,6 +1086,12 @@ export class UI {
         b.disabled = true;
       }),
     );
+    const up = s.querySelector<HTMLButtonElement>('[data-stepup]');
+    up?.addEventListener('click', () => {
+      this.a.setting('diff', 'normal');
+      up.textContent = t('stepUpDone');
+      up.disabled = true;
+    });
     // skydd mot misstryck (boostknappen ligger där "Spela igen" hamnar): knapparna är låsta en kort stund
     const foot = s.querySelector<HTMLElement>('footer');
     if (foot) {

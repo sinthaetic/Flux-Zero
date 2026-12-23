@@ -60,6 +60,8 @@ if (bestLapMs === null) bestLapMs = Infinity;
 let controlPref = load<ControlMode | 'auto'>('control', 'auto');
 let quality = load<Quality>('quality', isTV ? 'low' : 'auto'); // TV-dongles är svaga: börja lågt
 let weather = load<WeatherMode>('weather', 'auto');
+// den som aldrig har kört börjar på Lätt, alla andra behåller sin nivå (Normal om de inte valt själva)
+if (load<Difficulty | null>('diff', null) === null && !load<number>('racesSeen', 0) && !TRACKS.some((x) => load<number | null>(x.id === 'neon' ? 'best' : `best.${x.id}`, null) !== null)) save('diff', 'easy');
 let diff = load<Difficulty>('diff', 'normal');
 let shipId = load<ShipId>('ship', 'vektor');
 const shipDef = (id: string) => SHIPS.find((s) => s.id === id) ?? SHIPS[0];
@@ -748,10 +750,14 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
     const [kind, id] = k.split(':') as ['skin' | 'lack', string];
     return { kind, id, name: lookLabel(k), req: (kind === 'skin' ? before.skins : before.lacks).find((o) => o.id === id)?.req ?? null };
   });
+  // pallplats på Lätt: fråga om man vill upp till Normal (högst tre gånger, och inte samtidigt som något låses upp)
+  const asked = load<number>('stepUpAsked', 0) ?? 0;
+  const stepUp = diff === 'easy' && place <= 3 && !unlocked.length && asked < 3;
+  if (stepUp) save('stepUpAsked', asked + 1);
   ui.showResults({
     totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, standing: beatsOwn ? undefined : onList, place, nextTrackName: t(nextTrackDef().nameKey),
     medal, newMedal: rank(medal) > rank(lapMedal(trackId, prevBest)), next: nextMedal(trackId, Math.min(best, prevBest)),
-    reward: trackReward(trackId), unlocked,
+    reward: trackReward(trackId), unlocked, stepUp,
   });
 }
 music.onEnded = (n) => {

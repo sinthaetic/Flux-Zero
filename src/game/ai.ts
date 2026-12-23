@@ -5,7 +5,7 @@ export type Difficulty = 'easy' | 'normal' | 'hard';
 
 /** Basfart (andel av grundfart), gummiband och boostlust per svårighetsgrad. */
 export const DIFFICULTY: Record<Difficulty, { speed: number; rubber: number; boost: number; pads: number; aggr: number; skip: number }> = {
-  easy: { speed: 0.8, rubber: 0.05, boost: 0.2, pads: 0.4, aggr: 0, skip: 0.2 },
+  easy: { speed: 0.7, rubber: 0.05, boost: 0.2, pads: 0.4, aggr: 0, skip: 0.2 },
   normal: { speed: 0.93, rubber: 0.11, boost: 0.55, pads: 0.7, aggr: 0.22, skip: 0.5 },
   hard: { speed: 1.0, rubber: 0.15, boost: 0.9, pads: 0.9, aggr: 0.5, skip: 0.8 },
 };
@@ -29,6 +29,7 @@ export class AiDriver {
   private lane: number;
   private laneT = 0;
   private skill: number;
+  private spread: number; // lite olika fart mellan förarna
   private boostUntil = 0;
   private clock = 0;
   private padTarget: number | null = null;
@@ -49,12 +50,14 @@ export class AiDriver {
       return x - Math.floor(x);
     };
     this.lane = (r(1) - 0.5) * 12;
-    this.skill = DIFFICULTY[diff].speed + (r(2) - 0.5) * 0.05;
+    this.spread = (r(2) - 0.5) * 0.05;
+    this.skill = DIFFICULTY[diff].speed + this.spread;
     this.laneT = r(3) * 4;
   }
 
   setDifficulty(d: Difficulty): void {
     this.diff = d;
+    this.skill = DIFFICULTY[d].speed + this.spread;
   }
 
   update(
