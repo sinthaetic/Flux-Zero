@@ -40,3 +40,10 @@ neonspegling i vattenpölar (Reflector i 1/3 upplösning som bara ritar neonlagr
 `python3 export_ship_mobile.py ship.blend ut.glb 1024` bakar skrovet till ett atlas (färg med AO, ORM: råhet/metall)
 och behåller glöd/glas som egna material. MAMMOTH ≈ 21k trianglar / 1,4 MB, LANS ≈ 9k / 0,9 MB.
 Klipporna i `export_mobile.py` får nu inbakad AO.
+
+## Lans, formen Utriggare (lans_ut)
+Asymmetrisk variant av Lans, samma yttermått. Ligger i förhandsversionen, inte i spelet.
+1. `python3 save_ship.py build_lans_ut lans_ut.blend` bygger modellen (skissen ligger i `variants.py`, detaljerna i `build_lans_ut.py`).
+2. `python3 render_lans_ut.py lans_ut.blend hero` renderar en bild (`hero`, `rear` eller `left`).
+3. `python3 export_ship_mobile.py lans_ut.blend lans_ut.glb 1024` bakar texturerna.
+4. `bash pack_lans_ut.sh` komprimerar till `public/models/lans_ut.gltf.json`. Den färdiga filen ligger också här.
