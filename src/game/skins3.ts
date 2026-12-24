@@ -261,9 +261,9 @@ export function buildSolSkin(model: THREE.Object3D, body: THREE.Object3D, _e: TH
   type Fan = { hub: THREE.Group; petals: THREE.Group[]; sgn: number };
   const fans: Fan[] = [];
   // fäste: yttersta ytpunkten åt höger i bakre halvan, sedd uppifrån
-  let sp = new THREE.Vector3(cx + L * 0.1, pr.box.max.y * 0.5, pr.z(0.62));
+  let sp = new THREE.Vector3(cx + L * 0.1, pr.box.max.y * 0.5, pr.z(model.userData.moving ? 0.22 : 0.62));
   let bestX = -Infinity;
-  for (const h of topHits(model, body, pr, L * 0.025, 0.75, 0.45)) if (h.n.y > 0.3 && h.p.x > bestX) { bestX = h.p.x; sp = h.p; }
+  for (const h of topHits(model, body, pr, L * 0.025, ...((model.userData.moving ? [0.27, 0.16] : [0.75, 0.45]) as [number, number]))) if (h.n.y > 0.3 && h.p.x > bestX) { bestX = h.p.x; sp = h.p; }
   for (const sgn of [-1, 1]) {
     const side = new THREE.Group();
     side.scale.x = sgn;

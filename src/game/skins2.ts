@@ -38,7 +38,7 @@ const rnd = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) /
 // ------------------------------------------------------------------ CRYO
 
 export function buildCryoSkin(model: THREE.Object3D, body: THREE.Object3D, _engines: THREE.Vector3[], glowTex: THREE.Texture, reg: Reg): Skin {
-  const pr = new Probe(model, body);
+  const pr = new Probe(model, body, !model.userData.moving); // isen följer alla framkanter, även en utriggares, men inte delar som rör sig
   const L = pr.len, cx = pr.cx;
   const g = new THREE.Group();
   g.name = 'skin_cryo';

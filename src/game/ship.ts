@@ -5,7 +5,7 @@ import type { ItemId } from './items';
 import { isTV } from '../env';
 import { dress, type Dressing, type Look } from './looks';
 import { registerShipMat } from './shipmodels';
-import { SHIPS, buildShipModel, DEFAULT_TRAITS, type ShipDef, type ShipStats, type ShipTraits } from './shipmodels';
+import { SHIPS, buildShipModel, formReady, loadForm, movingParts, driftShards, makePipeFire, updatePipeFire, DEFAULT_TRAITS, type ShipDef, type ShipStats, type ShipTraits } from './shipmodels';
 
 export const BASE_SPEED = 150; // enheter/s  (≈ 540 km/h i mätaren)
 export const BOOST_SPEED = 235;
@@ -360,12 +360,21 @@ void main() {
   /** valt utseende (skin + lack); null = skeppets standard */
   look: Look | null = null;
   private engines: THREE.Vector3[] = [];
+  private jetScale: number[] = [];
+  private wheels: THREE.Object3D[] = [];
+  private shards: THREE.Object3D[] = [];
+  private rotors: THREE.Object3D[] = [];
+  private fire: THREE.InstancedMesh | null = null;
+  private fireOpen = 0;
+  private shardOpen = 0;
   /** Byt utseende. Påverkar inte fysiken. */
   /** skinnets tillbehör, om något (för att hoppa över dem i vägens spegling) */
   get skinGroup(): THREE.Object3D | undefined { return this.dressing?.skin?.group; }
 
   setLook(look: Look | null): void {
+    const prev = this.look?.form;
     this.look = look ? { ...look } : null;
+    if (this.modelGroup && this.look?.form !== prev) { this.setModel(this.def); return; }
     this.dressing?.dispose();
     this.dressing = null;
     if (this.modelGroup) this.applyLook();
@@ -400,9 +409,17 @@ void main() {
     // tyngd växer kvadratiskt med skölden: tunga skepp (9) väger ~3,5× lätta (3)
     this.mass = 0.6 + st.shield * st.shield * 0.03;
     (this.beam.material as THREE.MeshBasicMaterial).color.setHex(def.glow);
-    const model = buildShipModel(def);
+    const form = this.look?.form;
+    if (form && !formReady(form)) void loadForm(form).then((ok) => { if (ok && this.look?.form === form) this.setModel(this.def); });
+    const model = buildShipModel(def, form);
+    this.jetScale = model.jetScale ?? [];
+    this.wheels = movingParts(model.group, 'spin');
+    this.shards = movingParts(model.group, 'drift');
+    this.rotors = movingParts(model.group, 'rotor');
     this.body.add(model.group);
     this.modelGroup = model.group;
+    this.fire = makePipeFire(model.group, form);
+    if (this.fire) this.body.add(this.fire);
     this.engines = model.engines;
     if (isTV) this.buildLod(model.group, def);
     for (const e of model.engines) {
@@ -914,6 +931,18 @@ void main() {
     const pw = this.thr + this.thrKick;
     this.flameScroll += dtF * (5 + pw * 9);
     this.dressing?.skin?.update(dtF, this.t, pw, this.steerSm * 2, this.speed / BASE_SPEED);
+    // svänghjulen rullar med farten (taket hindrar att de ser ut att snurra baklänges)
+    for (const w of this.wheels) w.rotation.x = (w.rotation.x - dtF * Math.min(13, 1 + (this.speed / BASE_SPEED) * 8)) % (Math.PI * 2);
+    for (const r of this.rotors) r.rotation.z = (r.rotation.z - dtF * (0.5 + Math.min(1.4, this.speed / BASE_SPEED) * 1.3 + Math.min(1, this.boostK) * 5)) % (Math.PI * 2);
+    if (this.fire) {
+      const to = this.boosting ? 1 : 0;
+      this.fireOpen += Math.max(-dtF * 3, Math.min(dtF * 1.8, to - this.fireOpen));
+      updatePipeFire(this.fire, this.fireOpen, this.t);
+    }
+    if (this.shards.length) {
+      this.shardOpen += (Math.min(1, this.boostK) - this.shardOpen) * Math.min(1, dtF * 5);
+      driftShards(this.shards, this.shardOpen, this.t);
+    }
     // ojämnt fladder: två brusande frekvenser, kraftigare ju mer gas
     const fl = 1 + (Math.sin(this.t * 37 + this.flameSeed) * 0.5 + Math.sin(this.t * 71.3 + this.flameSeed * 2) * 0.35 + Math.sin(this.t * 13.1) * 0.15) * 0.09 * (0.5 + pw);
     const len = (0.35 + pw * 1.75 + (this.speed / BASE_SPEED) * 0.35) * fl;
@@ -930,12 +959,13 @@ void main() {
     this.flames.forEach((f2, i) => {
       const own = 1 + Math.sin(this.t * 29 + i * 2.1 + this.flameSeed) * 0.05 * pw;
       const w = (0.72 + pw * 0.3) * own;
-      f2.scale.set(w, w, len * own);
+      const js = this.jetScale[i] ?? 1;
+      f2.scale.set(w * js, w * js, len * own * (js < 1 ? 0.7 : 1));
     });
-    for (const sp of this.flameGlow) {
+    this.flameGlow.forEach((sp, i) => {
       (sp.material as THREE.SpriteMaterial).color.copy(col);
-      sp.scale.setScalar((0.35 + pw * 0.6 + this.boostK * 0.5) * fl);
-    }
+      sp.scale.setScalar((0.35 + pw * 0.6 + this.boostK * 0.5) * fl * (this.jetScale.length ? Math.min(0.9, this.jetScale[i]) : 1));
+    });
 
     // ljuspöl
     this.m.makeBasis(f.right, f.tan, f.up);

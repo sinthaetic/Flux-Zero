@@ -9,7 +9,7 @@ import { bestFor, lapMedal, nextMedal, MEDAL_ICONS, MEDAL_NAMES, type LapMedal }
 import type { ScoreEntry } from '../data/leaderboard';
 import { Minimap } from './minimap';
 import { SHIP_SPECIAL } from '../game/specials';
-import type { LookOption, Look, Req, CollectionWeek } from '../game/looks';
+import type { LookKind, LookOption, Look, Req, CollectionWeek } from '../game/looks';
 import { pvOpen, trackReward } from '../game/looks';
 
 /** Skeppets namn för topplistan (tomt för gamla tider utan skepp). */
@@ -42,13 +42,13 @@ export interface Actions {
   share(): void;
   openShips(): void;
   shipStep(dir: number): void;
-  pickLook(kind: 'skin' | 'lack', id: string): void;
+  pickLook(kind: LookKind, id: string): void;
   /** Prova ett låst utseende på skeppet utan att välja det. */
-  tryLook(kind: 'skin' | 'lack', id: string): void;
+  tryLook(kind: LookKind, id: string): void;
   goRace(track: string, ship?: string): void;
   previewLocks(): void;
   /** Välj ett nyss upplåst utseende från resultatrutan. */
-  useLook(kind: 'skin' | 'lack', id: string): void;
+  useLook(kind: LookKind, id: string): void;
   saveScore(name: string): void;
   setting(key: 'haptics' | 'ghost' | 'music' | 'sfx' | 'invert' | 'control' | 'sens' | 'quality' | 'weather' | 'lang' | 'ship' | 'diff' | 'track', value: string | number | boolean): void;
   copyLink(): void;
@@ -110,8 +110,11 @@ export interface ResultData {
   next: { medal: LapMedal; ms: number } | null;
   /** Skinet som banan kan ge, om det är låst. */
   reward: { id: string; ms: number } | null;
+  /** Hur långt det är kvar till skeppets form, när loppet gav ett nytt guld med skeppet. */
+  form: { id: string; n: number; have: number } | null;
+  shipName: string;
   /** Det som låstes upp i loppet. */
-  unlocked: { kind: 'skin' | 'lack'; id: string; name: string; req: Req | null }[];
+  unlocked: { kind: LookKind; id: string; name: string; req: Req | null }[];
   /** Pallplats på Lätt: föreslå Normal. */
   stepUp: boolean;
 }
@@ -843,9 +846,13 @@ export class UI {
     const medal = (m: LapMedal): string => `${MEDAL_ICONS[m]} ${t(MEDAL_NAMES[m])}`;
     const track = (id: string): string => t(TRACKS.find((x) => x.id === id)!.nameKey);
     if (r.kind === 'medals') return t('reqMedals', { medal: medal(r.medal), n: r.n, have: r.have });
+    if (r.kind === 'ship') return t('reqShip', { medal: medal('gold'), n: r.n, have: r.have, ship: this.shipName(r.ship) });
     if (r.kind === 'track') return `${t('reqTrack', { medal: medal(r.medal), track: track(r.track), time: fmtTime(r.ms) })} ${this.mineText(r.track, r.ms)}`;
     if (r.kind === 'weekly') return t('reqWeekly', { track: track(r.track), ship: t(SHIPS.find((x) => x.id === r.ship)!.nameKey), time: fmtTime(r.ms) });
     return '';
+  }
+  private shipName(id: string): string {
+    return t(SHIPS.find((x) => x.id === id)!.nameKey);
   }
   private mineText(track: string, ms: number): string {
     const b = bestFor(track);
@@ -853,11 +860,12 @@ export class UI {
     return b > ms ? t('reqMine', { best: fmtTime(b), diff: `${(Math.ceil((b - ms) / 100) / 10).toFixed(1)} s` }) : '';
   }
   /** Kravet för ett låst utseende: vad man ska göra, hur långt det är kvar och en knapp till banan. */
-  private reqHtml(kind: 'skin' | 'lack', o: LookOption): string {
-    const go = o.req.kind === 'track' || o.req.kind === 'weekly' ? `<button class="btn small" data-go>${t('reqGo')}</button>` : '';
+  private reqHtml(kind: LookKind, o: LookOption): string {
+    const go = o.req.kind === 'track' || o.req.kind === 'weekly' ? `<button class="btn small" data-go>${t('reqGo')}</button>`
+      : o.req.kind === 'ship' ? `<button class="btn small" data-go>${t('reqGoTo', { track: t(TRACKS.find((x) => x.id === (o.req as { next: string }).next)!.nameKey) })}</button>` : '';
     return `<span><b>${t('reqHow', { name: this.lookName(kind, o) })}</b> ${this.reqText(o.req)}</span>${go}`;
   }
-  private showReq(p: Element | null, kind: 'skin' | 'lack', o: LookOption): void {
+  private showReq(p: Element | null, kind: LookKind, o: LookOption): void {
     if (!p) return;
     p.innerHTML = this.reqHtml(kind, o);
     p.classList.add('how');
@@ -867,15 +875,16 @@ export class UI {
       this.allEl?.remove();
       this.allEl = null;
       if (r.kind === 'weekly') this.a.goRace(r.track, r.ship);
+      else if (r.kind === 'ship') this.a.goRace(r.next, r.ship);
       else if (r.kind === 'track') this.a.goRace(r.track);
     });
   }
-  lookName(kind: 'skin' | 'lack', o: LookOption): string {
+  lookName(kind: LookKind, o: LookOption): string {
     if (kind === 'lack' && o.week) return t('lackWeek', { n: o.week });
-    return t(((kind === 'skin' ? 'skin_' : 'lack_') + o.id) as StringKey);
+    return t((kind + '_' + o.id) as StringKey);
   }
 
-  showShips(def: ShipDef, index: number, looks?: { opts: { skins: LookOption[]; lacks: LookOption[] }; sel: Look; preview: boolean; coll: { year: number; weeks: CollectionWeek[] }[] }): void {
+  showShips(def: ShipDef, index: number, looks?: { opts: { skins: LookOption[]; lacks: LookOption[]; forms: LookOption[] }; sel: Look; preview: boolean; coll: { year: number; weeks: CollectionWeek[] }[] }): void {
     // samma skepp som nyss: behåll radernas scrollläge när skärmen ritas om efter ett val
     const keepScroll = this.lkShip === index ? Array.from(document.querySelectorAll<HTMLElement>('.lk-opts'), (r) => r.scrollLeft) : null;
     this.lkShip = index;
@@ -927,7 +936,11 @@ export class UI {
            </div>`
         : '';
       allHtml = all;
-      lookRows = `<div class="ss-looks">${row('skin', looks.opts.skins, looks.sel.skin)}${row('lack', looks.opts.lacks, looks.sel.lack)}<div class="lk-req">${msg}</div>${looks.preview ? `<button class="lk-more lk-note" data-pv>${t(pvOpen() ? 'pvLock' : 'pvOpen')}</button>` : ''}</div>`;
+      const fsel = looks.sel.form ?? 'std';
+      const forms = looks.opts.forms.length
+        ? `<div class="lk-forms"><span class="lk-lab">${t('lookForm')}</span>${looks.opts.forms.map((o) => `<button class="lf${o.id === fsel ? ' on' : ''}${o.locked ? ' lock' : ''}" data-look="form:${o.id}" aria-pressed="${o.id === fsel}">${o.locked ? lockSvg : ''}${this.lookName('form', o)}</button>`).join('')}</div>`
+        : '';
+      lookRows = `<div class="ss-looks">${forms}${row('skin', looks.opts.skins, looks.sel.skin)}${row('lack', looks.opts.lacks, looks.sel.lack)}<div class="lk-req">${msg}</div>${looks.preview ? `<button class="lk-more lk-note" data-pv>${t(pvOpen() ? 'pvLock' : 'pvOpen')}</button>` : ''}</div>`;
     }
     this.lookMsg = '';
     const s = this.open(
@@ -1000,13 +1013,13 @@ export class UI {
     });
     s.querySelectorAll<HTMLElement>('[data-look]').forEach((b) =>
       b.addEventListener('click', () => {
-        const [kind, id] = b.dataset.look!.split(':') as ['skin' | 'lack', string];
-        const list = kind === 'skin' ? looks!.opts.skins : looks!.opts.lacks;
+        const [kind, id] = b.dataset.look!.split(':') as [LookKind, string];
+        const list = kind === 'skin' ? looks!.opts.skins : kind === 'form' ? looks!.opts.forms : looks!.opts.lacks;
         const o = list.find((x) => x.id === id)!;
         if (o.locked) {
           this.showReq(s.querySelector('.lk-req'), kind, o);
           this.a.tryLook(kind, id);
-          s.querySelectorAll('.lk.peek').forEach((x) => x.classList.remove('peek'));
+          s.querySelectorAll('.peek').forEach((x) => x.classList.remove('peek'));
           b.classList.add('peek');
           return;
         }
@@ -1031,6 +1044,7 @@ export class UI {
   /** Varför något låstes upp, i efterhand. */
   private whyText(r: Req | null): string {
     if (r?.kind === 'track') return t('rewardWhyTrack', { medal: `${MEDAL_ICONS[r.medal]} ${t(MEDAL_NAMES[r.medal])}`, track: t(TRACKS.find((x) => x.id === r.track)!.nameKey) });
+    if (r?.kind === 'ship') return t('rewardWhyShip', { medal: `${MEDAL_ICONS.gold} ${t(MEDAL_NAMES.gold)}`, n: r.n, ship: this.shipName(r.ship) });
     if (r?.kind === 'medals') return t('rewardWhyMedals', { medal: `${MEDAL_ICONS[r.medal]} ${t(MEDAL_NAMES[r.medal])}`, n: r.n });
     return t('rewardWhyWeek');
   }
@@ -1044,7 +1058,7 @@ export class UI {
       'modal',
       `<div class="card wide results">
          <header><h2>${t('finished')}</h2>${d.newPersonalBest ? `<span class="chip">${t('newRecord')}</span>` : ''}</header>
-         ${d.unlocked.map((u, i) => `<div class="unl"><div><b>${t('rewardNew', { name: t(u.kind === 'skin' ? 'rewardSkin' : 'rewardLack', { name: u.name }) })}</b><span>${this.whyText(u.req)}</span></div><button class="btn small primary" data-use="${i}">${t('rewardUse')}</button></div>`).join('')}
+         ${d.unlocked.map((u, i) => `<div class="unl"><div><b>${t('rewardNew', { name: t(u.kind === 'skin' ? 'rewardSkin' : u.kind === 'lack' ? 'rewardLack' : 'rewardForm', { name: u.name }) })}</b><span>${this.whyText(u.req)}</span></div><button class="btn small primary" data-use="${i}">${t('rewardUse')}</button></div>`).join('')}
          ${d.stepUp ? `<div class="unl"><div><b>${t('stepUpTitle', { n: d.place })}</b><span>${t('stepUpText')}</span></div><button class="btn small primary" data-stepup>${t('stepUpGo')}</button></div>` : ''}
          <div class="res-cols">
            <div>
@@ -1053,7 +1067,7 @@ export class UI {
              <div class="kv big accent"><span>${t('bestLap')}</span><b>${fmtTime(d.bestMs)}</b></div>
              <div class="kv big medal-row"><span>${t('lapMedal')}</span><b>${d.medal === 'none' ? t('medalNone') : `${MEDAL_ICONS[d.medal]} ${t(MEDAL_NAMES[d.medal])}`}${d.newMedal ? ` <em class="chip">${t('newMedal')}</em>` : ''}</b></div>
              ${d.next ? `<p class="next-medal">${t('nextMedal', { medal: `${MEDAL_ICONS[d.next.medal]} ${t(MEDAL_NAMES[d.next.medal])}`, time: fmtTime(d.next.ms) })}</p>` : ''}
-             ${d.reward ? `<p class="next-reward">${rewardText(d.reward)}</p>` : ''}
+             ${d.form ? `<p class="next-reward">${t('formStep', { medal: MEDAL_ICONS.gold, ship: d.shipName, have: d.form.have, n: d.form.n, name: t(('form_' + d.form.id) as StringKey) })}</p>` : d.reward ? `<p class="next-reward">${rewardText(d.reward)}</p>` : ''}
              <ul class="laps">${laps}</ul>
            </div>
            <div class="name-box">

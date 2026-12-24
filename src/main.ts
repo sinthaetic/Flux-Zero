@@ -25,10 +25,10 @@ import { createStore, logPlay, sendFeedback, setLeaderboardTrack } from './data/
 import { specialOf } from './game/specials';
 import { fmtTime } from './data/format';
 import { bestKeyFor, lapMedal, nextMedal, rank } from './game/medals';
-import { lookFor, setLookFor, lookOptions, checkWeekly, lackCollection, pvOpen, trackReward } from './game/looks';
+import { lookFor, setLookFor, lookOptions, formOptions, checkWeekly, noteShipGold, formReward, lackCollection, pvOpen, trackReward, type LookKind } from './game/looks';
 import { shareTime, copyLink } from './data/share';
 import { wakeLock } from './wakelock';
-import { SHIPS, loadShipGlbs, type ShipId } from './game/shipmodels';
+import { SHIPS, FORMS, loadShipGlbs, type ShipId } from './game/shipmodels';
 
 const langPref = load<Lang | 'auto'>('lang', 'auto');
 setLang(detectLang(langPref === 'auto' ? null : langPref));
@@ -73,15 +73,16 @@ let lastScoreTs = 0;
 let challenge: Challenge | null = null; // dagens utmaning pågår (tills man går till menyn)
 let lastChallengeShare = '';
 let pendingDaily = false; // dagens utmaning ställs in först efter att sensortillståndet begärts (iOS kräver det direkt i tryck-händelsen)
-const looksFor = (id: string) => ({ opts: lookOptions(), sel: lookFor(id), preview: !!import.meta.env.VITE_SHIP_PREVIEW, coll: lackCollection() });
+const looksFor = (id: string) => ({ opts: { ...lookOptions(), forms: formOptions(id) }, sel: lookFor(id), preview: !!import.meta.env.VITE_SHIP_PREVIEW, coll: lackCollection() });
+const allForms = () => SHIPS.flatMap((s) => formOptions(s.id));
 const lockedLooks = (): string[] => {
   const o = lookOptions();
-  return [...o.skins.filter((x) => x.locked).map((x) => 'skin:' + x.id), ...o.lacks.filter((x) => x.locked).map((x) => 'lack:' + x.id)];
+  return [...o.skins.filter((x) => x.locked).map((x) => 'skin:' + x.id), ...o.lacks.filter((x) => x.locked).map((x) => 'lack:' + x.id), ...allForms().filter((x) => x.locked).map((x) => 'form:' + x.id)];
 };
 const lookLabel = (k: string): string => {
   const [kind, id] = k.split(':');
   const m = /^w\d+-(\d+)$/.exec(id);
-  return m ? t('lackWeek', { n: +m[1] }) : t(((kind === 'skin' ? 'skin_' : 'lack_') + id) as StringKey);
+  return m ? t('lackWeek', { n: +m[1] }) : t((kind + '_' + id) as StringKey);
 };
 const activeShip = () => (challenge ? challenge.ship : shipId);
 
@@ -160,7 +161,7 @@ const actions: Actions = {
     audio.beep(false);
   },
   useLook: (kind, id) => {
-    setLookFor(shipId, kind, id);
+    setLookFor(kind === 'form' ? FORMS[id].ship : shipId, kind, id); // en form hör till sitt eget skepp
     game.ship.setLook(lookFor(shipId));
     audio.beep(false);
   },
@@ -175,7 +176,7 @@ const actions: Actions = {
     actions.setting('track', track);
   },
   previewLocks: () => {
-    save('pvOpen', !pvOpen());
+    save('pvOpen2', !pvOpen());
     game.ship.setLook(lookFor(shipId));
     ui.showShips(shipDef(shipId), SHIPS.findIndex((s) => s.id === shipId), looksFor(shipId));
   },
@@ -745,10 +746,11 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
   ui.showHud(false);
   const medal = lapMedal(trackId, best);
   if (!challenge) checkWeekly(trackId, shipId, best);
+  const newGold = noteShipGold(trackId, activeShip(), best);
   const fresh = lockedBefore.filter((k) => !lockedLooks().includes(k));
   const unlocked = fresh.map((k) => {
-    const [kind, id] = k.split(':') as ['skin' | 'lack', string];
-    return { kind, id, name: lookLabel(k), req: (kind === 'skin' ? before.skins : before.lacks).find((o) => o.id === id)?.req ?? null };
+    const [kind, id] = k.split(':') as [LookKind, string];
+    return { kind, id, name: lookLabel(k), req: (kind === 'skin' ? before.skins : kind === 'lack' ? before.lacks : allForms()).find((o) => o.id === id)?.req ?? null };
   });
   // pallplats på Lätt: fråga om man vill upp till Normal (högst tre gånger, och inte samtidigt som något låses upp)
   const asked = load<number>('stepUpAsked', 0) ?? 0;
@@ -758,6 +760,7 @@ async function onFinish(total: number, laps: number[], place: number): Promise<v
     totalMs: total, laps, bestMs: best, newPersonalBest: pb, qualifies, standing: beatsOwn ? undefined : onList, place, nextTrackName: t(nextTrackDef().nameKey),
     medal, newMedal: rank(medal) > rank(lapMedal(trackId, prevBest)), next: nextMedal(trackId, Math.min(best, prevBest)),
     reward: trackReward(trackId), unlocked, stepUp,
+    form: newGold ? formReward(activeShip()) : null, shipName: t(shipDef(activeShip()).nameKey),
   });
 }
 music.onEnded = (n) => {

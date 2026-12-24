@@ -79,6 +79,7 @@ export const SHIPS: ShipDef[] = [
 export interface ShipModel {
   group: THREE.Group;
   engines: THREE.Vector3[]; // bakre motorpositioner (modellkoordinater)
+  jetScale?: number[]; // lågornas storlek per motor (1 = vanlig)
 }
 
 const UV_W = 4.4;
@@ -324,6 +325,44 @@ const glbScenes = new Map<string, THREE.Object3D>();
 /** FÖRHANDSVERSION: Blender-skepp med bakade texturer (färg+AO, råhet, metall) som visas som de är. */
 const BAKED: Partial<Record<ShipId, string>> = { vektor: 'lans2', mammoth: 'mammoth', kestrel: 'kestrel', bastion: 'bastion', shard: 'shard', corvid: 'corvid', helix: 'helix', ember: 'ember' };
 const baked = new Map<string, THREE.Object3D>();
+/**
+ * Former: egen siluett för ett skepp, samma fart och samma hitbox. Modellen hämtas först när formen väljs.
+ * `jets` = munstyckenas lägen i modellens koordinater (x, y, z, lågans storlek), `core` = skrovets sidled (skinnen fäster där).
+ */
+export const FORMS: Record<string, { ship: ShipId; file: string; jets: [number, number, number, number][]; core?: [number, number]; wheels?: { x: number; y: number; z: number; r: number; w: number }; shards?: { y: number; r: number; z: number; dirs: number[] }; feathers?: boolean; rotor?: { y: number; r: number; z: number }; size?: number; glow?: number; pipes?: [number, number, number][] }> = {
+  utriggare: { ship: 'vektor', file: 'lans_ut', jets: [[-1.82, 0.2, 3.84, 0.6], [0.62, 0.42, 3.9, 1.2]], core: [-0.2, 1.5] },
+  dyk: { ship: 'kestrel', file: 'kes_dyk', jets: [[0, 0.94, 3.5, 1.2]] },
+  // hjulen (±x) skärs loss ur modellen och snurrar med farten
+  hjul: { ship: 'mammoth', file: 'mam_hjul', jets: [[-0.45, 0.54, 3.55, 0.9], [0.45, 0.54, 3.55, 0.9]], core: [-1.1, 1.1], wheels: { x: 1.78, y: 0.85, z: 1.1, r: 1.22, w: 0.37 } },
+  skal: { ship: 'bastion', file: 'bas_skal', jets: [[-0.74, 0.26, 3.35, 1], [0.74, 0.26, 3.35, 1]] },
+  // skärvorna glider isär vid boost
+  kluster: { ship: 'shard', file: 'sha_kluster', jets: [[0, 0.72, 2.5, 1.1]], core: [-0.62, 0.62], shards: { y: 0.72, r: 0.8, z: 0, dirs: [4, 176, 52, 128] } },
+  // fjädrarna fälls ihop vid boost
+  fjader: { ship: 'corvid', file: 'cor_fjader', jets: [[0, 0.56, 3.0, 1.15]], core: [-0.6, 0.6], feathers: true },
+  // bladen snurrar runt skeppet, fortare vid boost
+  turbin: { ship: 'helix', file: 'hel_turbin', jets: [[0, 0.95, 3.15, 0.4]], size: 0.8, glow: 0.4, core: [-0.5, 0.5], rotor: { y: 0.95, r: 0.5, z: 0 } },
+  // nio avgasrör som sprutar eld vid boost; mynningarna räknas ut som i Blender-skriptet
+  orgel: { ship: 'ember', file: 'emb_orgel', jets: [[0, 0.48, 3.0, 0.6]], glow: 0.55, core: [-0.75, 0.75], pipes: Array.from({ length: 9 }, (_, i) => {
+    const t = i / 4 - 1, a = t * 1.25, r = 1.35 + 0.16 * Math.cos(a * 1.2);
+    return [Math.sin(a) * 1.4 * r, 0.45 + Math.cos(a) * 0.78 * r, 3.02 - 0.3 * Math.abs(t)];
+  }) },
+};
+const formOf = (d: ShipDef, form?: string): string | null => (form && FORMS[form]?.ship === d.id && baked.has(form) ? form : null);
+const formLoads = new Map<string, Promise<boolean>>();
+export const formReady = (form?: string): boolean => !form || !FORMS[form] || baked.has(form);
+/** Hämtar formens modell (en gång). Tills den är klar visas skeppets vanliga form. */
+export function loadForm(form: string): Promise<boolean> {
+  let p = formLoads.get(form);
+  if (!p) {
+    p = loadModel(gltfLoader(), import.meta.env.BASE_URL, form, FORMS[form].file).catch((e) => {
+      console.warn('formen kunde inte laddas', form, e);
+      formLoads.delete(form); // nytt försök nästa gång den väljs
+      return false;
+    });
+    formLoads.set(form, p);
+  }
+  return p;
+}
 /** GLTF-läsare som klarar meshoptimizer-komprimerade modeller (gltfpack -cc). */
 export function gltfLoader(): GLTFLoader {
   return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -368,6 +407,209 @@ export function jsonToGlb(text: string): ArrayBuffer {
   dv.setUint32(o, bin.length + bp, true); dv.setUint32(o + 4, 0x004e4942, true); out.set(bin, o + 8);
   return out.buffer;
 }
+async function loadModel(loader: GLTFLoader, base: string, id: string, file: string): Promise<boolean> {
+  const text = await (await fetch(`${base}models/${file}.gltf.json`)).text();
+  // texturer via <img> (ImageBitmap från blob: kan vara spärrat i inbäddade sidor)
+  const w = window as unknown as { createImageBitmap?: unknown };
+  const cib = w.createImageBitmap;
+  w.createImageBitmap = undefined;
+  let gltf: { scene: THREE.Object3D };
+  try {
+    gltf = await new Promise((ok, no) => loader.parse(jsonToGlb(text), base, ok as never, no));
+  } finally {
+    if (cib) w.createImageBitmap = cib;
+  }
+  dequantize(gltf.scene);
+  // glöden i modellen kan dämpas per form, annars drunknar formen i sitt eget sken
+  const dim = FORMS[id]?.glow;
+  if (dim) gltf.scene.traverse((o) => {
+    const mt = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (!mt?.emissive || mt.emissive.getHex() === 0 || mt.userData.dim) return;
+    mt.userData.dim = true;
+    mt.emissiveIntensity *= dim;
+  });
+  // lysande kristaller: dämpas så att färgen syns i stället för att bränna ut till vitt
+  gltf.scene.traverse((o) => {
+    const mt = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (!mt?.name.includes('crystal') || mt.userData.dim) return;
+    mt.userData.dim = true;
+    mt.color.multiplyScalar(0.3);
+    mt.emissiveIntensity = 0.75;
+    mt.flatShading = true;
+  });
+  if (FORMS[id]?.wheels) splitWheels(gltf.scene, FORMS[id].wheels!);
+  if (FORMS[id]?.shards) splitShards(gltf.scene, FORMS[id].shards!);
+  if (FORMS[id]?.feathers) splitFeathers(gltf.scene);
+  if (FORMS[id]?.rotor) splitRotor(gltf.scene, FORMS[id].rotor!);
+  baked.set(id, gltf.scene);
+  return true;
+}
+/** Skär loss rörliga delar till egna grupper. `pick` får triangelns mitt och mitten av den sammanhängande bit den hör till, och ger gruppens nummer (-1 = sitter fast). */
+function splitParts(root: THREE.Object3D, pivots: THREE.Group[], pick: (tri: THREE.Vector3, piece: THREE.Vector3) => number): void {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+  for (const m of meshes) {
+    const src = m.geometry;
+    const pos = src.attributes.position;
+    const mat = inv.clone().multiply(m.matrixWorld);
+    const pts = Array.from({ length: pos.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mat));
+    const n = src.index ? src.index.count : pos.count;
+    const at = (i: number) => (src.index ? src.index.getX(i) : i);
+    // sammanhängande bitar: hörn på samma plats räknas som ett
+    const up = pts.map((_, i) => i);
+    const find = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+    const seen = new Map<string, number>();
+    pts.forEach((p, i) => {
+      const key = `${Math.round(p.x * 2000)},${Math.round(p.y * 2000)},${Math.round(p.z * 2000)}`;
+      const q = seen.get(key);
+      if (q === undefined) seen.set(key, i);
+      else up[find(i)] = find(q);
+    });
+    for (let i = 0; i < n; i += 3) { up[find(at(i))] = find(at(i + 1)); up[find(at(i + 1))] = find(at(i + 2)); }
+    const boxes = new Map<number, THREE.Box3>();
+    pts.forEach((p, i) => { const r = find(i); let b = boxes.get(r); if (!b) boxes.set(r, (b = new THREE.Box3())); b.expandByPoint(p); });
+    const parts: number[][] = [[], ...pivots.map(() => [] as number[])];
+    const c = new THREE.Vector3(), pc = new THREE.Vector3();
+    for (let i = 0; i < n; i += 3) {
+      const tri = [at(i), at(i + 1), at(i + 2)];
+      c.copy(pts[tri[0]]).add(pts[tri[1]]).add(pts[tri[2]]).divideScalar(3);
+      parts[pick(c, boxes.get(find(tri[0]))!.getCenter(pc)) + 1].push(...tri);
+    }
+    if (parts.slice(1).every((p) => !p.length)) continue;
+    const extract = (ids: number[]): THREE.BufferGeometry => {
+      const map = new Map<number, number>();
+      const idx = ids.map((k) => { let q = map.get(k); if (q === undefined) map.set(k, (q = map.size)); return q; });
+      const g = new THREE.BufferGeometry();
+      for (const name of Object.keys(src.attributes)) {
+        const a = src.attributes[name];
+        const out = new Float32Array(map.size * a.itemSize);
+        for (const [from, to] of map) for (let j = 0; j < a.itemSize; j++) out[to * a.itemSize + j] = a.getComponent(from, j);
+        g.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize));
+      }
+      g.setIndex(idx);
+      return g;
+    };
+    pivots.forEach((p, i) => {
+      if (!parts[i + 1].length) return;
+      const w = new THREE.Mesh(extract(parts[i + 1]), m.material);
+      w.name = m.name;
+      new THREE.Matrix4().makeTranslation(-p.position.x, -p.position.y, -p.position.z).multiply(mat).decompose(w.position, w.quaternion, w.scale);
+      p.add(w);
+    });
+    if (parts[0].length) m.geometry = extract(parts[0]);
+    else m.removeFromParent();
+  }
+  root.add(...pivots);
+}
+const pivotAt = (name: string, x: number, y: number, z: number): THREE.Group => {
+  const g = new THREE.Group();
+  g.name = name;
+  g.position.set(x, y, z);
+  return g;
+};
+/** Hjul: egna grupper ('spin') med axeln i mitten, så att de kan rotera. */
+function splitWheels(root: THREE.Object3D, h: { x: number; y: number; z: number; r: number; w: number }): void {
+  splitParts(root, [-1, 1].map((k) => pivotAt('spin', k * h.x, h.y, h.z)), (c) =>
+    Math.abs(Math.abs(c.x) - h.x) < h.w && Math.hypot(c.y - h.y, c.z - h.z) < h.r ? (c.x < 0 ? 0 : 1) : -1);
+}
+/** Skärvor: egna grupper ('drift') som glider utåt i var sin riktning. */
+function splitShards(root: THREE.Object3D, h: { y: number; r: number; z: number; dirs: number[] }): void {
+  const ang = h.dirs.map((d) => (d * Math.PI) / 180);
+  const piv = ang.map((a) => {
+    const g = pivotAt('drift', 0, h.y, 0);
+    g.userData.drift = [Math.cos(a), Math.sin(a), h.y];
+    return g;
+  });
+  splitParts(root, piv, (_, p) => {
+    if (p.z < h.z || Math.hypot(p.x, p.y - h.y) < h.r) return -1;
+    const near = ang.map((a) => p.x * Math.cos(a) + (p.y - h.y) * Math.sin(a));
+    return near.indexOf(Math.max(...near));
+  });
+}
+/** Fjädrar: sju per sida, var och en en egen grupp med leden i skuldran. Måtten är desamma som i Blender-skriptet. */
+function splitFeathers(root: THREE.Object3D): void {
+  const f = [-1, 1].flatMap((s) => Array.from({ length: 7 }, (_, i) => {
+    const t = i / 6, el = ((-14 + 62 * t) * Math.PI) / 180;
+    return { s, el, ax: 0.42, ay: 0.46 + 0.1 * t, az: -0.2 + 0.3 * t };
+  }));
+  const piv = f.map((q) => {
+    const g = pivotAt('drift', q.s * q.ax, q.ay, q.az);
+    g.rotation.order = 'YXZ'; // först ihop mot mitten, sedan bakåt
+    g.userData.fold = [q.s * 0.3, q.s * (0.2 - q.el) * 0.6];
+    return g;
+  });
+  splitParts(root, piv, (_, p) => {
+    if (Math.abs(p.x) < 0.58) return -1;
+    let best = -1, d = Infinity;
+    f.forEach((q, i) => {
+      if (q.s * p.x < 0) return;
+      const off = Math.abs((Math.abs(p.x) - q.ax) * Math.sin(q.el) - (p.y - q.ay) * Math.cos(q.el));
+      if (off < d) { d = off; best = i; }
+    });
+    return best;
+  });
+}
+/** Blad runt skeppets egen axel: en grupp ('rotor') som snurrar. */
+function splitRotor(root: THREE.Object3D, h: { y: number; r: number; z: number }): void {
+  splitParts(root, [pivotAt('rotor', 0, h.y, 0)], (_, p) => (p.z > h.z && Math.hypot(p.x, p.y - h.y) > h.r ? 0 : -1));
+}
+/** Elden ur avgasrören: en enda instansierad mesh, osynlig tills updatePipeFire tänder den. Läggs bredvid modellen (inte i den) så att skinnen inte mäter på lågorna. */
+export function makePipeFire(model: THREE.Object3D, form?: string): THREE.InstancedMesh | null {
+  const at = form ? FORMS[form]?.pipes : undefined;
+  const s = model.children[0];
+  if (!at || !model.userData.pipes || !s) return null;
+  const g = new THREE.ConeGeometry(0.13, 1, 8, 4, true);
+  g.rotateX(Math.PI / 2);
+  g.translate(0, 0, 0.5);
+  const pos = g.attributes.position;
+  const hot = new THREE.Color(1, 0.75, 0.3), cold = new THREE.Color(0.7, 0.06, 0), c = new THREE.Color();
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) c.lerpColors(hot, cold, Math.min(1, pos.getZ(i) * 1.2)).toArray(col, i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), at.length);
+  m.name = 'fire';
+  m.frustumCulled = false;
+  m.visible = false;
+  m.userData.at = at;
+  s.updateMatrix();
+  model.updateMatrix();
+  m.matrix.multiplyMatrices(model.matrix, s.matrix).decompose(m.position, m.quaternion, m.scale);
+  return m;
+}
+const fireM = new THREE.Matrix4();
+/** open 0–1: rören tänds ett efter ett från vänster till höger. */
+export function updatePipeFire(m: THREE.InstancedMesh, open: number, t: number): void {
+  m.visible = open > 0.02;
+  if (!m.visible) return;
+  (m.userData.at as [number, number, number][]).forEach(([x, y, z], i) => {
+    const on = Math.max(0, Math.min(1, open * 3 - i * 0.24));
+    const w = on > 0 ? 0.8 + on * (0.6 + 0.15 * Math.sin(t * 43 + i * 3.1)) : 0;
+    const len = on * (1.5 + 0.5 * Math.sin(t * 31 + i * 2.3) + 0.3 * Math.sin(t * 53 + i * 4.1));
+    m.setMatrixAt(i, fireM.makeScale(w, w, Math.max(0.001, len)).setPosition(x, y, z));
+  });
+  m.instanceMatrix.needsUpdate = true;
+}
+/** Flyttar skärvorna (0 = hopfällda, 1 = helt isär) eller fäller fjädrarna (0 = utbredda, 1 = hopfällda). */
+export function driftShards(shards: THREE.Object3D[], open: number, t: number): void {
+  shards.forEach((s, i) => {
+    const fold = s.userData.fold as number[] | undefined;
+    if (fold) {
+      s.rotation.set(0, -fold[0] * open, fold[1] * open + Math.sin(t * 1.4 + (i % 7) * 0.5) * 0.012 * (1 - open));
+      return;
+    }
+    const [x, y, y0] = s.userData.drift as number[];
+    const d = open * 0.42 + Math.sin(t * 1.7 + i * 1.9) * 0.025;
+    s.position.set(x * d, y0 + y * d, open * 0.35);
+  });
+}
+/** Rörliga delar i en modell: hjul ('spin'), skärvor och fjädrar ('drift') eller blad ('rotor'). */
+export function movingParts(root: THREE.Object3D, name: 'spin' | 'drift' | 'rotor' | 'fire'): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  root.traverse((o) => { if (o.name === name) out.push(o); });
+  return out;
+}
 async function loadBaked(base: string, first?: string, onFirst?: () => void): Promise<boolean> {
   const loader = gltfLoader();
   let any = false;
@@ -375,19 +617,7 @@ async function loadBaked(base: string, first?: string, onFirst?: () => void): Pr
   const order = Object.entries(BAKED).sort(([a], [b]) => (a === first ? -1 : b === first ? 1 : 0));
   for (const [id, file] of order) {
     try {
-      const text = await (await fetch(`${base}models/${file}.gltf.json`)).text();
-      // texturer via <img> (ImageBitmap från blob: kan vara spärrat i inbäddade sidor)
-      const w = window as unknown as { createImageBitmap?: unknown };
-      const cib = w.createImageBitmap;
-      w.createImageBitmap = undefined;
-      let gltf: { scene: THREE.Object3D };
-      try {
-        gltf = await new Promise((ok, no) => loader.parse(jsonToGlb(text), base, ok as never, no));
-      } finally {
-        w.createImageBitmap = cib;
-      }
-      dequantize(gltf.scene);
-      baked.set(id, gltf.scene);
+      await loadModel(loader, base, id, file);
       any = true;
       if (id === first) onFirst?.();
     } catch (e) {
@@ -583,17 +813,17 @@ function detailMaps(d: ShipDef): { orm: THREE.CanvasTexture; bump: THREE.CanvasT
 
 let refBuild = false;
 /** Blender-skeppet skalas och placeras så att det tar samma plats som det kodade (samma hitbox-känsla). */
-function fromBaked(d: ShipDef): ShipModel {
+function fromBaked(d: ShipDef, form: string | null = null): ShipModel {
   refBuild = true;
   const ref = buildShipModel(d);
   refBuild = false;
   const rb = new THREE.Box3().setFromObject(ref.group);
-  const s = baked.get(d.id)!.clone(true);
+  const s = baked.get(form ?? d.id)!.clone(true);
   s.updateMatrixWorld(true);
   const b = new THREE.Box3().setFromObject(s);
   const rs = rb.getSize(new THREE.Vector3());
   const bs = b.getSize(new THREE.Vector3());
-  const k = (rs.z / bs.z) * 1.05;
+  const k = (rs.z / bs.z) * 1.05 * ((form && FORMS[form]?.size) || 1);
   s.scale.setScalar(k);
   const bc = b.getCenter(new THREE.Vector3());
   const rc = rb.getCenter(new THREE.Vector3());
@@ -648,15 +878,21 @@ function fromBaked(d: ShipDef): ShipModel {
       cnt[k2]++;
     }
   });
-  const engines = cnt.every((c) => c > 0) ? side.map((p, i) => p.divideScalar(cnt[i]).setZ(tb.max.z - 0.05)) : ref.engines;
-  if (d.centerEngine && engines !== ref.engines) engines.push(new THREE.Vector3(tc, (engines[0].y + engines[1].y) / 2, tb.max.z - 0.05));
+  const F = form ? FORMS[form] : null;
+  const engines = F ? F.jets.map(([x, y, z]) => new THREE.Vector3(x, y, z).multiplyScalar(k).add(s.position)) : cnt.every((c) => c > 0) ? side.map((p, i) => p.divideScalar(cnt[i]).setZ(tb.max.z - 0.05)) : ref.engines;
+  if (d.centerEngine && !F && engines !== ref.engines) engines.push(new THREE.Vector3(tc, (engines[0].y + engines[1].y) / 2, tb.max.z - 0.05));
   ref.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
   const wrap = new THREE.Group();
   wrap.add(s);
-  return { group: wrap, engines };
+  if (F?.core) wrap.userData.core = F.core.map((x) => x * k + s.position.x);
+  if (F?.pipes) wrap.userData.pipes = true;
+  if (F?.wheels || F?.shards || F?.feathers || F?.rotor) wrap.userData.moving = true; // skinnen håller sig till det som sitter fast
+  return { group: wrap, engines, jetScale: F?.jets.map((j) => j[3]) };
 }
 
-export function buildShipModel(d: ShipDef): ShipModel {
+export function buildShipModel(d: ShipDef, form?: string): ShipModel {
+  const fm = refBuild ? null : formOf(d, form);
+  if (fm) return fromBaked(d, fm);
   if (!refBuild && baked.has(d.id)) return fromBaked(d);
   const group = new THREE.Group();
   // Slå ihop alla delar per material → några få ritanrop per skepp (viktigt med 8 skepp på mobil)

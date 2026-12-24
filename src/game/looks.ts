@@ -3,6 +3,7 @@ import { load, save } from '../storage';
 import { lapMedal, bestFor, medalMs, type LapMedal } from './medals';
 import { Probe, type Skin } from './skins';
 import { buildSkin, SKIN_GLOW } from './skins2';
+import { FORMS } from './shipmodels';
 
 /**
  * Utseende i lager: skin (tillbehör som ändrar formen) och lack (färg och material ovanpå).
@@ -26,14 +27,17 @@ export interface Lack {
 export interface Look {
   skin: string;
   lack: string;
+  /** egen siluett för skeppet; saknas = originalet */
+  form?: string;
 }
+export type LookKind = 'skin' | 'lack' | 'form';
 
 export const TRACK_IDS = ['neon', 'sun', 'dusk', 'cyber', 'abyss', 'cryo', 'mecha', 'kaiten'] as const;
 const SHIP_IDS = ['vektor', 'kestrel', 'bastion', 'shard', 'corvid', 'mammoth', 'helix', 'ember'] as const;
 
 const PREVIEW = !!import.meta.env.VITE_SHIP_PREVIEW;
 /** Förhandsversionen kan låsa upp allt för provtittning; annars gäller samma lås som i spelet. */
-export const pvOpen = (): boolean => PREVIEW && load<boolean>('pvOpen', false);
+export const pvOpen = (): boolean => PREVIEW && load<boolean>('pvOpen2', true);
 
 const FIXED: Lack[] = [
   { id: 'std', prim: [1, 1, 1], acc: [1, 1, 1], glow: [1, 1, 1], mat: [0, 0, 0, 0], spec: 0 },
@@ -132,6 +136,7 @@ export type Req =
   | { kind: 'free' }
   | { kind: 'medals'; medal: LapMedal; n: number; have: number }
   | { kind: 'track'; medal: LapMedal; track: string; have: LapMedal; ms: number }
+  | { kind: 'ship'; ship: string; n: number; have: number; next: string }
   | { kind: 'weekly'; track: string; ship: string; ms: number; week: number };
 
 export interface LookOption {
@@ -153,9 +158,44 @@ function lackReq(id: string): Req {
 }
 function reqMet(r: Req, id: string): boolean {
   if (r.kind === 'free') return true;
-  if (r.kind === 'medals') return r.have >= r.n;
+  if (r.kind === 'medals' || r.kind === 'ship') return r.have >= r.n;
   if (r.kind === 'track') return medalRank[r.have] >= medalRank[r.medal];
   return owned().includes(id);
+}
+
+/** Banor där man har kört ett guldvarv, per skepp. Bästa tiden sparas annars utan skepp, så räkningen börjar när formerna finns. */
+const FORM_GOLDS = 2;
+const shipGolds = (ship: string): string[] => (load<Record<string, string[]>>('shipGold', {}) ?? {})[ship] ?? [];
+/** Anropas efter varje lopp. Ger antalet guldbanor med skeppet om loppet gav en ny, annars 0. */
+export function noteShipGold(track: string, ship: string, bestLapMs: number): number {
+  const have = shipGolds(ship);
+  if (!(TRACK_IDS as readonly string[]).includes(track) || have.includes(track) || medalRank[lapMedal(track, bestLapMs)] < medalRank.gold) return 0;
+  save('shipGold', { ...load<Record<string, string[]>>('shipGold', {}), [ship]: [...have, track] });
+  return have.length + 1;
+}
+function shipReq(ship: string): Req {
+  const have = shipGolds(ship);
+  // förslag på nästa bana: den där ens bästa tid ligger närmast (eller under) guldtiden
+  const left = TRACK_IDS.filter((id) => !have.includes(id));
+  const gap = (id: string): number => bestFor(id) / medalMs(id, 'gold');
+  const next = left.reduce((a, b) => (gap(b) < gap(a) ? b : a), left[0] ?? TRACK_IDS[0]);
+  return { kind: 'ship', ship, n: FORM_GOLDS, have: have.length, next };
+}
+/** Skeppets form, om den fortfarande är låst: visar hur långt man har kommit i rutan efter loppet. */
+export function formReward(ship: string): { id: string; n: number; have: number } | null {
+  const o = formOptions(ship).find((x) => x.locked);
+  return o && o.req.kind === 'ship' ? { id: o.id, n: o.req.n, have: o.req.have } : null;
+}
+
+/** Former som skeppet kan ha (originalet först), tomt om det bara finns en. Guld på två banor med skeppet låser upp. */
+export function formOptions(ship: string): LookOption[] {
+  const ids = Object.keys(FORMS).filter((id) => FORMS[id].ship === ship);
+  if (!ids.length) return [];
+  const req = shipReq(ship);
+  return [
+    { id: 'std', locked: false, req: { kind: 'free' }, css: ['', ''] },
+    ...ids.map((id): LookOption => ({ id, req, locked: !pvOpen() && !reqMet(req, id), css: ['', ''] })),
+  ];
 }
 
 export function lookOptions(): { skins: LookOption[]; lacks: LookOption[] } {
@@ -218,12 +258,14 @@ export function lookFor(ship: string): Look {
   const o = lookOptions();
   if (o.skins.find((s) => s.id === l.skin)?.locked !== false) l.skin = 'none';
   if (o.lacks.find((s) => s.id === l.lack)?.locked !== false) l.lack = 'std';
+  if (l.form && formOptions(ship).find((s) => s.id === l.form)?.locked !== false) delete l.form;
   return l;
 }
-export function setLookFor(ship: string, kind: 'skin' | 'lack', id: string): void {
+export function setLookFor(ship: string, kind: LookKind, id: string): void {
   const all = load<Record<string, Look>>('looks', {});
   const l = all[ship] ?? { skin: 'none', lack: 'std' };
-  l[kind] = id;
+  if (kind === 'form' && id === 'std') delete l.form;
+  else l[kind] = id;
   all[ship] = l;
   save('looks', all);
 }
@@ -232,7 +274,7 @@ export function trackReward(track: string): { id: string; ms: number } | null {
   const o = lookOptions().skins.find((x) => x.id === track);
   return o?.locked && o.req.kind === 'track' ? { id: o.id, ms: o.req.ms } : null;
 }
-export const lookKey = (l: Look | null): string => (l ? `${l.skin}|${l.lack}` : '');
+export const lookKey = (l: Look | null): string => (l ? `${l.skin}|${l.lack}|${l.form ?? ''}` : '');
 
 // ---------------------------------------------------------------- påklädning
 
