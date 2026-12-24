@@ -509,7 +509,7 @@ button.lk-note { justify-self: start; }
 .unl b { font: 700 1em var(--display); color: #fff; }
 .unl span { font-size: 0.85em; color: #cfd8f5; }
 @media (max-height: 500px) { .ss-panel.lookmode .ss-role, .ss-panel.lookmode .ss-kicker { display: none; } .ss-panel.lookmode .ss-looks { gap: 0.4em; } }
-@media (max-height: 350px) { .ss-panel.lookmode { padding: 0.4em 1em; gap: 0.3em; } .ss-panel.lookmode .ss-name { font-size: 1.25em; } }
+@media (max-height: 350px) { .ss-panel.lookmode { padding: 0.35em 1em; gap: 0.15em; } .ss-panel.lookmode .ss-looks { gap: 0.25em; } .lk-req .btn.small { min-height: 30px; padding-block: 0.2em; } .ss-panel.lookmode .ss-name { font-size: 1.25em; } }
 @media (max-height: 430px) { .results:has(.unl) .laps { display: none; } .results .unl { padding: 0.35em 0.8em; } }
 
 /* tidsjakt utan rivaler: varken föremål eller placering */
@@ -518,3 +518,11 @@ button.lk-note { justify-self: start; }
 
 /* låga skärmar (mobilens webbläsare): varvtiderna på en rad så att knapparna får plats */
 @media (max-height: 380px) { .results .laps { display: flex; justify-content: space-between; gap: 0.8em; } .results .laps li { gap: 0.4em; font-size: 0.82em; } .results .kv.big { padding: 0.2em 0; } }
+
+/* skeppets former: en smal rad över skin och lack */
+.lk-forms { display: flex; align-items: center; gap: 0.5em; }
+.lk-forms .lk-lab { margin-right: auto; }
+.lf { display: inline-flex; align-items: center; gap: 0.35em; padding: 0.35em 0.8em; min-height: 28px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.16); color: var(--muted); font: 700 0.75em var(--body); letter-spacing: 0.04em; cursor: pointer; }
+.lf.on { color: #fff; border-color: var(--cyan); background: rgba(25, 230, 255, 0.14); }
+.lf.peek { border-color: var(--magenta); color: #fff; }
+.lf svg { width: 1em; height: 1em; fill: currentColor; }

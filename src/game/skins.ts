@@ -11,10 +11,12 @@ export interface Skin {
 export class Probe {
   pts: THREE.Vector3[] = [];
   box = new THREE.Box3();
-  constructor(model: THREE.Object3D, body: THREE.Object3D) {
+  constructor(model: THREE.Object3D, body: THREE.Object3D, whole = false) {
     body.updateWorldMatrix(true, true);
     const inv = body.matrixWorld.clone().invert();
     const v = new THREE.Vector3();
+    // osymmetriska former: bara huvudskrovet räknas, annars hamnar tillbehören i luften mellan kropparna
+    const core = whole ? undefined : (model.userData.core as [number, number] | undefined);
     model.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || !m.geometry?.attributes.position) return;
@@ -23,7 +25,10 @@ export class Probe {
       const pos = m.geometry.attributes.position;
       const mw = m.matrixWorld.clone().premultiply(inv);
       const step = Math.max(1, Math.floor(pos.count / 6000));
-      for (let i = 0; i < pos.count; i += step) this.pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(mw).clone());
+      for (let i = 0; i < pos.count; i += step) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mw);
+        if (!core || (v.x > core[0] && v.x < core[1])) this.pts.push(v.clone());
+      }
     });
     this.box.setFromPoints(this.pts);
   }

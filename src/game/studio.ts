@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { buildShipModel, registerShipMat, type ShipDef } from './shipmodels';
+import { buildShipModel, formReady, movingParts, driftShards, makePipeFire, updatePipeFire, registerShipMat, type ShipDef } from './shipmodels';
 import { dress, lookKey, type Dressing, type Look } from './looks';
 import { glowTexture } from './ship';
 
@@ -146,13 +146,17 @@ export class ShipStudio {
     sc.add(this.motes);
   }
 
+  private wheels: THREE.Object3D[] = [];
+  private shards: THREE.Object3D[][] = [];
+  private rotors: THREE.Object3D[] = [];
+  private fires: THREE.InstancedMesh[] = [];
   private setShip(def: ShipDef, look: Look | null): void {
-    const key = def.id + '#' + lookKey(look);
+    const key = def.id + '#' + lookKey(look) + (formReady(look?.form) ? '' : '…'); // byggs om när formens modell har kommit
     if (this.defId === key) return;
     this.defId = key;
     if (this.model) this.holder.remove(this.model);
     if (this.mirrorModel) this.mirror.remove(this.mirrorModel);
-    const m = buildShipModel(def);
+    const m = buildShipModel(def, look?.form);
     // mät skeppet fristående (innan det hängs på den vridna och pop-skalade hållaren),
     // annars varierar storlek och mittpunkt beroende på var animationen råkar vara
     m.group.updateMatrixWorld(true);
@@ -189,10 +193,17 @@ export class ShipStudio {
     this.dressing?.dispose();
     wrap.updateMatrixWorld(true);
     this.dressing = dress(m.group, wrap, m.engines, look, glowTexture(), registerShipMat, def);
+    const fire = makePipeFire(m.group, look?.form);
+    if (fire) wrap.add(fire);
     this.model = wrap;
     this.holder.add(wrap);
     this.mirrorModel = wrap.clone(true);
     this.mirror.add(this.mirrorModel);
+    const both = [wrap, this.mirrorModel];
+    this.wheels = both.flatMap((o) => movingParts(o, 'spin'));
+    this.rotors = both.flatMap((o) => movingParts(o, 'rotor'));
+    this.fires = both.flatMap((o) => movingParts(o, 'fire')) as THREE.InstancedMesh[];
+    this.shards = both.map((o) => movingParts(o, 'drift'));
     this.glowCol.set(this.dressing.glow ?? def.glow);
     this.accCol.set(def.accent);
     this.rimA.color.copy(this.accCol);
@@ -210,6 +221,11 @@ export class ShipStudio {
   update(dt: number, def: ShipDef, pop: number, w: number, h: number, look: Look | null = null): void {
     this.setShip(def, look);
     this.t += dt;
+    for (const w of this.wheels) w.rotation.x -= dt * 1.2;
+    for (const r of this.rotors) r.rotation.z -= dt * 0.8;
+    for (const f of this.fires) updatePipeFire(f, Math.max(0, Math.sin(this.t * 0.5) * 1.6 - 0.6), this.t);
+    // skärvorna öppnar sig då och då i samma takt som skinnen visar sin boost
+    for (const s of this.shards) driftShards(s, Math.pow(Math.max(0, Math.sin(this.t * 0.5)), 6), this.t);
     const t = this.t;
     const k = Math.min(1, dt * 3);
     this.radius += (this.radiusTarget - this.radius) * k;
