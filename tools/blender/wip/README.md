@@ -47,3 +47,10 @@ Asymmetrisk variant av Lans, samma yttermått. Ligger i förhandsversionen, inte
 2. `python3 render_lans_ut.py lans_ut.blend hero` renderar en bild (`hero`, `rear` eller `left`).
 3. `python3 export_ship_mobile.py lans_ut.blend lans_ut.glb 1024` bakar texturerna.
 4. `bash pack_lans_ut.sh` komprimerar till `public/models/lans_ut.gltf.json`. Den färdiga filen ligger också här.
+
+## Fler former: Dyk (Kestrel), Svänghjul (Mammoth), Skal (Bastion), Kluster (Shard)
+Ligger i förhandsversionen, inte i spelet. Skisserna finns i `shapes_km.py`, `shapes_bs.py` och `shapes_v2.py` (även de som valdes bort), detaljerna i `build_kes_dyk.py`, `build_mam_hjul.py`, `build_bas_skal.py` och `build_sha_kluster.py`.
+1. `python3 shapes_km.py dyk rear 8 560` renderar en skiss (`hero` eller `rear`).
+2. `python3 save_ship.py build_kes_dyk kes_dyk.blend`, sedan `python3 rend2.py kes_dyk rear` för en bild.
+3. `python3 export_ship_mobile.py kes_dyk.blend kes_dyk.glb 1024`, sedan `bash pack1.sh kes_dyk`.
+Hjulen och skärvorna skärs loss i spelets kod efter läge, se kommentarerna i byggskripten.
